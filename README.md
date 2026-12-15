@@ -319,14 +319,14 @@ log categories, Console.app, the symlinked-config refusal, and opening the windo
 
 ## Releasing
 
-Versioning is automated with [semantic-release](https://semantic-release.org); the version is never
-set by hand, and **CI never commits source back**. Releases are gated by a per-commit check that
+Versioning is automated by [`scripts/next-release.sh`](scripts/next-release.sh) from Conventional
+Commits; the version is never set by hand, and **CI never commits source back**. Releases are gated by a per-commit check that
 requires each commit on `main` to be a verified, owner-authored, non-co-authored commit (or a GitHub
 web-flow merge of such commits). That guarantee is only real once the repository protections are
 turned on. The full process and one-time setup are in [docs/releasing.md](docs/releasing.md).
 
 **First release (`v0.1.0`).** The fresh `credsd-app` repo is bootstrapped as two signed commits — an
-empty root tagged `v0.0.0`, then the first `feat:` with the whole tree — so semantic-release cuts
+empty root tagged `v0.0.0`, then the first `feat:` with the whole tree — so the release workflow cuts
 `v0.1.0` and not `1.0.0`. Run once on the Mac, copying the reviewed tree in with `git archive` (no
 prior history) and with your signing key available:
 
@@ -336,8 +336,8 @@ mkdir credsd-app && cd credsd-app
 git init -b main
 git -C "$CREDSBAR" archive "$SHA" | tar -x          # tracked files only, no .git
 
-git config user.name "Jorge Carrasco"
-git config user.email "jorge.carrasco@consensys.net"
+git config user.name "<your-name>"
+git config user.email "<an-email-verified-on-your-github-account>"
 git config user.signingkey "<your-signing-key>"
 git config commit.gpgsign true
 git config tag.gpgsign true
@@ -354,8 +354,8 @@ git push -u origin main
 git push origin v0.0.0
 ```
 
-See [docs/releasing.md](docs/releasing.md) for the optional `--dry-run` version check (run only after
-the remote exists) and the repository protections to enable first.
+See [docs/releasing.md](docs/releasing.md) for the optional local version check
+(`./scripts/next-release.sh version`) and the repository protections to enable first.
 
 ## Not in the MVP (maybe later)
 
@@ -380,3 +380,11 @@ idle CPU is effectively zero, and resident memory typically stays well under ~60
   restore the timestamped `~/.aws/config.bak-…` backup it made.
 
 See [CHANGELOG.md](CHANGELOG.md) for release notes.
+
+## Security
+
+To report a vulnerability, see [SECURITY.md](SECURITY.md). Please do not open a public issue.
+
+## License
+
+credsd-app is released under the [MIT License](LICENSE).

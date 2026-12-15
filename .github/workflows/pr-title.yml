@@ -1,7 +1,7 @@
 name: PR title
 
 # PRs land as a merge commit (the only merge method this repo accepts — not squash or rebase), and
-# semantic-release derives the version from the Conventional Commit messages that reach main. The PR
+# scripts/next-release.sh derives the version from the Conventional Commit messages that reach main. The PR
 # title is still required to be a valid Conventional Commits header so it reads consistently in the
 # merge commit and the release notes. This lives in its own workflow (separate from CI's build jobs)
 # so it also re-runs on a title `edited` event without rebuilding everything.

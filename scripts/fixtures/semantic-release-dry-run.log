@@ -1,9 +1,0 @@
-[11:40:28 AM] [semantic-release] › ℹ  Running semantic-release version 25.0.9
-[11:40:28 AM] [semantic-release] › ✔  Loaded plugin "analyzeCommits" from "@semantic-release/commit-analyzer"
-[11:40:28 AM] [semantic-release] › ✔  Loaded plugin "generateNotes" from "@semantic-release/release-notes-generator"
-[11:40:28 AM] [semantic-release] › ℹ  Found git tag v0.0.0 associated with version 0.0.0 on branch main
-[11:40:28 AM] [semantic-release] › ℹ  Found 1 commits since last release
-[11:40:28 AM] [semantic-release] [@semantic-release/commit-analyzer] › ℹ  Analyzing commit: feat: add a thing
-[11:40:28 AM] [semantic-release] [@semantic-release/commit-analyzer] › ℹ  The release type for the commit is minor
-[11:40:28 AM] [semantic-release] [@semantic-release/commit-analyzer] › ℹ  Analysis of 1 commits complete: minor release
-[11:40:28 AM] [semantic-release] › ℹ  The next release version is 0.1.0

@@ -12,13 +12,13 @@ DIST="$ROOT/dist"
 APP_DIR="$DIST/$BUNDLE"
 CONFIG="${1:-release}"
 # The release version comes from the git tag at build time, never hard-coded. release.yml sets
-# VERSION to the tag semantic-release computed; a plain local build leaves it empty (dev build).
+# VERSION to the version scripts/next-release.sh computed; a plain local build leaves it empty (dev build).
 VERSION="${VERSION:-}"
 
-# Share the one strict MAJOR.MINOR.PATCH validator with extract-release-version.sh, so the app
-# bundle version and the release tag are checked identically. Sourcing only defines functions.
-# shellcheck source=scripts/extract-release-version.sh
-. "$ROOT/scripts/extract-release-version.sh"
+# Share the one strict MAJOR.MINOR.PATCH validator with next-release.sh, so the app bundle version
+# and the release tag are checked identically. Sourcing only defines functions.
+# shellcheck source=scripts/next-release.sh
+. "$ROOT/scripts/next-release.sh"
 
 if [ -n "$VERSION" ]; then
     # never feed an unvalidated version to the bundle or Info.plist. Fail fast on anything that
@@ -37,7 +37,7 @@ if [ -n "$VERSION" ]; then
 import Foundation
 
 /// The build version, stamped from the release git tag at build time by \`scripts/build-app.sh\`
-/// (which semantic-release drives in \`release.yml\`). The committed default marks an unversioned
+/// (which the release workflow drives in \`release.yml\`). The committed default marks an unversioned
 /// local or development build; it is never the version of a published release.
 enum BuildInfo {
     static let version = "$ESCAPED"

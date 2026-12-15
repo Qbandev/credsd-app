@@ -3,15 +3,14 @@
 The deep reference for how releases are cut and the one-time repository setup that makes the
 signed-commit guarantee real. The main [`README.md`](../README.md) links here.
 
-Versioning is automated with [semantic-release](https://semantic-release.org) (config in
-`.releaserc.json`); the version is never set by hand. Only three plugins are used —
-`@semantic-release/commit-analyzer`, `@semantic-release/release-notes-generator`, and
-`@semantic-release/github` — so **CI never commits source back to the repository**: it creates the
-git tag and the GitHub Release (with the built app `.zip` and its `.sha256` attached). It does push
-one git ref of its own — semantic-release records each published version as a **git note** and pushes
-it to `refs/notes/semantic-release-<tag>` (one notes ref per release tag, so `git push` of that notes
-ref is expected); it never pushes a branch or edits tracked files. The release tooling is pinned in `package.json` / `package-lock.json` and
-installed with `npm ci`; the Node version is pinned in `.nvmrc`.
+Versioning is automated by [`scripts/next-release.sh`](../scripts/next-release.sh), a small bash
+script with no dependencies beyond git and coreutils. The version is never set by hand. The script reads
+the Conventional Commits since the latest `v*` tag, computes the next version with the same rules
+semantic-release's commit analyzer used, and writes the release notes in the conventionalcommits
+layout. **CI never commits source back to the repository.** The release job only creates the GitHub
+Release (with the built app `.zip` and its `.sha256` attached) through the GitHub CLI and
+`GITHUB_TOKEN`, and publishing the release creates the git tag. There is no package manager and no
+third-party release tooling in the release path.
 
 ## Before the first release (one-time repo setup)
 
@@ -23,7 +22,7 @@ This is written for a **fresh repository**. The public repo starts as **two sign
 release owner on `main`**: an **empty root commit** (no parents, no files, no `Co-authored-by`),
 tagged `v0.0.0`, followed by the first `feat:` commit carrying the whole source tree. The release
 gate verifies the empty root's signature, author, and committer and that `v0.0.0` points at it, then
-verifies the `feat:` commit as an ordinary owner-signed commit; semantic-release cuts **`v0.1.0`**
+verifies the `feat:` commit as an ordinary owner-signed commit; the release workflow cuts **`v0.1.0`**
 from that `feat:` commit against the `v0.0.0` baseline (see **First release = v0.1.0** below). The
 first `feat:` commit may sit **directly on `main`** with no merge commit; from then on, land every
 later change the merge-commit way described under **Landing a change**.
@@ -44,11 +43,13 @@ later change the merge-commit way described under **Landing a change**.
      commits (unsigned, committer replaced), which the release gate rejects, so turning those methods
      off keeps anyone from accidentally landing commits the release can never publish
      ([GitHub Docs: about merge methods on GitHub](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/about-merge-methods-on-github));
-   - a **branch ruleset on `main`** that **requires signed commits**, **blocks force pushes**, and
-     **restricts deletions** — so an unsigned or force-pushed change can never land and `main` cannot
-     be deleted. Do **not** enable **"Require linear history"**: it forbids merge commits, which is
-     exactly the shape you now land. (A pull request is not required by the ruleset; the merge button
-     already runs the PR through CI.);
+   - a **branch ruleset on `main`** that **requires signed commits**, **blocks force pushes**,
+     **restricts deletions**, and **requires a pull request** with **0 approvals** and **Merge** as the
+     only allowed merge method, with no bypass list. So an unsigned or force-pushed change can never
+     land, `main` cannot be deleted, and every change reaches `main` as a merge commit from a pull
+     request. Do **not** enable **"Require linear history"**: it forbids merge commits, which is
+     exactly the shape you land. Leave "Restrict updates" off, because with an empty bypass list it
+     would block the merge button too;
    - a **tag ruleset on `v*`** that **restricts updates and deletions** but **not creation** — the
      release workflow must still be able to create each new `v*` tag — so a published release tag
      can never be moved or removed.
@@ -57,12 +58,34 @@ later change the merge-commit way described under **Landing a change**.
    [available rules, incl. require signed commits](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets);
    [GitHub Docs: about commit signature verification](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification).)
 
+## After the repository goes public
+
+Some protections are free only on public repositories, or only make sense once outside people can
+open pull requests. Turn these on right after the visibility change:
+
+1. **Private vulnerability reporting**, so reports reach you privately through the Security tab, as
+   [`SECURITY.md`](../SECURITY.md) asks
+   ([GitHub Docs: configuring private vulnerability reporting](https://docs.github.com/en/code-security/security-advisories/working-with-repository-security-advisories/configuring-private-vulnerability-reporting-for-a-repository)).
+2. **Secret scanning** and **push protection**
+   ([GitHub Docs: enabling push protection](https://docs.github.com/en/code-security/secret-scanning/enabling-secret-scanning-features/enabling-push-protection-for-your-repository)).
+3. **CodeQL default setup** for code scanning. Swift analysis runs on a macOS runner
+   ([GitHub Docs: configuring default setup](https://docs.github.com/en/code-security/code-scanning/enabling-code-scanning/configuring-default-setup-for-code-scanning)).
+4. **Artifact attestations** for the release zip, which become available on a public repository
+   ([GitHub Docs: using artifact attestations](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations/using-artifact-attestations-to-establish-provenance-for-builds)).
+   This needs a workflow change that adds `id-token: write` and `attestations: write` to the build or
+   release job.
+5. **Approval for fork pull request workflows** set to **Require approval for all external
+   contributors**, under Settings → Actions → General.
+6. **Actions policy**: allow only actions created by GitHub, and turn on **Require actions to be
+   pinned to a full-length commit SHA**. Every action in this repository is already pinned by SHA
+   ([GitHub Docs: managing GitHub Actions settings for a repository](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository)).
+
 ## Conventional Commits
 
 The released version is derived from the commit messages since the last
 tag, so commits (and merges) must follow [Conventional Commits](https://www.conventionalcommits.org):
 `feat:` → minor, `fix:`/`perf:` → patch, a `!` or `BREAKING CHANGE:` → major, and types like `docs:`,
-`chore:`, `refactor:` trigger no release. semantic-release derives the version from the commit
+`chore:`, `refactor:` trigger no release. `scripts/next-release.sh` derives the version from the commit
 messages the merge brings in, so those commits must follow the convention; a CI check
 (`scripts/check-conventional-commit.sh`, self-tested by a table of cases) also fails any PR whose
 **title** is not a valid Conventional Commits header (GitHub's merge-commit subject is built from it).
@@ -83,13 +106,11 @@ same way:
 
 ## First release = v0.1.0
 
-semantic-release's documented default initial version is `1.0.0`, and it
-deliberately does not support choosing `0.0.1` (see the FAQ, "Can I set the initial release version of
-my package to `0.0.1`?" — [semantic-release.org/support/faq](https://semantic-release.org/support/faq/),
-mirrored on the [legacy docs](https://semantic-release.gitbook.io/semantic-release/support/faq)). To
-stay in the `0.x` line without any `.releaserc.json` setting, the fresh repo is bootstrapped as **two
-signed commits**: an **empty root commit** tagged `v0.0.0`, then the first `feat:` commit with the
-whole tree. With `v0.0.0` present semantic-release treats `0.0.0` as the last release, so that first
+`scripts/next-release.sh` always computes the next version from the latest `v*` tag and refuses to
+run without one. (The repository was first released with semantic-release, whose default initial
+version is `1.0.0`, which is why the baseline tag exists.) To stay in the `0.x` line, the fresh repo
+is bootstrapped as **two signed commits**: an **empty root commit** tagged `v0.0.0`, then the first
+`feat:` commit with the whole tree. With `v0.0.0` present, `0.0.0` is the last release, so that first
 `feat:` is a minor bump and the first automated release is **`v0.1.0`** (a `fix:` would instead give
 `v0.0.1`).
 
@@ -111,8 +132,8 @@ git init -b main
 git -C "$CREDSBAR" archive "$SHA" | tar -x
 
 # 3. Set identity + signing locally for this repo.
-git config user.name  "Jorge Carrasco"
-git config user.email "jorge.carrasco@consensys.net"
+git config user.name  "<your-name>"
+git config user.email "<an-email-verified-on-your-github-account>"
 git config user.signingkey "<your-signing-key>"
 git config commit.gpgsign true
 git config tag.gpgsign    true
@@ -134,13 +155,13 @@ git push -u origin main
 git push origin v0.0.0
 ```
 
-(Optional) Confirm the next version only **after** the remote exists — `semantic-release --dry-run`
-reads the remote and a `GITHUB_TOKEN`; the release workflow's **version** job runs this same dry-run
-in CI, so running it by hand is not required:
+(Optional) Confirm the next version locally at any time. It reads only local git and needs no token.
+The release workflow's **version** job runs the same command in CI, so running it by hand is not
+required:
 
 ```bash
-npm ci
-GITHUB_TOKEN=<token> npx --no-install semantic-release --dry-run --no-ci   # prints 0.1.0; publishes nothing
+./scripts/next-release.sh version                        # prints the next version, or exits 10: no release due
+GITHUB_REPOSITORY=Qbandev/credsd-app ./scripts/next-release.sh notes 0.1.1   # previews the notes
 ```
 
 The empty root is what lets the `feat:` commit land straight on `main` with **no merge commit** and
@@ -152,7 +173,7 @@ never silently jump to `1.0.0` and can never be cut from an unsigned, non-empty,
 ## Breaking changes before 1.0
 
 On a `0.x` version a breaking change (a `!` or a `BREAKING CHANGE:`
-footer) does **not** bump to `0.y+1` — semantic-release jumps straight to **`1.0.0`**, the stable
+footer) does **not** bump to `0.y+1` — the version jumps straight to **`1.0.0`**, the stable
 line. So before you intend to declare 1.0, avoid breaking-change commits, or make the jump to `1.0.0`
 a deliberate decision rather than an accident of a stray `!` in a commit or PR title. As a guard, the
 workflow **refuses** a jump to a new major version unless it is dispatched manually with the
@@ -165,32 +186,34 @@ workflow **refuses** a jump to a new major version unless it is dispatched manua
 Every job is gated on `github.ref == 'refs/heads/main'`, so a manual dispatch from another branch
 does nothing. It is split into three jobs with narrowly scoped tokens: **version** (gates the
 commits, then computes the next version), **build** (builds, tests, runs `install-check.sh`, and
-packages the signed app on macOS), and **release** (re-verifies the artifact checksum, checks the
-tag does not yet exist and the version still matches, then publishes with semantic-release). Only the
-jobs that need write access request `contents: write`; the top of the file declares `permissions: {}`
-so every job starts with none.
+packages the signed app on macOS), and **release** (re-verifies the artifact checksum, checks that
+neither the tag nor a release with that name exists and that the version still matches, writes the
+notes, creates the release as a draft with both assets, checks the assets, then publishes it, which
+creates the tag). Only the **release** job requests `contents: write`; **version** and **build** are
+read-only, and the top of the file declares `permissions: {}` so every job starts with none.
 
 - **Per-commit signed-owner gate.** Before any version is computed, the workflow runs
   `scripts/gate-release-commits.sh` (self-tested on Linux CI), which walks **`main`'s first-parent
   history** over the full fetched history — not a range from the last tag, which would let an unsigned
   commit slip in below it — and, via the GitHub API, requires: each **non-merge** commit to have a
-  **verified** signature, an author **and** committer email equal to the release owner's, and **no**
-  `Co-authored-by` trailer (checked case-insensitively); and each **merge** commit to be
-  **GitHub-verified**, committed by GitHub web-flow (`noreply@github.com`), authored by the release
-  owner, with exactly **two parents** and **every commit it brings in** (`first-parent..second-parent`)
+  **verified** signature, an author **and** committer that GitHub links to the release owner's account
+  (the API's `author.login` and `committer.login`), and **no** `Co-authored-by` trailer (checked
+  case-insensitively); and each **merge** commit to be **GitHub-verified**, committed by GitHub
+  web-flow (login `web-flow`, email `noreply@github.com`), authored by the release owner, with exactly **two parents** and **every commit it brings in** (`first-parent..second-parent`)
   passing the non-merge rule. Verification is the GitHub API `verification.verified` field for both,
   never local gpg, so a **rebase-merge** (unsigned, committer replaced), a merge with a **non-GitHub
   committer**, or a merge bringing in an **unsigned or non-owner** commit all fail. The feat/fix
-  commits a merge brings in stay in history, so semantic-release still sees them and computes the
+  commits a merge brings in stay in history, so `scripts/next-release.sh` still sees them and computes the
   right version from the `v0.0.0` baseline. It fails closed on an API error or an empty history. It
   also verifies the **bootstrap baseline**: `main` has exactly **one root commit**, the `v0.0.0` tag
   points at it (not merely an ancestor), and that root is **parentless, empty** (the empty git tree),
   and owner-signed — the shape that makes the first `feat:` commit release as `v0.1.0` and not
   `1.0.0`, and that the gate's self-test covers (accept the good bootstrap; reject an unsigned root, a
   non-empty root, a `v0.0.0` on the wrong commit, and a third-party author). The
-  owner email is set once, in a single workflow-level `env: RELEASE_OWNER_EMAIL`. **A fork must change
-  `RELEASE_OWNER_EMAIL` there** (in `.github/workflows/release.yml`) to its own owner before it can
-  cut releases.
+  owner is matched by GitHub login, never by email address. GitHub links a commit to an account only
+  through an email address verified on that account, so no address lives in this repository. The
+  workflow passes `github.repository_owner` as `RELEASE_OWNER_LOGIN`, so a fork gates on its own
+  owner with no change.
 - **`allow_major` (manual dispatch).** The workflow exposes a boolean `allow_major` input
   (default `false`). It only has effect on a manual `workflow_dispatch` run: when the computed
   version would cross from `0.x` into a new major (`1.0.0`), the run fails unless `allow_major` was

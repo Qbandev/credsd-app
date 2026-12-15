@@ -1,17 +1,17 @@
 name: Release
 
 # One release path, split into three jobs so each holds only the permission it needs:
-#   version  (ubuntu, contents: write)  — gate the commits, confirm the baseline, and let
-#                                         semantic-release decide the next version in a dry run.
-#                                         It needs write because the dry run's verifyAuth does a
-#                                         `git push --dry-run`. It runs no repo Swift and no repo
-#                                         script except extract-release-version.sh.
-#   build    (macOS,  contents: read)   — build/test the app at the computed version and upload the
-#                                         zip + checksum as an artifact. No token in its environment.
-#   release  (ubuntu, contents: write)  — re-verify the downloaded artifact's checksum, then run the
-#                                         real semantic-release, then confirm the tag it pushed.
+#   version  (ubuntu, contents: read)   gate the commits, confirm the v0.0.0 baseline, and compute the
+#                                        next version with scripts/next-release.sh. Read-only.
+#   build    (macOS,  contents: read)   build/test the app at the computed version and upload the
+#                                        zip + checksum as an artifact. No write token.
+#   release  (ubuntu, contents: write)  re-verify the artifact checksum and the version, create the
+#                                        GitHub Release as a draft with both assets, publish it (which
+#                                        creates the tag), then confirm the tag.
 #
-# semantic-release never commits anything back (no @semantic-release/git); it only tags and releases.
+# Nothing is ever committed back: the only things written are the v<version> tag and its Release. The
+# release path uses the GitHub CLI that ships on the runner and GITHUB_TOKEN, with no package manager
+# and no third-party release tooling.
 # Artifact attestations are not available for private repos on Free/Pro (GitHub Docs, "Using artifact
 # attestations" → "Who can use this feature?"), so provenance here is a SHA-256 checksum plus a
 # verified-signed-commit gate instead of actions/attest.
@@ -34,22 +34,17 @@ concurrency:
   group: release
   cancel-in-progress: false
 
-# the single source of the release owner's identity. A fork changes it here, in one place.
-env:
-  RELEASE_OWNER_EMAIL: jorge.carrasco@consensys.net
-
 jobs:
   version:
-    name: Gate commits and compute the next version (dry run)
+    name: Gate commits and compute the next version
     # Only ever act on main. A manual workflow_dispatch from another branch (or a push that somehow
     # reaches here off main) does nothing — the whole release path is main-only.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      # contents: write because semantic-release's dry run verifies push access with a
-      # `git push --dry-run`. No issues:/pull-requests: write — comments and labels are disabled.
-      contents: write
+      # Read-only: the gate reads commits through the GitHub API and the version comes from local git.
+      contents: read
     outputs:
       release: ${{ steps.compute.outputs.release }}
       version: ${{ steps.compute.outputs.version }}
@@ -57,66 +52,43 @@ jobs:
       # actions/checkout v4.2.2
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          # Full history and tags: the gate walks main's first-parent history and semantic-release needs the
-          # tags to find the last release. fetch-depth 0 already fetches tags (no fetch-tags needed).
-          # The token is used explicitly where needed, not persisted into .git/config.
+          # Full history and tags: the gate walks main's first-parent history and next-release.sh needs
+          # the tags to find the last release. fetch-depth 0 already fetches tags.
           fetch-depth: 0
           persist-credentials: false
 
       - name: Gate the commits on main and the v0.0.0 bootstrap baseline
-        # the FIRST step of the write-token job. The maintainer lands changes on main with GitHub's
-        # "Create a merge commit" button, so main's first-parent history is a chain of owner-signed
-        # non-merge commits and GitHub web-flow merge commits. The gate
-        # (scripts/gate-release-commits.sh, self-tested on Linux CI) walks the full first-parent
-        # history — not a range from the last v* tag, which would let an unsigned commit slip in below
-        # it — and requires each non-merge commit to be a verified owner-authored-and-committed commit
-        # with no Co-authored-by trailer, and each merge to be a GitHub-verified two-parent web-flow
-        # merge whose brought-in commits all pass that same rule. Verification is the GitHub API
-        # field, never local gpg, so a rebase-merge (unsigned, committer replaced) fails.
+        # The maintainer lands changes on main with GitHub's "Create a merge commit" button, so main's
+        # first-parent history is a chain of owner-signed non-merge commits and GitHub web-flow merge
+        # commits. The gate (scripts/gate-release-commits.sh, self-tested on Linux CI) walks the full
+        # first-parent history — not a range from the last v* tag, which would let an unsigned commit
+        # slip in below it — and requires each non-merge commit to be GitHub-verified, authored and
+        # committed by the repository owner's GitHub account, with no Co-authored-by trailer. Each
+        # merge must be a GitHub-verified two-parent web-flow merge authored by the owner, whose
+        # brought-in commits all pass that same rule. Verification is the GitHub API field, never local
+        # gpg, so a rebase-merge (unsigned, committer replaced) fails.
         #
         # It also verifies the bootstrap baseline: main has exactly one root commit, the v0.0.0 tag
-        # points at it, and that root is parentless with the empty tree and owner-signed. The empty
-        # root tagged v0.0.0 is what makes the first feat commit release as v0.1.0, not 1.0.0
-        # (semantic-release FAQ, https://semantic-release.org/support/faq/, "Can I set the initial
-        # release version of my package to 0.0.1?"). Requires fetch-depth 0 above; fails closed on any
-        # API error, a missing or mis-placed v0.0.0 tag, or an empty history.
+        # points at it, and that root is parentless with the empty tree and owner-signed. Fails closed
+        # on any API error, a missing or mis-placed v0.0.0 tag, or an empty history.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The owner is matched by GitHub login, so no email address lives in this repository.
+          RELEASE_OWNER_LOGIN: ${{ github.repository_owner }}
         run: ./scripts/gate-release-commits.sh
 
-      # actions/setup-node v4.1.0
-      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af
-        with:
-          node-version-file: .nvmrc
-
-      - name: Install release tooling (pinned)
-        run: npm ci --ignore-scripts
-
-      - name: Compute next version (dry run)
-        # semantic-release decides the version from the commits. Compute it first (read-only; the dry
-        # run does not tag, release, or commit) so the app can be stamped and built before the real
-        # run publishes it. extract-release-version.sh is the ONLY repo script this job runs.
+      - name: Compute the next version
+        # scripts/next-release.sh reads the Conventional Commits since the latest v* tag (local git
+        # only, no network) and prints the next version, or exits 10 when no release is due.
         id: compute
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # ALLOW_MAJOR=1 only from a manual dispatch whose allow_major input is true; a push can
           # never opt in to a 1.0.0+ major bump while still on 0.x.
           ALLOW_MAJOR: ${{ (github.event_name == 'workflow_dispatch' && inputs.allow_major) && '1' || '0' }}
         run: |
           set -euo pipefail
           set +e
-          LOG="$(npx semantic-release --dry-run 2>&1)"
-          DRY_STATUS=$?
-          set -e
-          echo "$LOG"
-          # a failed dry run must fail the job — never fall through to "no release due". Only
-          # a clean (exit 0) dry run is trustworthy enough to decide whether a release is due.
-          if [ "$DRY_STATUS" -ne 0 ]; then
-            echo "FAIL: 'semantic-release --dry-run' exited ${DRY_STATUS}; refusing to decide a release from a failed dry run." >&2
-            exit 1
-          fi
-          set +e
-          VERSION="$(printf '%s' "$LOG" | ./scripts/extract-release-version.sh)"
+          VERSION="$(./scripts/next-release.sh version)"
           CODE=$?
           set -e
           case "$CODE" in
@@ -130,7 +102,7 @@ jobs:
               echo "release=false" >> "$GITHUB_OUTPUT"
               ;;
             *)
-              echo "FAIL: could not determine the release version from the dry-run log (dry-run exit ${DRY_STATUS})." >&2
+              echo "FAIL: could not compute the next release version (exit ${CODE})." >&2
               exit 1
               ;;
           esac
@@ -203,8 +175,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      # contents: write is all semantic-release needs — it creates the tag and the Release and
-      # uploads assets. Comments and labels are disabled in .releaserc.json.
+      # contents: write is all the release needs: it creates the Release, uploads its two assets and,
+      # on publish, the tag. Nothing else is written.
       contents: write
     steps:
       # actions/checkout v4.2.2
@@ -212,14 +184,6 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-
-      # actions/setup-node v4.1.0
-      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af
-        with:
-          node-version-file: .nvmrc
-
-      - name: Install release tooling (pinned)
-        run: npm ci --ignore-scripts
 
       - name: Download the built artifact
         # actions/download-artifact v4.1.8
@@ -249,13 +213,13 @@ jobs:
             sha256sum -c "$z.sha256"
           done
 
-      - name: Pre-publish checks (tag absent, version unchanged since the version job)
-        # Info: before publishing, confirm (1) the target tag does not already exist — never
-        # overwrite or race an existing release — and (2) a fresh dry run still computes the SAME
-        # version the version job gated and the build job stamped. If history moved between jobs, the
-        # built artifact would carry the wrong version; fail closed rather than publish a mismatch.
+      - name: Pre-publish checks (no tag or release yet, version unchanged since the version job)
+        # Before publishing, confirm (1) neither the tag nor a release or draft with that name exists,
+        # so nothing is overwritten or raced, and (2) the version still computes to the SAME value the
+        # version job gated and the build job stamped. If history moved between jobs, the built
+        # artifact would carry the wrong version, so fail closed rather than publish a mismatch.
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.version.outputs.version }}
           ALLOW_MAJOR: ${{ (github.event_name == 'workflow_dispatch' && inputs.allow_major) && '1' || '0' }}
         run: |
@@ -265,30 +229,58 @@ jobs:
             echo "FAIL: tag ${TAG} already exists; refusing to republish over it." >&2
             exit 1
           fi
-          set +e
-          LOG="$(npx semantic-release --dry-run 2>&1)"
-          DRY_STATUS=$?
-          set -e
-          if [ "$DRY_STATUS" -ne 0 ]; then
-            echo "FAIL: pre-publish 'semantic-release --dry-run' exited ${DRY_STATUS}." >&2
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "FAIL: a release or draft named ${TAG} already exists; remove the stale draft by hand, then re-run." >&2
             exit 1
           fi
-          RECOMPUTED="$(printf '%s' "$LOG" | ./scripts/extract-release-version.sh)" \
+          RECOMPUTED="$(./scripts/next-release.sh version)" \
             || { echo "FAIL: pre-publish version recompute did not yield a release version." >&2; exit 1; }
           [ "$RECOMPUTED" = "$VERSION" ] \
             || { echo "FAIL: version changed since the version job (${VERSION} → ${RECOMPUTED}); refusing to publish a mismatch." >&2; exit 1; }
           echo "OK: ${TAG} does not yet exist and the version still computes to ${VERSION}."
 
-      - name: Release (tag + GitHub Release + assets)
-        # The real run creates the tag and the GitHub Release and uploads the dist-release assets
-        # (configured in .releaserc.json). It recomputes the same version as the dry run above and
-        # pushes the tag over an authenticated URL built from this token.
+      - name: Write the release notes
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx semantic-release
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          ./scripts/next-release.sh notes "$VERSION" > "$RUNNER_TEMP/release-notes.md"
+          cat "$RUNNER_TEMP/release-notes.md"
+
+      - name: Create the release as a draft with both assets
+        # A draft first, then publish in the next step: once immutable releases are on, assets can no
+        # longer be added to a published release. The tag is created when the draft is published.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          TAG="v${VERSION}"
+          ZIP="dist-release/credsd-app-${TAG}-macos-arm64.zip"
+          if [ ! -f "$ZIP" ] || [ ! -f "${ZIP}.sha256" ]; then
+            echo "FAIL: expected ${ZIP} and its .sha256 in dist-release." >&2
+            exit 1
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
+            --title "$TAG" --notes-file "$RUNNER_TEMP/release-notes.md" \
+            "${ZIP}#macOS app (arm64)" "${ZIP}.sha256#SHA-256 checksum"
+
+      - name: Check the draft's assets, then publish it (creates the tag)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          TAG="v${VERSION}"
+          WANT="credsd-app-${TAG}-macos-arm64.zip credsd-app-${TAG}-macos-arm64.zip.sha256"
+          GOT="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name] | sort | join(" ")')"
+          [ "$GOT" = "$WANT" ] \
+            || { echo "FAIL: draft ${TAG} has assets '${GOT}', expected '${WANT}'; not publishing." >&2; exit 1; }
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+          echo "OK: published ${TAG}."
 
       - name: Verify the published tag points at this commit
-        # fail if the tag semantic-release pushed is missing or does not point at GITHUB_SHA.
+        # fail if the published tag is missing or does not point at GITHUB_SHA.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.version.outputs.version }}

@@ -71,7 +71,7 @@ It is organisation-agnostic: no org, account ID, SSO start URL, role, or profile
   `Co-authored-by` or AI-attribution trailers.** One logical change per commit, Conventional Commits
   subject (`feat:`, `fix:`, `docs:`, `refactor:`, `chore:` …).
 - **Never force-push.** Don't rewrite published history.
-- Releases are automated by semantic-release and gated by `scripts/gate-release-commits.sh`, which
+- Releases are automated by `scripts/next-release.sh` and gated by `scripts/gate-release-commits.sh`, which
   requires each commit on `main` to be a verified, owner-authored, non-co-authored commit (or a
   GitHub web-flow merge of such commits). See `README.md` → Releasing.
 

@@ -87,6 +87,26 @@ The deep reference for how credsd-app protects credentials and your config. The 
   the hardened runtime with no extra entitlements and is not sandboxed (it must run local tools and
   edit `~/.aws/config`).
 
+## Repository and release protections
+
+The source and the release path are protected on GitHub as well as in code. The one-time setup and the
+exact settings are in [releasing.md](releasing.md).
+
+- **Rulesets on `main`.** Signed commits are required, force pushes and deletion are blocked, and every
+  change lands through a pull request merged with **Create a merge commit** (no squash, no rebase,
+  no bypass). A tag ruleset on `v*` blocks moving or deleting a published release tag.
+- **Immutable releases.** Once published, a release's tag and assets cannot be changed or replaced.
+- **Signed-commit release gate.** `scripts/gate-release-commits.sh` refuses to release unless every
+  commit on `main` is GitHub-verified and authored and committed by the owner's GitHub account (or is
+  a GitHub web-flow merge of such commits), with no `Co-authored-by` trailer.
+- **SHA-pinned actions and least-privilege tokens.** Every action is pinned to a full commit SHA, and
+  the CI container image to a digest. Workflows start from `permissions: {}`, and only the job that
+  publishes a release gets `contents: write`. The release path uses only the GitHub CLI and
+  `GITHUB_TOKEN`, with no package manager or third-party release tooling.
+- **Secret scanning with push protection**, so a pushed credential is blocked or flagged.
+- **Private vulnerability reporting.** Reports go through the Security tab, as
+  [SECURITY.md](../SECURITY.md) describes.
+
 ## Shell variables that override the active profile
 
 credsd-app chooses the active profile by pointing `[default]` in `~/.aws/config` at it. The AWS CLI
