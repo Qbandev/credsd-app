@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Validate that a single line (a PR title) follows Conventional Commits, because the maintainer
-# merges using the PR title and semantic-release derives the version from that commit's type.
+# Validate that a single line (a PR title) follows Conventional Commits, so the merge commit reads
+# consistently. scripts/next-release.sh derives the version from the commits that reach main.
 # No third-party action or dependency: a POSIX bash regex and a built-in table self-test.
 #
 # Usage:
@@ -8,7 +8,7 @@
 #   check-conventional-commit.sh --self-test    # run the table test; exit 0 if all cases pass
 set -euo pipefail
 
-# Allowed types mirror the conventionalcommits preset semantic-release uses. feat -> minor,
+# Allowed types mirror the conventionalcommits preset that scripts/next-release.sh follows. feat -> minor,
 # fix/perf -> patch, others -> no release; a trailing "!" (or BREAKING CHANGE) -> major.
 TYPES='feat|fix|perf|refactor|docs|style|test|build|ci|chore|revert'
 # type, optional kebab/slash scope in parens, optional "!", then ": " and a non-empty description.

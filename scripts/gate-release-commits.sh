@@ -6,21 +6,26 @@
 # rebase- or squash-merge). So `main`'s first-parent history is a chain of either:
 #
 #   (a) a NON-merge commit (one parent, or the root commit) — must be a GitHub-**verified** signature
-#       whose author AND committer email both equal RELEASE_OWNER_EMAIL, with no `Co-authored-by`
-#       trailer (the historical rule, unchanged); or
+#       whose author AND committer both resolve to the GitHub account RELEASE_OWNER_LOGIN (the API's
+#       `author.login` and `committer.login`), with no `Co-authored-by` trailer; or
 #   (b) a GitHub **merge commit** — accepted only if GitHub reports it verified, its committer is
-#       GitHub web-flow (noreply@github.com), its author email is RELEASE_OWNER_EMAIL, it has exactly
-#       two parents, AND every commit it brings in (first-parent..second-parent) passes rule (a).
+#       GitHub web-flow (login `web-flow`, email noreply@github.com), its author is
+#       RELEASE_OWNER_LOGIN, it has exactly two parents, AND every commit it brings in
+#       (first-parent..second-parent) passes rule (a).
+#
+# Identity is matched by GitHub login, not by email address. GitHub links a commit to an account only
+# through an email address verified on that account, so the check needs no address in this
+# repository. The release workflow passes `github.repository_owner` as RELEASE_OWNER_LOGIN.
 #
 # Verification uses the GitHub API `commit.verification.verified` field for BOTH rules, never local
 # gpg. That is what makes a **rebase-merged** commit fail (GitHub rewrites it unsigned with a replaced
 # committer), a merge with a **non-GitHub committer** fail, and a merge that brings in an **unsigned**
 # or **non-owner** commit fail. The feat/fix commits a merge brings in stay in history, so
-# semantic-release still sees them and computes the right version from the v0.0.0 baseline.
+# scripts/next-release.sh still sees them and computes the right version from the v0.0.0 baseline.
 #
 # Bootstrap baseline. The repository starts with a parentless, **empty**, owner-signed root commit
 # tagged **v0.0.0**; the first `feat:` commit then lands straight on `main` (no merge needed) and
-# semantic-release cuts **v0.1.0** from that baseline. `run_gate` verifies this baseline in addition
+# the release workflow cuts **v0.1.0** from that baseline. `run_gate` verifies this baseline in addition
 # to the first-parent walk: `main` has exactly one root commit, the `v0.0.0` tag points at it, that
 # root is parentless with the empty tree, and it passes rule (a) (verified, owner-authored-and-
 # committed, no `Co-authored-by`). An unsigned, non-empty, non-owner, or mis-tagged root fails the
@@ -31,7 +36,7 @@
 #   ./scripts/gate-release-commits.sh              gate main (reads the repo via git + the GitHub API)
 #   ./scripts/gate-release-commits.sh --self-test  run the embedded accept/reject table (no network)
 #
-# Env (real run): RELEASE_OWNER_EMAIL (required), GITHUB_REPOSITORY and GITHUB_TOKEN (for `gh api`).
+# Env (real run): RELEASE_OWNER_LOGIN (required), GITHUB_REPOSITORY and GITHUB_TOKEN (for `gh api`).
 #
 # Refs (official):
 #   GitHub Docs — About merge methods on GitHub:
@@ -44,6 +49,7 @@ set -euo pipefail
 # merge) is committed by "GitHub <noreply@github.com>" and signed by GitHub's web-flow key, so a
 # genuine merge reports verified=true with this committer. A local actor cannot forge both.
 readonly GITHUB_WEBFLOW_EMAIL="noreply@github.com"
+readonly GITHUB_WEBFLOW_LOGIN="web-flow"
 
 # The well-known empty git tree object (`git hash-object -t tree /dev/null` on a SHA-1 repo). The
 # bootstrap root commit has no files, so its tree is this constant.
@@ -52,17 +58,19 @@ readonly EMPTY_TREE_OID="4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 # --- pure decisions (operate only on already-fetched fields; no I/O, so the self-test drives them) -
 
 # rule (a): a non-merge commit must be verified, owner-authored-and-committed, no Co-authored-by.
-#   $1 verified(true/false)  $2 author-email  $3 committer-email  $4 has-coauthor(yes/no)
+#   $1 verified(true/false)  $2 author-login  $3 committer-login  $4 has-coauthor(yes/no)
+# An empty login (the commit email is not linked to any GitHub account) never matches.
 rule_a_ok() {
-    [ "$1" = "true" ] \
-        && [ "$2" = "$RELEASE_OWNER_EMAIL" ] \
-        && [ "$3" = "$RELEASE_OWNER_EMAIL" ] \
+    [ -n "$RELEASE_OWNER_LOGIN" ] \
+        && [ "$1" = "true" ] \
+        && [ "$2" = "$RELEASE_OWNER_LOGIN" ] \
+        && [ "$3" = "$RELEASE_OWNER_LOGIN" ] \
         && [ "$4" = "no" ]
 }
 
 # bootstrap baseline: the v0.0.0 root must be a parentless, empty, owner-signed commit (rule (a)),
 # and the v0.0.0 tag must point at exactly that commit.
-#   $1 verified  $2 author-email  $3 committer-email  $4 has-coauthor(yes/no)
+#   $1 verified  $2 author-login  $3 committer-login  $4 has-coauthor(yes/no)
 #   $5 parent-count  $6 tree-oid  $7 v0.0.0-target-sha  $8 root-sha
 bootstrap_root_ok() {
     [ "$5" = "0" ] \
@@ -72,27 +80,36 @@ bootstrap_root_ok() {
         && [ "$7" = "$8" ]
 }
 
-# rule (b) merge envelope: verified, GitHub web-flow committer, owner author, exactly two parents.
-# (The brought-in commits are gated separately, each by rule (a).)
-#   $1 verified(true/false)  $2 author-email  $3 committer-email  $4 parent-count
+# rule (b) merge envelope: verified, GitHub web-flow committer (login AND email), owner author,
+# exactly two parents. (The brought-in commits are gated separately, each by rule (a).)
+#   $1 verified(true/false)  $2 author-login  $3 committer-login  $4 parent-count  $5 committer-email
 merge_envelope_ok() {
-    [ "$1" = "true" ] \
-        && [ "$3" = "$GITHUB_WEBFLOW_EMAIL" ] \
-        && [ "$2" = "$RELEASE_OWNER_EMAIL" ] \
+    [ -n "$RELEASE_OWNER_LOGIN" ] \
+        && [ "$1" = "true" ] \
+        && [ "$3" = "$GITHUB_WEBFLOW_LOGIN" ] \
+        && [ "$5" = "$GITHUB_WEBFLOW_EMAIL" ] \
+        && [ "$2" = "$RELEASE_OWNER_LOGIN" ] \
         && [ "$4" = "2" ]
 }
 
 # --- data access (default: real git + GitHub API; the self-test overrides both with fixtures) ------
 
-# fetch_commit SHA — sets C_VERIFIED C_AUTHOR C_COMMITTER C_COAUTHOR C_NPARENTS C_PARENT1 C_PARENT2.
+# fetch_commit SHA — sets C_VERIFIED C_AUTHOR C_COMMITTER C_COMMITTER_EMAIL C_COAUTHOR C_NPARENTS
+# C_PARENT1 C_PARENT2. C_AUTHOR and C_COMMITTER are GitHub logins (empty when the commit email is not
+# linked to an account).
 # Returns non-zero on an API error so callers can fail closed.
 fetch_commit() {
     local sha="$1" json
     json="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${sha}")" || return 2
     C_VERIFIED="$(printf '%s' "$json" | jq -r '.commit.verification.verified')"
-    C_AUTHOR="$(printf '%s' "$json" | jq -r '.commit.author.email')"
-    C_COMMITTER="$(printf '%s' "$json" | jq -r '.commit.committer.email')"
-    if printf '%s' "$json" | jq -r '.commit.message' | grep -qiE '^Co-authored-by:'; then
+    C_AUTHOR="$(printf '%s' "$json" | jq -r '.author.login // empty')"
+    C_COMMITTER="$(printf '%s' "$json" | jq -r '.committer.login // empty')"
+    C_COMMITTER_EMAIL="$(printf '%s' "$json" | jq -r '.commit.committer.email // empty')"
+    # grep reads a here-string, not a pipe: under pipefail an early-exiting grep -q could fail the
+    # pipeline and hide a match.
+    local message
+    message="$(printf '%s' "$json" | jq -r '.commit.message')"
+    if grep -qiE '^Co-authored-by:' <<<"$message"; then
         C_COAUTHOR="yes"
     else
         C_COAUTHOR="no"
@@ -150,7 +167,7 @@ gate_rule_a() {
     if rule_a_ok "$C_VERIFIED" "$C_AUTHOR" "$C_COMMITTER" "$C_COAUTHOR"; then
         return 0
     fi
-    echo "FAIL: ${sha} must be a verified signed commit authored and committed by ${RELEASE_OWNER_EMAIL} with no Co-authored-by trailer (verified=${C_VERIFIED}, author=${C_AUTHOR}, committer=${C_COMMITTER}, co-authored=${C_COAUTHOR})." >&2
+    echo "FAIL: ${sha} must be a verified signed commit authored and committed by GitHub user ${RELEASE_OWNER_LOGIN} with no Co-authored-by trailer (verified=${C_VERIFIED}, author=${C_AUTHOR}, committer=${C_COMMITTER}, co-authored=${C_COAUTHOR})." >&2
     return 1
 }
 
@@ -170,8 +187,8 @@ gate_mainline_commit() {
         return 1
     fi
 
-    if ! merge_envelope_ok "$C_VERIFIED" "$C_AUTHOR" "$C_COMMITTER" "$C_NPARENTS"; then
-        echo "FAIL: merge ${sha} must be GitHub-verified, committed by GitHub web-flow (${GITHUB_WEBFLOW_EMAIL}), authored by ${RELEASE_OWNER_EMAIL}, with exactly two parents (verified=${C_VERIFIED}, author=${C_AUTHOR}, committer=${C_COMMITTER}, parents=${C_NPARENTS})." >&2
+    if ! merge_envelope_ok "$C_VERIFIED" "$C_AUTHOR" "$C_COMMITTER" "$C_NPARENTS" "$C_COMMITTER_EMAIL"; then
+        echo "FAIL: merge ${sha} must be GitHub-verified, committed by GitHub web-flow (${GITHUB_WEBFLOW_LOGIN}, ${GITHUB_WEBFLOW_EMAIL}), authored by GitHub user ${RELEASE_OWNER_LOGIN}, with exactly two parents (verified=${C_VERIFIED}, author=${C_AUTHOR}, committer=${C_COMMITTER}, committer-email=${C_COMMITTER_EMAIL}, parents=${C_NPARENTS})." >&2
         return 1
     fi
 
@@ -203,10 +220,9 @@ gate_mainline_commit() {
 }
 
 # Verify the v0.0.0 bootstrap baseline: main has exactly one root commit, the v0.0.0 tag points at
-# it, and it is a parentless empty owner-signed commit. Without the baseline tag semantic-release
-# starts a fresh repo at 1.0.0 instead of 0.1.0 (semantic-release FAQ,
-# https://semantic-release.org/support/faq/ "Can I set the initial release version of my package to
-# 0.0.1?"), so this both fixes the version and pins the tag to a commit the signature gate covers.
+# it, and it is a parentless empty owner-signed commit. scripts/next-release.sh computes every version
+# from the latest v* tag and refuses to run without one, so this both anchors the 0.x line and pins the
+# tag to a commit the signature gate covers.
 gate_bootstrap_baseline() {
     local roots root v000 tree
     roots="$(root_commits)"
@@ -219,7 +235,7 @@ gate_bootstrap_baseline() {
     v000="$(v000_commit)"
     if [ -z "$v000" ]; then
         echo "FAIL: the v0.0.0 baseline tag does not exist. Create it once on the empty root commit" >&2
-        echo "      (see docs/releasing.md), or semantic-release starts the first release at 1.0.0." >&2
+        echo "      (see docs/releasing.md); the version computation needs it as its baseline." >&2
         return 1
     fi
     fetch_commit "$root" || { echo "FAIL: GitHub API error fetching the root commit ${root}." >&2; return 1; }
@@ -228,12 +244,12 @@ gate_bootstrap_baseline() {
         echo "OK: v0.0.0 points at the empty, owner-signed root commit ${root}."
         return 0
     fi
-    echo "FAIL: the v0.0.0 baseline must be a parentless, empty, verified ${RELEASE_OWNER_EMAIL}-signed root commit that the v0.0.0 tag points at (verified=${C_VERIFIED}, author=${C_AUTHOR}, committer=${C_COMMITTER}, co-authored=${C_COAUTHOR}, parents=${C_NPARENTS}, tree=${tree}, v0.0.0->${v000}, root=${root})." >&2
+    echo "FAIL: the v0.0.0 baseline must be a parentless, empty, verified root commit signed by GitHub user ${RELEASE_OWNER_LOGIN} that the v0.0.0 tag points at (verified=${C_VERIFIED}, author=${C_AUTHOR}, committer=${C_COMMITTER}, co-authored=${C_COAUTHOR}, parents=${C_NPARENTS}, tree=${tree}, v0.0.0->${v000}, root=${root})." >&2
     return 1
 }
 
 run_gate() {
-    : "${RELEASE_OWNER_EMAIL:?RELEASE_OWNER_EMAIL must be set to the release owner verified email}"
+    : "${RELEASE_OWNER_LOGIN:?RELEASE_OWNER_LOGIN must be set to the release owner GitHub login}"
     gate_bootstrap_baseline || exit 1
     local shas n sha
     shas="$(mainline_commits)"
@@ -250,18 +266,24 @@ run_gate() {
 # --- self-test (no network: fixtures replace fetch_commit / brought_in_commits) ---------------------
 
 self_test() {
-    RELEASE_OWNER_EMAIL="owner@example.com"
-    local OWNER="owner@example.com" STRANGER="someone@example.com" fails=0
+    RELEASE_OWNER_LOGIN="owner-login"
+    local OWNER="owner-login" STRANGER="someone-else" fails=0
 
-    declare -A V A C CO NP P2 BR TREE RTREE RCONF
+    declare -A V A C CE CO NP P2 BR TREE RTREE RCONF
 
-    # reg SHA verified author committer coauthor nparents [second-parent]
-    reg() { V["$1"]="$2"; A["$1"]="$3"; C["$1"]="$4"; CO["$1"]="$5"; NP["$1"]="$6"; P2["$1"]="${7:-}"; }
+    # reg SHA verified author-login committer-login coauthor nparents [second-parent]
+    # The committer email is GitHub's web-flow address for a web-flow committer and a placeholder
+    # otherwise. A case overrides CE[sha] to test a mismatch.
+    reg() {
+        V["$1"]="$2"; A["$1"]="$3"; C["$1"]="$4"; CO["$1"]="$5"; NP["$1"]="$6"; P2["$1"]="${7:-}"
+        if [ "$4" = "$GITHUB_WEBFLOW_LOGIN" ]; then CE["$1"]="$GITHUB_WEBFLOW_EMAIL"; else CE["$1"]="dev@example.com"; fi
+    }
 
     fetch_commit() {
         local sha="$1"
         [ -n "${V[$sha]+x}" ] || return 2
         C_VERIFIED="${V[$sha]}"; C_AUTHOR="${A[$sha]}"; C_COMMITTER="${C[$sha]}"
+        C_COMMITTER_EMAIL="${CE[$sha]}"
         C_COAUTHOR="${CO[$sha]}"; C_NPARENTS="${NP[$sha]}"
         C_PARENT1="base"; C_PARENT2="${P2[$sha]}"
     }
@@ -295,7 +317,7 @@ self_test() {
 
     # ACCEPT 2: a GitHub merge commit that brings in one signed owner commit (clean, matching tree).
     reg feat "true" "$OWNER" "$OWNER" "no" 1
-    reg merge_ok "true" "$OWNER" "$GITHUB_WEBFLOW_EMAIL" "no" 2 feat; BR["feat"]="feat"
+    reg merge_ok "true" "$OWNER" "$GITHUB_WEBFLOW_LOGIN" "no" 2 feat; BR["feat"]="feat"
     RTREE["feat"]="tree-ok"; TREE["merge_ok"]="tree-ok"
     check "accept: GitHub merge of a signed owner commit" 0 merge_ok
 
@@ -309,12 +331,12 @@ self_test() {
 
     # REJECT 2: a merge that brings in an UNSIGNED commit.
     reg unsigned "false" "$OWNER" "$OWNER" "no" 1
-    reg merge_unsigned "true" "$OWNER" "$GITHUB_WEBFLOW_EMAIL" "no" 2 unsigned; BR["unsigned"]="unsigned"
+    reg merge_unsigned "true" "$OWNER" "$GITHUB_WEBFLOW_LOGIN" "no" 2 unsigned; BR["unsigned"]="unsigned"
     check "reject: merge bringing in an unsigned commit" 1 merge_unsigned
 
     # REJECT 3: a merge that brings in a NON-OWNER commit.
     reg foreign "true" "$STRANGER" "$STRANGER" "no" 1
-    reg merge_foreign "true" "$OWNER" "$GITHUB_WEBFLOW_EMAIL" "no" 2 foreign; BR["foreign"]="foreign"
+    reg merge_foreign "true" "$OWNER" "$GITHUB_WEBFLOW_LOGIN" "no" 2 foreign; BR["foreign"]="foreign"
     check "reject: merge bringing in a non-owner commit" 1 merge_foreign
 
     # REJECT 4: a merge with a NON-GITHUB committer (so not a genuine web-flow merge).
@@ -324,21 +346,21 @@ self_test() {
 
     # REJECT 5: a merge that is itself not GitHub-verified.
     reg c5 "true" "$OWNER" "$OWNER" "no" 1
-    reg merge_unverified "false" "$OWNER" "$GITHUB_WEBFLOW_EMAIL" "no" 2 c5; BR["c5"]="c5"
+    reg merge_unverified "false" "$OWNER" "$GITHUB_WEBFLOW_LOGIN" "no" 2 c5; BR["c5"]="c5"
     check "reject: unverified merge commit" 1 merge_unverified
 
     # REJECT 6: a merge authored by someone other than the owner.
     reg c6 "true" "$OWNER" "$OWNER" "no" 1
-    reg merge_badauthor "true" "$STRANGER" "$GITHUB_WEBFLOW_EMAIL" "no" 2 c6; BR["c6"]="c6"
+    reg merge_badauthor "true" "$STRANGER" "$GITHUB_WEBFLOW_LOGIN" "no" 2 c6; BR["c6"]="c6"
     check "reject: merge authored by a non-owner" 1 merge_badauthor
 
     # REJECT 7: a merge bringing in a commit that carries a Co-authored-by trailer.
     reg coauthored "true" "$OWNER" "$OWNER" "yes" 1
-    reg merge_coauthored "true" "$OWNER" "$GITHUB_WEBFLOW_EMAIL" "no" 2 coauthored; BR["coauthored"]="coauthored"
+    reg merge_coauthored "true" "$OWNER" "$GITHUB_WEBFLOW_LOGIN" "no" 2 coauthored; BR["coauthored"]="coauthored"
     check "reject: merge bringing in a co-authored commit" 1 merge_coauthored
 
     # REJECT 8: an octopus merge (more than two parents) is never allowed.
-    reg octopus "true" "$OWNER" "$GITHUB_WEBFLOW_EMAIL" "no" 3
+    reg octopus "true" "$OWNER" "$GITHUB_WEBFLOW_LOGIN" "no" 3
     check "reject: octopus merge (>2 parents)" 1 octopus
 
     # REJECT 9: a non-merge commit committed by someone other than the owner.
@@ -347,13 +369,13 @@ self_test() {
 
     # REJECT 10: an "evil" merge whose tree differs from a clean merge of its parents.
     reg feat_evil "true" "$OWNER" "$OWNER" "no" 1
-    reg merge_evil "true" "$OWNER" "$GITHUB_WEBFLOW_EMAIL" "no" 2 feat_evil; BR["feat_evil"]="feat_evil"
+    reg merge_evil "true" "$OWNER" "$GITHUB_WEBFLOW_LOGIN" "no" 2 feat_evil; BR["feat_evil"]="feat_evil"
     RTREE["feat_evil"]="tree-clean"; TREE["merge_evil"]="tree-tampered"
     check "reject: merge whose tree was edited (evil merge)" 1 merge_evil
 
     # REJECT 11: a hand-resolved conflicting merge (git merge-tree reports a conflict).
     reg feat_conflict "true" "$OWNER" "$OWNER" "no" 1
-    reg merge_conflict "true" "$OWNER" "$GITHUB_WEBFLOW_EMAIL" "no" 2 feat_conflict; BR["feat_conflict"]="feat_conflict"
+    reg merge_conflict "true" "$OWNER" "$GITHUB_WEBFLOW_LOGIN" "no" 2 feat_conflict; BR["feat_conflict"]="feat_conflict"
     RCONF["feat_conflict"]=1; TREE["merge_conflict"]="tree-whatever"
     check "reject: hand-resolved conflicting merge" 1 merge_conflict
 
@@ -369,6 +391,22 @@ self_test() {
     # REJECT 14: a signed owner root commit that still carries a Co-authored-by trailer.
     reg root_coauthored "true" "$OWNER" "$OWNER" "yes" 0
     check "reject: root commit with a Co-authored-by trailer" 1 root_coauthored
+
+    # REJECT 15: a commit whose email is not linked to any GitHub account has an empty login.
+    reg unlinked "true" "" "" "no" 1
+    check "reject: commit with no linked GitHub account (empty login)" 1 unlinked
+
+    # REJECT 16: a merge whose committer login is web-flow but whose committer email is not GitHub's.
+    reg c16 "true" "$OWNER" "$OWNER" "no" 1
+    reg merge_bademail "true" "$OWNER" "$GITHUB_WEBFLOW_LOGIN" "no" 2 c16; BR["c16"]="c16"
+    CE["merge_bademail"]="someone@example.com"; RTREE["c16"]="tree-16"; TREE["merge_bademail"]="tree-16"
+    check "reject: web-flow login with a non-GitHub committer email" 1 merge_bademail
+
+    # REJECT 17: an empty owner login never matches, not even a commit with an empty login.
+    RELEASE_OWNER_LOGIN=""
+    reg empty_owner "true" "" "" "no" 1
+    check "reject: empty RELEASE_OWNER_LOGIN" 1 empty_owner
+    RELEASE_OWNER_LOGIN="$OWNER"
 
     # --- bootstrap baseline (v0.0.0 on the empty, owner-signed root) -------------------------------
     # check_bootstrap DESC EXPECTED VERIFIED AUTHOR COMMITTER COAUTHOR NPARENTS TREE V000_TARGET ROOT

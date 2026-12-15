@@ -25,10 +25,10 @@ jobs:
           persist-credentials: false
       - name: Swift version
         run: swift --version
-      - name: extract-release-version.sh self-test
-        # exercise the dry-run version parser against real and adversarial inputs on Linux, where
-        # the release `version` job runs it. No Swift toolchain needed; pure bash.
-        run: ./scripts/extract-release-version.sh --self-test
+      - name: next-release.sh self-test
+        # exercise the version rules and the release notes against a table and a throwaway git repo
+        # on Linux, where the release `version` job runs it. No Swift toolchain needed; bash and git.
+        run: ./scripts/next-release.sh --self-test
       - name: gate-release-commits.sh self-test
         # exercise the release signature gate's accept/reject table (owner-signed direct commit
         # and GitHub merge of a signed commit accepted; rebase-merge, unsigned/non-owner brought-in
