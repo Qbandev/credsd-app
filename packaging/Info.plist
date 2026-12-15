@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>credsd-app</string>
+    <key>CFBundleDisplayName</key>
+    <string>credsd-app</string>
+    <!-- Placeholder bundle identifier. Replace the reverse-DNS prefix with a domain you own
+         before distributing or notarising (com.example.* is the IANA-reserved placeholder). -->
+    <key>CFBundleIdentifier</key>
+    <string>io.github.qbandev.credsd-app</string>
+    <key>CFBundleExecutable</key>
+    <string>CredsdAppApp</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <!-- Placeholder: stamped from the release git tag at build time by scripts/build-app.sh.
+         The committed value marks an unversioned local/dev build, never a published release. -->
+    <key>CFBundleShortVersionString</key>
+    <string>0.0.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <!-- Menu bar only: no dock icon, no main window. -->
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHumanReadableCopyright</key>
+    <string>credsd-app. No warranty. Local use only.</string>
+</dict>
+</plist>

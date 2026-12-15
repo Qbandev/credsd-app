@@ -1,0 +1,31 @@
+name: PR title
+
+# PRs land as a merge commit (the only merge method this repo accepts — not squash or rebase), and
+# semantic-release derives the version from the Conventional Commit messages that reach main. The PR
+# title is still required to be a valid Conventional Commits header so it reads consistently in the
+# merge commit and the release notes. This lives in its own workflow (separate from CI's build jobs)
+# so it also re-runs on a title `edited` event without rebuilding everything.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  conventional-commit:
+    name: PR title follows Conventional Commits
+    runs-on: ubuntu-latest
+    permissions:
+      # The private repo needs contents: read so actions/checkout can fetch the validator script.
+      contents: read
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Self-test the validator (table test)
+        run: ./scripts/check-conventional-commit.sh --self-test
+      - name: Validate PR title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: ./scripts/check-conventional-commit.sh "$PR_TITLE"

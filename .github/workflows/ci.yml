@@ -1,0 +1,154 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Least privilege: grant nothing at the top level; each job asks for exactly what it needs.
+permissions: {}
+
+jobs:
+  linux-test:
+    name: CredsdAppCore + CLI (Linux)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    # Pinned Swift toolchain image for reproducible builds: the tag is kept for readability and the
+    # digest is what actually resolves, so the exact image can never change under us.
+    container: swift:6.0.3@sha256:646507d024af87c2539365aefdcf55ec045ea8b3dc53d05d468fe1908fe7f7c3
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        # do not leave the GITHUB_TOKEN in .git/config; this job only reads the checkout.
+        with:
+          persist-credentials: false
+      - name: Swift version
+        run: swift --version
+      - name: extract-release-version.sh self-test
+        # exercise the dry-run version parser against real and adversarial inputs on Linux, where
+        # the release `version` job runs it. No Swift toolchain needed; pure bash.
+        run: ./scripts/extract-release-version.sh --self-test
+      - name: gate-release-commits.sh self-test
+        # exercise the release signature gate's accept/reject table (owner-signed direct commit
+        # and GitHub merge of a signed commit accepted; rebase-merge, unsigned/non-owner brought-in
+        # commit, and non-GitHub committer rejected). Pure bash, no network — fixtures replace the
+        # GitHub API and git calls.
+        run: ./scripts/gate-release-commits.sh --self-test
+      - name: Example boundary policy is byte-for-byte the reviewed v2.2
+        # the shipped example must match the reviewed bytes exactly (ExamplePolicyTests checks its
+        # shape and reachability; this pins the exact content).
+        run: echo "f23ebd7896ab137e4da64d6a751fbe4a227f59affad92c165599c4ee32ab9d3e  examples/agent-boundary-readonly.example.json" | sha256sum -c -
+      - name: Build (Core + CLI)
+        run: swift build
+      - name: Test (with coverage)
+        run: swift test --enable-code-coverage
+      - name: Core line coverage gate (>= 80%)
+        # Core-only coverage: ignore the tests, build artifacts, the macOS-only app, the CLI, and
+        # TouchIDAuthenticator.swift (its one real line is the macOS LocalAuthentication path, which
+        # cannot run on Linux). Fail the job if Core TOTAL line coverage drops below 80%. Plain
+        # shell/awk — no extra tool or action beyond the toolchain's llvm-cov.
+        run: |
+          BIN=$(swift build --show-bin-path)
+          TESTBIN="$BIN/credsd-appPackageTests.xctest"
+          PROF="$BIN/codecov/default.profdata"
+          IGNORE='(Tests|\.build|CredsdAppApp|CredsdAppCLI)/|TouchIDAuthenticator\.swift'
+          REPORT=$(llvm-cov report "$TESTBIN" -instr-profile "$PROF" -ignore-filename-regex "$IGNORE")
+          echo "$REPORT"
+          # The TOTAL row has three percentages in order: region, function, line coverage. Take the
+          # third (line coverage), which is the gated number.
+          LINE_COV=$(echo "$REPORT" | grep '^TOTAL' | grep -oE '[0-9]+\.[0-9]+%' | sed -n '3p' | tr -d '%')
+          echo "Core TOTAL line coverage: ${LINE_COV}%"
+          awk -v c="$LINE_COV" 'BEGIN { if (c + 0 < 80) { print "FAIL: Core line coverage " c "% is below 80%"; exit 1 } print "OK: Core line coverage " c "% meets the 80% floor" }'
+
+  macos-build:
+    name: Build all targets + app (macOS)
+    runs-on: macos-15
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        # do not leave the GITHUB_TOKEN in .git/config; this job only reads the checkout.
+        with:
+          persist-credentials: false
+      - name: Swift version
+        run: swift --version
+      # Builds every target, including the macOS-only CredsdAppApp, so the app can never silently
+      # stop compiling again (this is the check that was previously never green).
+      - name: Build all targets
+        run: swift build
+      - name: Build with Command Line Tools only (no full Xcode)
+        # Some users build with the standalone Command Line Tools, not full Xcode, so prove the CLI
+        # and the app compile against the CLT SDK. Build each product in its own invocation to mirror
+        # that workflow exactly. XCTest ships with Xcode, not the CLT, so this step builds only (no
+        # `swift test`); the Test step below covers tests under Xcode. If the runner has no standalone
+        # CLT, this step FAILS (exit 1) so the CLT-only build is never silently skipped.
+        run: |
+          if [ -d /Library/Developer/CommandLineTools ]; then
+            DEVELOPER_DIR=/Library/Developer/CommandLineTools swift build --product credsd-app
+            DEVELOPER_DIR=/Library/Developer/CommandLineTools swift build --product CredsdAppApp
+            echo "Command Line Tools-only build OK."
+          else
+            echo "No standalone Command Line Tools on this runner; failing so the CLT-only build is never silently skipped." >&2
+            exit 1
+          fi
+      - name: Test
+        run: swift test
+      - name: Render UI screens
+        # Run the app headless to render every redesigned screen to a PNG (light + dark) with
+        # SwiftUI ImageRenderer, fed fixtures with fake account names (no real ids, URLs or secrets).
+        # These renders let the redesign's layout be reviewed without a Mac.
+        run: |
+          set -euo pipefail
+          swift build --product CredsdAppApp
+          BIN=$(swift build --show-bin-path)
+          rm -rf screens && mkdir -p screens
+          CREDSDAPP_RENDER_DIR="$PWD/screens" "$BIN/CredsdAppApp"
+          ls -la screens
+          FULL_SHA="${{ github.event.pull_request.head.sha || github.sha }}"
+          echo "SCREENS_ARTIFACT=credsd-app-screens-${FULL_SHA:0:7}" >> "$GITHUB_ENV"
+      - name: Upload UI screens
+        # actions/upload-artifact v4.4.3
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882
+        with:
+          name: ${{ env.SCREENS_ARTIFACT }}
+          path: screens/*.png
+          retention-days: 7
+          if-no-files-found: error
+      - name: App icon check
+        # Proves the CoreGraphics generator still renders a full 10-size iconset, that the symbol
+        # fills the plate (a bare SF Symbol would fail the alpha-coverage gate), that the iconset
+        # round-trips through iconutil, and that Info.plist names the icon.
+        run: ./scripts/check-icon.sh
+      - name: Install & configure check (README steps)
+        # Builds the app the README way, installs it from a checksum-verified zip into a throwaway
+        # HOME, verifies the bundle, configures, launches/quits, runs doctor, proves a tampered zip
+        # is rejected, and uninstalls. Single source of truth for the documented install steps.
+        run: ./scripts/install-check.sh
+      - name: Package app (zip + checksum)
+        # CI builds the app so it need not be built locally each time. Not committed to git.
+        # the one packaging script zips the app and writes the checksum (bare-name .sha256).
+        run: |
+          set -euo pipefail
+          # name the artifact after the PR head commit (or the pushed commit), never the
+          # ephemeral merge commit that `git rev-parse HEAD` resolves to on pull_request.
+          FULL_SHA="${{ github.event.pull_request.head.sha || github.sha }}"
+          SHORT_SHA="${FULL_SHA:0:7}"
+          ZIP_NAME="credsd-app-${SHORT_SHA}-macos-arm64.zip"
+          ./scripts/package-app.sh dist/credsd-app.app dist-release "$ZIP_NAME"
+          # Name the artifact WITHOUT the .zip suffix: GitHub wraps every artifact in a zip for
+          # download, so a name ending in .zip downloads as "<name>.zip.zip". The zip inside keeps
+          # its real name.
+          echo "ARTIFACT_NAME=credsd-app-${SHORT_SHA}-macos-arm64" >> "$GITHUB_ENV"
+      - name: Upload app bundle (zip + checksum)
+        # actions/upload-artifact v4.4.3
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882
+        with:
+          name: ${{ env.ARTIFACT_NAME }}
+          path: |
+            dist-release/credsd-app-*-macos-arm64.zip
+            dist-release/credsd-app-*-macos-arm64.zip.sha256
+          retention-days: 7
+          if-no-files-found: error

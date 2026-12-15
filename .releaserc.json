@@ -1,0 +1,38 @@
+{
+  "branches": ["main"],
+  "plugins": [
+    [
+      "@semantic-release/commit-analyzer",
+      {
+        "preset": "conventionalcommits"
+      }
+    ],
+    [
+      "@semantic-release/release-notes-generator",
+      {
+        "preset": "conventionalcommits"
+      }
+    ],
+    [
+      "@semantic-release/github",
+      {
+        "assets": [
+          {
+            "path": "dist-release/*.zip",
+            "label": "macOS app (arm64)"
+          },
+          {
+            "path": "dist-release/*.zip.sha256",
+            "label": "SHA-256 checksum"
+          }
+        ],
+        "successCommentCondition": false,
+        "failCommentCondition": false,
+        "draftRelease": false,
+        "labels": false,
+        "releasedLabels": false,
+        "addReleases": false
+      }
+    ]
+  ]
+}

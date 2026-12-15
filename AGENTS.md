@@ -1,0 +1,88 @@
+# AGENTS.md
+
+Guidance for coding agents working in this repository. Keep changes small, tested, and faithful to
+the invariants below.
+
+## What this is
+
+`credsd-app` is a native macOS menu-bar app (SwiftUI) plus a tiny CLI that drive
+[credsd](https://github.com/aws/credential-daemon) to switch AWS profiles via IAM Identity Center.
+It is organisation-agnostic: no org, account ID, SSO start URL, role, or profile name is hard-coded.
+
+## Project layout
+
+- `Sources/CredsdAppCore/` — all logic: INI parsing/validation, the managed `[default]` block,
+  role-refresh, SSO discovery, config read/write, gates, UI strings. Pure and platform-neutral;
+  **builds and tests on Linux and macOS**.
+- `Sources/CredsdAppCLI/` — the `credsd-app` CLI (`doctor`). Thin; builds on Linux and macOS.
+- `Sources/CredsdAppApp/` — the SwiftUI menu-bar app (`CredsdAppApp`). **macOS only — does not build
+  on Linux** (SwiftUI/AppKit). Holds `AppModel*`, the panel/settings views, and `ScreenSnapshots`.
+- `Tests/CredsdAppCoreTests/` — XCTest for Core and the CLI. No mock frameworks; use in-memory fakes.
+- `scripts/` — build/install/render/release helpers (see below).
+- `docs/screenshots/` — README images, rendered on a Mac (see `docs/screenshots/README.md`).
+- `Package.swift` — swift-tools 5.10, `.macOS(.v14)`. Three targets plus the test target.
+
+## Build and test
+
+- **Core + CLI (Linux or macOS):**
+  ```bash
+  swift build        # CredsdAppCore + credsd-app CLI
+  swift test         # the whole Core/CLI suite; must stay green and under ~5s
+  ```
+  On Linux the SwiftUI app target is skipped automatically. Most work and all unit tests happen here.
+- **The app (macOS only):** `./scripts/install-local.sh` builds, tests, signs, verifies, installs to
+  `~/Applications` (or `/Applications` with `--system`) and opens it. `--skip-tests` builds without
+  running tests (needed when XCTest is unavailable). On a Command-Line-Tools-only Mac the SDK is
+  chosen by `scripts/sdk-select.sh`.
+- **Render the UI without launching (macOS only):** `./scripts/render-local.sh ./screens` renders
+  every screen (light + dark) via SwiftUI `ImageRenderer`; add `--docs` to also refresh the curated
+  light screenshots under `docs/screenshots/`.
+- **Headless renders:** native `Table`/`Toggle`/`Picker`/`Button` draw as opaque placeholders under
+  `ImageRenderer`. New settings/controls that must appear in renders use the snapshot-safe styles
+  (`PanelActionStyle`, `SettingsChoiceRow`, plain shapes) and branch on `PanelRenderMode.isSnapshot`.
+
+## Invariants that must never break
+
+- **Never write a secret anywhere.** No access keys, session tokens, or SSO tokens in code, logs,
+  fixtures, diffs, or renders. Account IDs (12 digits) and SSO start URLs are masked/redacted; the
+  shell probe reports a secret variable only as `set`, never its value.
+- **Mostly the managed block in `~/.aws/config`.** After setup, writes touch only lines inside
+  credsd-app's marked managed block; the one-time takeover also moves the user's existing `[default]`
+  into that block. Never write `~/.aws/credentials` (the writer refuses any `/credentials` path).
+- **One parser, one validating writer, one atomic primitive.** All INI header scans go through
+  `INIHeader.sectionName`. Every `~/.aws/config` write goes through `AWSConfigFile.safeWrite` with
+  `validateAsAWSConfig: true` (strict `AWSConfigValidator` first, timestamped backup, TOCTOU hash
+  guard, symlink refusal). The atomic replace is `FileSafety.writeAtomicPrivate`.
+- **Gates.** Both tiers require Touch ID to sign in. Personal additionally requires typing `prd` on a
+  production-marked account. Activating Agent as `[default]` is one click; activating Personal needs
+  Touch ID (plus `prd` on production). The Agent boundary is a status indicator only and is **never
+  auto-accepted**: a changed boundary is only accepted through an explicit Agent sign-in, never as a
+  side effect of activating a row.
+- **Deactivate leaves nothing dangling.** Deactivation empties the managed `[default]`; it also runs
+  on session loss, Personal time-box expiry, and app quit / logout / shutdown. Messages must be
+  honest — never claim "no AWS access" when another default-credential source still applies.
+- **Network only on explicit user action, no telemetry.** The only network paths are Update account
+  list (AWS portal, user-triggered) and the optional update check (reads the GitHub release only;
+  builds the release-page URL from a fixed template, never from the API response).
+
+## Commit and release rules
+
+- Commits are **GPG/SSH-signed by the repository owner**; author and committer are the owner. **No
+  `Co-authored-by` or AI-attribution trailers.** One logical change per commit, Conventional Commits
+  subject (`feat:`, `fix:`, `docs:`, `refactor:`, `chore:` …).
+- **Never force-push.** Don't rewrite published history.
+- Releases are automated by semantic-release and gated by `scripts/gate-release-commits.sh`, which
+  requires each commit on `main` to be a verified, owner-authored, non-co-authored commit (or a
+  GitHub web-flow merge of such commits). See `README.md` → Releasing.
+
+## What not to do
+
+- Don't build or run the SwiftUI app on Linux, and don't assume app-layer changes are verified there
+  — only a Mac can compile/run `CredsdAppApp`. Verify Core on Linux; call out app-only changes.
+- Don't hard-code org/account/role/URL values or bake real data into fixtures — keep fixtures
+  obviously fake.
+- Don't add third-party dependencies; the package uses only Apple frameworks and ships no
+  `Package.resolved`.
+- Don't bypass `safeWrite`, invent a second INI parser, or write outside the managed block.
+- Don't weaken a gate, auto-accept a changed boundary, or log anything dynamic without redaction.
+- Don't delete code you haven't traced, and don't commit screenshots generated on Linux.

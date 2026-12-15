@@ -1,0 +1,320 @@
+import SwiftUI
+import CredsdAppCore
+#if canImport(AppKit)
+import AppKit
+#endif
+
+/// The standalone "Update account list" window. It survives the menu-bar panel
+/// closing, shows the discovery progress with Cancel, then a review of only the NEW profiles with
+/// per-row checkboxes and Select all / Select none, collapsed lists for the rest, and a collapsed
+/// masked diff of the change to ~/.aws/config. Applying writes only the ticked profiles, after a
+/// timestamped backup. Escape cancels; closing discards unwritten results.
+struct ReviewWindowView: View {
+    @EnvironmentObject var model: AppModel
+    #if canImport(AppKit)
+    @Environment(\.dismiss) private var dismiss
+    #endif
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(UIText.Review.title).font(.title2.weight(.semibold))
+            content
+        }
+        .padding(20)
+        .frame(width: 620, alignment: .leading)
+        .frame(minHeight: 260, alignment: .top)
+        #if canImport(AppKit)
+        // The window-tagging NSViewRepresentable draws as an opaque placeholder under ImageRenderer,
+        // so attach it only in the real app.
+        .background { if !PanelRenderMode.isSnapshot { ReviewWindowConfigurator() } }
+        .onExitCommand { closeWindow() }
+        .onDisappear { model.dismissReview() }
+        #endif
+    }
+
+    @ViewBuilder private var content: some View {
+        switch model.reviewPhase {
+        case .results:
+            if let preview = model.roleRefreshPreview {
+                ReviewResultsView(preview: preview, onApply: { keep, removeStale in
+                    model.applyRoleRefresh(keepingNewProfiles: keep, removingStale: removeStale)
+                }, onClose: { closeWindow() })
+            } else {
+                progress(UIText.Review.starting, showCancel: false)
+            }
+        case .writing:
+            progress(UIText.Review.writing, showCancel: false)
+        case .cancelling:
+            progress(UIText.Review.cancelling, showCancel: false)
+        case .readingRoles(let done, let total):
+            progress(UIText.Review.readingRoles(done: done, total: total), showCancel: true)
+        case .findingAccounts, .starting:
+            progress(UIText.Review.starting, showCancel: true)
+        case .done(let added):
+            doneView(added: added)
+        case .finished, .none:
+            // Nothing in flight: the window has done its job and can close.
+            progress(UIText.Review.starting, showCancel: false)
+        }
+    }
+
+    private func progress(_ text: String, showCancel: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                if PanelRenderMode.isSnapshot {
+                    Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(.secondary)
+                } else {
+                    ProgressView().controlSize(.small)
+                }
+                Text(text).font(.body)
+            }
+            Text(UIText.Review.backupNote).font(.caption).foregroundStyle(.secondary)
+            if showCancel {
+                HStack {
+                    Spacer()
+                    Button(UIText.Review.cancel) { model.cancelDiscovery() }
+                        .buttonStyle(PanelActionStyle(tint: .gray))
+                        .disabled(model.isCancellingDiscovery)
+                }
+            }
+        }
+    }
+
+    private func doneView(added: Int) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label(UIText.Review.added(added), systemImage: "checkmark.circle.fill")
+                .foregroundStyle(.green).font(.body)
+            HStack {
+                Spacer()
+                Button(UIText.Review.done) { closeWindow() }
+                    .buttonStyle(PanelActionStyle(tint: .accentColor, filled: true))
+            }
+        }
+    }
+
+    private func closeWindow() {
+        model.dismissReview()
+        #if canImport(AppKit)
+        dismiss()
+        #endif
+    }
+}
+
+/// The results phase: a summary line, a checkbox table of the NEW profiles with Select all / none,
+/// collapsed lists for already-configured and not-allowed roles, and a collapsed masked diff.
+private struct ReviewResultsView: View {
+    let preview: RoleRefreshPreview
+    /// (selected NEW profile names, stale profile names the user explicitly chose to remove).
+    let onApply: (Set<String>, Set<String>) -> Void
+    let onClose: () -> Void
+
+    /// nil means "all new profiles selected" (the default, without needing onAppear); a non-nil set
+    /// is the exact ticked subset.
+    @State private var selection: Set<String>?
+    @State private var showConfigured = false
+    @State private var showNotAllowed = false
+    @State private var showChanges = false
+    /// stale profiles start KEPT (nothing ticked for removal); the section is opt-in.
+    @State private var showStale = false
+    @State private var staleToRemove: Set<String> = []
+
+    private var summary: ReviewSummary { preview.reviewSummary }
+    private var allNames: Set<String> { Set(summary.newProfiles.map(\.name)) }
+    private var selected: Set<String> { selection ?? allNames }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(summary.headline).font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if summary.newProfiles.isEmpty {
+                Text(UIText.Review.noNewProfiles).font(.body)
+            } else {
+                newProfilesTable
+            }
+
+            // "Already set up" groups both pairs the user has outside the block and pairs already in
+            // credsd-app's block that are still discovered: both are kept, never offered to untick.
+            let alreadySetUp = summary.alreadyConfigured + summary.alreadyManaged
+            if !alreadySetUp.isEmpty {
+                ReviewDisclosure(title: "\(UIText.Review.groupAlreadySetUp) · \(summary.alreadyConfiguredCount)",
+                                 isOpen: $showConfigured) {
+                    profileList(alreadySetUp)
+                }
+            }
+            if !summary.notAllowed.isEmpty {
+                ReviewDisclosure(title: "\(UIText.Review.groupNotAllowed) · \(summary.notAllowedCount)",
+                                 isOpen: $showNotAllowed) {
+                    Text(UIText.Review.whyNotAllowed).font(.caption2).foregroundStyle(.secondary)
+                    profileList(summary.notAllowed)
+                }
+            }
+            if !preview.removedProfileNames.isEmpty {
+                ReviewDisclosure(title: UIText.Review.removeProfiles(preview.removedProfileNames.count),
+                                 isOpen: $showStale) {
+                    Text(UIText.Review.removeProfilesExplain).font(.caption2).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    ForEach(preview.removedProfileNames, id: \.self) { name in
+                        HStack(spacing: 8) {
+                            Button { toggleStale(name) } label: {
+                                Image(systemName: staleToRemove.contains(name) ? "checkmark.square.fill" : "square")
+                                    .foregroundStyle(staleToRemove.contains(name) ? Color.red : Color.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .frame(width: 20, alignment: .leading)
+                            Text(name).font(.caption).lineLimit(1).truncationMode(.middle)
+                        }
+                    }
+                }
+            }
+            if preview.hasChanges {
+                ReviewDisclosure(title: UIText.Review.showChanges, isOpen: $showChanges) {
+                    ScrollView {
+                        Text(preview.maskedDiff)
+                            .font(.system(.caption, design: .monospaced))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                    }
+                    .frame(height: 180)
+                    .padding(8)
+                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                }
+            }
+
+            Label(UIText.Review.firstTimeSignOutNote, systemImage: "info.circle")
+                .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(UIText.Review.backupNote).font(.caption2).foregroundStyle(.secondary)
+
+            HStack {
+                Spacer()
+                Button(UIText.Review.cancel) { onClose() }
+                    .buttonStyle(PanelActionStyle(tint: .gray))
+                if summary.newProfiles.isEmpty && staleToRemove.isEmpty {
+                    Button(UIText.Review.close) { onClose() }
+                        .buttonStyle(PanelActionStyle(tint: .accentColor, filled: true))
+                } else {
+                    Button(UIText.Review.addProfiles(selected.count)) { onApply(selected, staleToRemove) }
+                        .buttonStyle(PanelActionStyle(tint: .accentColor, filled: true))
+                        .disabled(selected.isEmpty && staleToRemove.isEmpty)
+                }
+            }
+        }
+    }
+
+    private var newProfilesTable: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 10) {
+                // disable whichever action is a no-op — Select all when everything is
+                // already ticked, Select none when nothing is — so neither looks active when it would
+                // do nothing.
+                Button(UIText.Review.selectAll) { selection = allNames }
+                    .buttonStyle(PanelActionStyle(tint: .accentColor))
+                    .disabled(selected == allNames)
+                Button(UIText.Review.selectNone) { selection = [] }
+                    .buttonStyle(PanelActionStyle(tint: .gray))
+                    .disabled(selected.isEmpty)
+                Spacer()
+            }
+            HStack(spacing: 8) {
+                Spacer().frame(width: 20)
+                columnHeader(UIText.Review.columnAccount, width: 140)
+                columnHeader(UIText.Review.columnRole, width: 120)
+                // a Tier column distinguishes two rows that share an account and role but
+                // differ only by tier (e.g. an Agent `-ro` twin and a Personal twin).
+                columnHeader(UIText.Review.columnTier, width: 72)
+                columnHeader(UIText.Review.columnProfile, width: nil)
+            }
+            .padding(.top, 2)
+            Divider()
+            ForEach(summary.newProfiles) { profile in
+                HStack(spacing: 8) {
+                    Button { toggle(profile.name) } label: {
+                        Image(systemName: selected.contains(profile.name) ? "checkmark.square.fill" : "square")
+                            .foregroundStyle(selected.contains(profile.name) ? Color.accentColor : Color.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .frame(width: 20, alignment: .leading)
+                    cell(profile.accountName, width: 140)
+                    cell(profile.role, width: 120)
+                    tierBadge(for: profile.tier).frame(width: 72, alignment: .leading)
+                    cell(profile.name, width: nil)
+                }
+                .padding(.vertical, 1)
+            }
+        }
+    }
+
+    private func columnHeader(_ text: String, width: CGFloat?) -> some View {
+        Text(text).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+            .frame(width: width, alignment: .leading)
+    }
+
+    private func cell(_ text: String, width: CGFloat?) -> some View {
+        Text(text).font(.caption).lineLimit(1).truncationMode(.middle)
+            .frame(width: width, alignment: .leading)
+    }
+
+    private func tierBadge(for tier: CredentialTier) -> some View {
+        PanelTag(text: tier == .readOnly ? UIText.List.tagAgent : UIText.List.tagPersonal,
+                 color: TierStyle.color(for: tier))
+            .help(tier == .readOnly ? UIText.List.tagAgentHelp : UIText.List.tagPersonalHelp)
+    }
+
+    private func profileList(_ profiles: [ManagedConfigBlock.PlannedProfile]) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(profiles) { profile in
+                Text("\(profile.accountName) · \(profile.role) · \(profile.name)")
+                    .font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+        }
+    }
+
+    private func toggle(_ name: String) {
+        var current = selected
+        if current.contains(name) { current.remove(name) } else { current.insert(name) }
+        selection = current
+    }
+
+    private func toggleStale(_ name: String) {
+        if staleToRemove.contains(name) { staleToRemove.remove(name) } else { staleToRemove.insert(name) }
+    }
+}
+
+/// A custom collapsible section (chevron + title), built from a Button and @State so it renders in
+/// the headless screen renderer, where a native DisclosureGroup draws as an opaque placeholder.
+private struct ReviewDisclosure<Content: View>: View {
+    let title: String
+    @Binding var isOpen: Bool
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { isOpen.toggle() } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: isOpen ? "chevron.down" : "chevron.right").font(.caption2)
+                    Text(title).font(.caption.weight(.semibold))
+                }
+                .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            if isOpen { content().padding(.leading, 16) }
+        }
+    }
+}
+
+#if canImport(AppKit)
+/// Tags the review window's NSWindow with the shared identifier so a reopen (Dock/Finder) brings it
+/// to the front instead of opening the panel behind it (StandaloneReviewWindow).
+private struct ReviewWindowConfigurator: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async {
+            view.window?.identifier = NSUserInterfaceItemIdentifier(StandaloneReviewWindow.identifier)
+        }
+        return view
+    }
+    func updateNSView(_ nsView: NSView, context: Context) {
+        nsView.window?.identifier = NSUserInterfaceItemIdentifier(StandaloneReviewWindow.identifier)
+    }
+}
+#endif

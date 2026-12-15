@@ -1,0 +1,18 @@
+.DS_Store
+/.build
+/Packages
+xcuserdata/
+DerivedData/
+.swiftpm/configuration/registries.json
+.swiftpm/xcode/package.xcworkspace/contents.xcworkspacedata
+.netrc
+/dist
+*.xcarchive
+# Generated at build time by scripts/make-icon.sh
+packaging/AppIcon.icns
+# semantic-release release tooling (devDependencies) and the macOS release artifacts
+/node_modules
+/dist-release
+# Safety net: render-local.sh writes all screen PNGs to its output dir; if someone points it at
+# ./screens inside the repo, never commit the renders (docs/screenshots/ holds the curated copies).
+/screens
