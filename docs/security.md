@@ -96,12 +96,19 @@ exact settings are in [releasing.md](releasing.md).
   change lands through a pull request merged with **Create a merge commit** (no squash, no rebase,
   no bypass). A tag ruleset on `v*` blocks moving or deleting a published release tag.
 - **Immutable releases.** Once published, a release's tag and assets cannot be changed or replaced.
-- **Signed-commit release gate.** `scripts/gate-release-commits.sh` refuses to release unless every
-  commit on `main` is GitHub-verified and authored and committed by the owner's GitHub account (or is
-  a GitHub web-flow merge of such commits), with no `Co-authored-by` trailer.
+- **Owner-signed release tags.** Merging to `main` publishes nothing. A release runs only for a
+  `vX.Y.Z` tag signed with one of the owner's SSH keys listed in the `RELEASE_SIGNING_KEYS` Actions
+  variable, on `main`, and named after the computed version (`scripts/verify-release-tag.sh`). A
+  coding agent or a stolen token can land a reviewed change, but cannot release it.
+- **Release commit gate.** `scripts/gate-release-commits.sh` checks every commit since the previous
+  release: each merge comes from a merged pull request with green required checks, and every commit
+  it brings in is GitHub-verified.
+- **Build provenance.** Each release zip has a GitHub artifact attestation. Check it with
+  `gh attestation verify <zip> -R Qbandev/credsd-app`.
 - **SHA-pinned actions and least-privilege tokens.** Every action is pinned to a full commit SHA, and
   the CI container image to a digest. Workflows start from `permissions: {}`, and only the job that
-  publishes a release gets `contents: write`. The release path uses only the GitHub CLI and
+  publishes a release gets `contents: write`, plus the `id-token` and `attestations` write it needs
+  to attest the zip. The release path uses only the GitHub CLI and
   `GITHUB_TOKEN`, with no package manager or third-party release tooling.
 - **Secret scanning with push protection**, so a pushed credential is blocked or flagged.
 - **Private vulnerability reporting.** Reports go through the Security tab, as

@@ -1,63 +1,87 @@
 #!/usr/bin/env bash
-# gate-release-commits.sh — the release workflow's signature gate. It accepts exactly the commit
-# shapes the maintainer's workflow produces on `main` and nothing looser.
+# gate-release-commits.sh: the release workflow's commit gate. It checks every commit that a release
+# adds since the previous release, and accepts only the shapes the maintainer's workflow produces.
 #
-# The maintainer lands changes on `main` by clicking GitHub's **"Create a merge commit"** button on a PR (not
-# rebase- or squash-merge). So `main`'s first-parent history is a chain of either:
+# A release is authorized by the owner's signed v* tag (scripts/verify-release-tag.sh). This gate
+# checks the commits that tag would publish. The range is
 #
-#   (a) a NON-merge commit (one parent, or the root commit) — must be a GitHub-**verified** signature
-#       whose author AND committer both resolve to the GitHub account RELEASE_OWNER_LOGIN (the API's
-#       `author.login` and `committer.login`), with no `Co-authored-by` trailer; or
-#   (b) a GitHub **merge commit** — accepted only if GitHub reports it verified, its committer is
-#       GitHub web-flow (login `web-flow`, email noreply@github.com), its author is
-#       RELEASE_OWNER_LOGIN, it has exactly two parents, AND every commit it brings in
-#       (first-parent..second-parent) passes rule (a).
+#   (previous strict vX.Y.Z tag reachable from the release commit) .. (release commit)
 #
-# Identity is matched by GitHub login, not by email address. GitHub links a commit to an account only
-# through an email address verified on that account, so the check needs no address in this
-# repository. The release workflow passes `github.repository_owner` as RELEASE_OWNER_LOGIN.
+# and it walks the first-parent chain of that range. Each first-parent commit must be one of:
 #
-# Verification uses the GitHub API `commit.verification.verified` field for BOTH rules, never local
-# gpg. That is what makes a **rebase-merged** commit fail (GitHub rewrites it unsigned with a replaced
-# committer), a merge with a **non-GitHub committer** fail, and a merge that brings in an **unsigned**
-# or **non-owner** commit fail. The feat/fix commits a merge brings in stay in history, so
-# scripts/next-release.sh still sees them and computes the right version from the v0.0.0 baseline.
+#   (a) a DIRECT non-merge commit (one parent, or the root): GitHub-verified, authored AND committed by
+#       the GitHub account RELEASE_OWNER_LOGIN (the API's author.login and committer.login), with no
+#       Co-authored-by trailer. Changes normally land through pull requests, so this only covers the
+#       bootstrap commits and anything the owner pushed directly before the main ruleset existed.
+#   (b) a GitHub MERGE commit from the "Create a merge commit" button: GitHub-verified, committed by
+#       GitHub web-flow (login web-flow, email noreply@github.com), authored by RELEASE_OWNER_LOGIN,
+#       exactly two parents, linked to a MERGED pull request into main whose merge commit is this
+#       commit and whose head is the second parent, with every required status check of main green
+#       on that head, and a tree equal to a clean merge of its parents (no hand-edited merge).
+#       Every commit the merge brings in (first parent ... second parent) must be GitHub-verified.
+#       Any signer is fine: a contributor, a coding agent or the owner. Review of the pull request
+#       and the owner's signed tag are what authorize the change, not commit authorship.
 #
-# Bootstrap baseline. The repository starts with a parentless, **empty**, owner-signed root commit
-# tagged **v0.0.0**; the first `feat:` commit then lands straight on `main` (no merge needed) and
-# the release workflow cuts **v0.1.0** from that baseline. `run_gate` verifies this baseline in addition
-# to the first-parent walk: `main` has exactly one root commit, the `v0.0.0` tag points at it, that
-# root is parentless with the empty tree, and it passes rule (a) (verified, owner-authored-and-
-# committed, no `Co-authored-by`). An unsigned, non-empty, non-owner, or mis-tagged root fails the
-# gate. Everything after the root follows rules (a)/(b) above unchanged, so the first feat commit may
-# sit directly on `main` while every later change still lands as a GitHub merge commit.
+# Required checks come from the rules that apply to main today (GET /repos/{repo}/rules/branches/main).
+# A check counts only when its latest run on the PR head concluded success, neutral or skipped, and,
+# when the rule pins an app (integration_id), only when that app reported it. For a check that does
+# not pin an app, a commit status with the same context and state success also counts. The gate
+# fails closed when main has no required checks.
+#
+# Identity is matched by GitHub login, never by email address, and no email is printed. GitHub links a
+# commit to an account only through an email address verified on that account. The release workflow
+# passes github.repository_owner as RELEASE_OWNER_LOGIN.
+#
+# Verification uses the GitHub API commit.verification.verified field, never local gpg. That is what
+# makes a rebase-merged commit (rewritten unsigned, committer replaced) and an unsigned brought-in
+# commit fail.
+#
+# Bootstrap baseline. The repository starts with a parentless, empty, owner-signed root commit tagged
+# v0.0.0. On every run the gate also checks that the history has exactly one root commit, that v0.0.0
+# points at it, and that it is parentless, has the empty tree and passes rule (a). The previous release
+# tag must sit on the release commit's first-parent chain, so a tag on a side branch cannot shrink the
+# range.
 #
 # Usage:
-#   ./scripts/gate-release-commits.sh              gate main (reads the repo via git + the GitHub API)
+#   ./scripts/gate-release-commits.sh              gate the release (git + the GitHub API)
 #   ./scripts/gate-release-commits.sh --self-test  run the embedded accept/reject table (no network)
 #
-# Env (real run): RELEASE_OWNER_LOGIN (required), GITHUB_REPOSITORY and GITHUB_TOKEN (for `gh api`).
+# Env (real run):
+#   RELEASE_OWNER_LOGIN  required, the owner's GitHub login
+#   GITHUB_REPOSITORY    owner/repo, plus GITHUB_TOKEN (or GH_TOKEN) for gh api. The token needs
+#                        contents: read, pull-requests: read and checks: read.
+#   RELEASE_COMMIT       the commit to release (default HEAD)
+#   RELEASE_TAG          the tag being released, if any. It is never used as the previous tag.
 #
 # Refs (official):
-#   GitHub Docs — About merge methods on GitHub:
+#   GitHub Docs, About merge methods on GitHub:
 #     https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/about-merge-methods-on-github
-#   GitHub Docs — About commit signature verification:
+#   GitHub Docs, About commit signature verification:
 #     https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification
+#   GitHub REST API, rules for a branch, pull requests for a commit, check runs for a ref:
+#     https://docs.github.com/en/rest/repos/rules#get-rules-for-a-branch
+#     https://docs.github.com/en/rest/commits/commits#list-pull-requests-associated-with-a-commit
+#     https://docs.github.com/en/rest/checks/runs#list-check-runs-for-a-git-reference
 set -euo pipefail
 
 # GitHub's web-flow identity: every commit the web UI creates (including a "Create a merge commit"
 # merge) is committed by "GitHub <noreply@github.com>" and signed by GitHub's web-flow key, so a
-# genuine merge reports verified=true with this committer. A local actor cannot forge both.
+# genuine merge reports verified=true with this committer.
 readonly GITHUB_WEBFLOW_EMAIL="noreply@github.com"
 readonly GITHUB_WEBFLOW_LOGIN="web-flow"
+# The branch releases come from.
+readonly RELEASE_BRANCH="main"
 
-# The well-known empty git tree object (`git hash-object -t tree /dev/null` on a SHA-1 repo). The
-# bootstrap root commit has no files, so its tree is this constant.
+# The well-known empty git tree object (git hash-object -t tree /dev/null on a SHA-1 repo).
 readonly EMPTY_TREE_OID="4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
-# --- pure decisions (operate only on already-fetched fields; no I/O, so the self-test drives them) -
+is_valid_release_version() {
+    [[ "$1" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+}
 
-# rule (a): a non-merge commit must be verified, owner-authored-and-committed, no Co-authored-by.
+# --- pure decisions (operate only on already-fetched fields, no I/O, so the self-test drives them) --
+
+# rule (a): a direct non-merge commit must be verified, owner-authored-and-committed, no Co-authored-by.
 #   $1 verified(true/false)  $2 author-login  $3 committer-login  $4 has-coauthor(yes/no)
 # An empty login (the commit email is not linked to any GitHub account) never matches.
 rule_a_ok() {
@@ -66,6 +90,12 @@ rule_a_ok() {
         && [ "$2" = "$RELEASE_OWNER_LOGIN" ] \
         && [ "$3" = "$RELEASE_OWNER_LOGIN" ] \
         && [ "$4" = "no" ]
+}
+
+# brought-in rule: a commit a merged pull request brings in only has to be GitHub-verified.
+#   $1 verified(true/false)
+brought_in_ok() {
+    [ "$1" = "true" ]
 }
 
 # bootstrap baseline: the v0.0.0 root must be a parentless, empty, owner-signed commit (rule (a)),
@@ -81,7 +111,7 @@ bootstrap_root_ok() {
 }
 
 # rule (b) merge envelope: verified, GitHub web-flow committer (login AND email), owner author,
-# exactly two parents. (The brought-in commits are gated separately, each by rule (a).)
+# exactly two parents.
 #   $1 verified(true/false)  $2 author-login  $3 committer-login  $4 parent-count  $5 committer-email
 merge_envelope_ok() {
     [ -n "$RELEASE_OWNER_LOGIN" ] \
@@ -92,12 +122,30 @@ merge_envelope_ok() {
         && [ "$4" = "2" ]
 }
 
-# --- data access (default: real git + GitHub API; the self-test overrides both with fixtures) ------
+# the pull request behind a merge: merged, into main, merge commit is this commit, head is parent 2.
+#   $1 merged_at (empty if not merged)  $2 base ref  $3 PR merge_commit_sha  $4 PR head sha
+#   $5 merge sha  $6 second parent
+pr_link_ok() {
+    [ -n "$1" ] && [ "$1" != "null" ] \
+        && [ "$2" = "$RELEASE_BRANCH" ] \
+        && [ -n "$3" ] && [ "$3" = "$5" ] \
+        && [ -n "$4" ] && [ "$4" = "$6" ]
+}
 
-# fetch_commit SHA — sets C_VERIFIED C_AUTHOR C_COMMITTER C_COMMITTER_EMAIL C_COAUTHOR C_NPARENTS
+# a required check passes when it concluded success, neutral or skipped (GitHub's own rule for
+# required checks) and, if the rule pins an app, the run came from that app.
+#   $1 conclusion  $2 reporting app id  $3 required integration id (empty means any app)
+check_run_ok() {
+    case "$1" in success|neutral|skipped) ;; *) return 1 ;; esac
+    [ -z "$3" ] || [ "$2" = "$3" ]
+}
+
+# --- data access (default: real git + GitHub API, the self-test overrides these with fixtures) -----
+
+# fetch_commit SHA sets C_VERIFIED C_AUTHOR C_COMMITTER C_COMMITTER_EMAIL C_COAUTHOR C_NPARENTS
 # C_PARENT1 C_PARENT2. C_AUTHOR and C_COMMITTER are GitHub logins (empty when the commit email is not
-# linked to an account).
-# Returns non-zero on an API error so callers can fail closed.
+# linked to an account). C_COMMITTER_EMAIL is only compared with GitHub's web-flow address, never
+# printed. Returns non-zero on an API error so callers can fail closed.
 fetch_commit() {
     local sha="$1" json
     json="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${sha}")" || return 2
@@ -119,37 +167,77 @@ fetch_commit() {
     C_PARENT2="$(printf '%s' "$json" | jq -r '.parents[1].sha // empty')"
 }
 
-# brought_in_commits PARENT1 PARENT2 — SHAs a merge brings in (first-parent..second-parent), i.e. the
-# PR branch's commits. GitHub's three-dot compare lists exactly base..head from their merge base.
+# fetch_pr MERGE_SHA sets PR_NUMBER PR_MERGED_AT PR_BASE PR_MERGE_SHA PR_HEAD for the pull request
+# whose merge commit is MERGE_SHA (empty fields when there is none). Non-zero on an API error.
+fetch_pr() {
+    local sha="$1" row
+    row="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${sha}/pulls" \
+        --jq "[.[] | select(.merge_commit_sha == \"${sha}\")] | (first // {}) | [(.number // \"\" | tostring), (.merged_at // \"\"), (.base.ref // \"\"), (.merge_commit_sha // \"\"), (.head.sha // \"\")] | @tsv")" || return 2
+    PR_NUMBER=""; PR_MERGED_AT=""; PR_BASE=""; PR_MERGE_SHA=""; PR_HEAD=""
+    IFS=$'\t' read -r PR_NUMBER PR_MERGED_AT PR_BASE PR_MERGE_SHA PR_HEAD <<<"$row" || true
+}
+
+# required_checks prints one "context<TAB>integration_id" line per required status check on main
+# (integration_id empty when the rule does not pin an app). Non-zero on an API error.
+required_checks() {
+    gh api "repos/${GITHUB_REPOSITORY}/rules/branches/${RELEASE_BRANCH}" \
+        --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | [.context, ((.integration_id // "") | tostring)] | @tsv'
+}
+
+# check_runs HEAD prints "name<TAB>conclusion<TAB>app id" for the latest check runs on HEAD.
+check_runs() {
+    gh api --paginate "repos/${GITHUB_REPOSITORY}/commits/${1}/check-runs?filter=latest&per_page=100" \
+        --jq '.check_runs[] | [.name, (.conclusion // "pending"), (.app.id | tostring)] | @tsv'
+}
+
+# commit_statuses HEAD prints "context<TAB>state" for the latest commit status of each context.
+commit_statuses() {
+    gh api "repos/${GITHUB_REPOSITORY}/commits/${1}/status" --jq '.statuses[] | [.context, .state] | @tsv'
+}
+
+# brought_in_commits PARENT1 PARENT2: SHAs a merge brings in (first-parent...second-parent), the PR
+# branch's commits. GitHub's three-dot compare lists exactly base..head from their merge base.
 brought_in_commits() {
     gh api --paginate "repos/${GITHUB_REPOSITORY}/compare/${1}...${2}" --jq '.commits[].sha'
 }
 
-# mainline_commits — the first-parent chain of main (root..HEAD). Each merge's second-parent side is
-# gated via brought_in_commits, so together they cover every commit reachable from HEAD exactly once.
+# mainline_commits BASE REL: the first-parent chain BASE..REL.
 mainline_commits() {
-    git rev-list --first-parent HEAD
+    git rev-list --first-parent "${1}..${2}"
 }
 
-# commit_tree SHA — the tree object a commit points at.
 commit_tree() {
     git rev-parse "${1}^{tree}"
 }
 
-# root_commits — every parentless commit reachable from HEAD. A healthy bootstrap has exactly one;
-# more than one means a grafted/unrelated history, which the caller refuses.
+# root_commits REL: every parentless commit reachable from REL. A healthy bootstrap has exactly one.
 root_commits() {
-    git rev-list --max-parents=0 HEAD
+    git rev-list --max-parents=0 "$1"
 }
 
-# v000_commit — the commit the v0.0.0 tag resolves to (annotated or lightweight), or empty if absent.
+# v000_commit: the commit the v0.0.0 tag resolves to (annotated or lightweight), or empty if absent.
 v000_commit() {
     git rev-list -n 1 v0.0.0 2>/dev/null || true
 }
 
-# merge_result_tree P1 P2 — the tree `git merge-tree --write-tree` produces for merging P2 into P1.
+# previous_tag REL: the highest strict vX.Y.Z tag reachable from REL, never RELEASE_TAG itself.
+previous_tag() {
+    local t
+    git tag --merged "$1" --list 'v*' | while IFS= read -r t; do
+        [ "$t" = "${RELEASE_TAG:-}" ] && continue
+        if is_valid_release_version "${t#v}"; then printf '%s\n' "$t"; fi
+    done | sort -V | tail -n1
+}
+
+# on_first_parent COMMIT REL: COMMIT is REL or one of REL's first-parent ancestors.
+on_first_parent() {
+    local list
+    list="$(git rev-list --first-parent "$2")" || return 1
+    grep -qx "$1" <<<"$list"
+}
+
+# merge_result_tree P1 P2: the tree git merge-tree --write-tree produces for merging P2 into P1.
 # Exit 0 on a clean merge (stdout's first line is the tree oid), non-zero when the merge conflicts.
-# Needs git >= 2.38 (--write-tree); GitHub-hosted runners ship a newer git.
 merge_result_tree() {
     local out rc
     out="$(git merge-tree --write-tree "$1" "$2" 2>/dev/null)" && rc=0 || rc=$?
@@ -159,20 +247,54 @@ merge_result_tree() {
 
 # --- gating -----------------------------------------------------------------------------------------
 
-# Gate one commit strictly by rule (a). Used for non-merge mainline commits and for every commit a
-# merge brings in.
 gate_rule_a() {
     local sha="$1"
     fetch_commit "$sha" || { echo "FAIL: GitHub API error fetching commit ${sha}." >&2; return 1; }
     if rule_a_ok "$C_VERIFIED" "$C_AUTHOR" "$C_COMMITTER" "$C_COAUTHOR"; then
         return 0
     fi
-    echo "FAIL: ${sha} must be a verified signed commit authored and committed by GitHub user ${RELEASE_OWNER_LOGIN} with no Co-authored-by trailer (verified=${C_VERIFIED}, author=${C_AUTHOR}, committer=${C_COMMITTER}, co-authored=${C_COAUTHOR})." >&2
+    echo "FAIL: direct commit ${sha} on ${RELEASE_BRANCH} must be a verified signed commit authored and committed by GitHub user ${RELEASE_OWNER_LOGIN} with no Co-authored-by trailer (verified=${C_VERIFIED}, author=${C_AUTHOR}, committer=${C_COMMITTER}, co-authored=${C_COAUTHOR}). Land changes through a pull request." >&2
     return 1
 }
 
-# Gate one first-parent commit of main: a non-merge by rule (a); a two-parent GitHub merge by rule
-# (b) plus rule (a) on each brought-in commit; anything else (e.g. an octopus merge) is refused.
+gate_brought_in() {
+    local sha="$1"
+    fetch_commit "$sha" || { echo "FAIL: GitHub API error fetching commit ${sha}." >&2; return 1; }
+    if brought_in_ok "$C_VERIFIED"; then
+        return 0
+    fi
+    echo "FAIL: ${sha} is not GitHub-verified (verified=${C_VERIFIED}). Every commit a pull request brings in must carry a signature GitHub verifies." >&2
+    return 1
+}
+
+# gate_required_checks HEAD: every required check of main passed on the PR head.
+gate_required_checks() {
+    local head="$1" req runs statuses ctx integ found name concl app state
+    req="$(required_checks)" || { echo "FAIL: could not read the required status checks of ${RELEASE_BRANCH}." >&2; return 1; }
+    [ -n "$req" ] || { echo "FAIL: ${RELEASE_BRANCH} has no required status checks, so a merged pull request cannot be shown green. Restore the required checks in the ${RELEASE_BRANCH} ruleset." >&2; return 1; }
+    runs="$(check_runs "$head")" || { echo "FAIL: could not list the check runs on ${head}." >&2; return 1; }
+    statuses="$(commit_statuses "$head")" || { echo "FAIL: could not read the commit statuses on ${head}." >&2; return 1; }
+    while IFS=$'\t' read -r ctx integ; do
+        [ -n "$ctx" ] || continue
+        found=0
+        while IFS=$'\t' read -r name concl app; do
+            [ "$name" = "$ctx" ] || continue
+            if check_run_ok "$concl" "$app" "$integ"; then found=1; break; fi
+        done <<<"$runs"
+        if [ "$found" -eq 0 ] && [ -z "$integ" ]; then
+            while IFS=$'\t' read -r name state; do
+                if [ "$name" = "$ctx" ] && [ "$state" = "success" ]; then found=1; break; fi
+            done <<<"$statuses"
+        fi
+        if [ "$found" -eq 0 ]; then
+            echo "FAIL: required check '${ctx}' did not pass on pull request head ${head}." >&2
+            return 1
+        fi
+    done <<<"$req"
+    return 0
+}
+
+# Gate one first-parent commit: a non-merge by rule (a), a two-parent GitHub merge by rule (b).
 gate_mainline_commit() {
     local sha="$1"
     fetch_commit "$sha" || { echo "FAIL: GitHub API error fetching commit ${sha}." >&2; return 1; }
@@ -183,59 +305,64 @@ gate_mainline_commit() {
     fi
 
     if [ "${C_NPARENTS}" -ne 2 ]; then
-        echo "FAIL: ${sha} has ${C_NPARENTS} parents; only a two-parent GitHub merge commit is allowed on main." >&2
+        echo "FAIL: ${sha} has ${C_NPARENTS} parents. Only a two-parent GitHub merge commit is allowed on ${RELEASE_BRANCH}." >&2
         return 1
     fi
 
     if ! merge_envelope_ok "$C_VERIFIED" "$C_AUTHOR" "$C_COMMITTER" "$C_NPARENTS" "$C_COMMITTER_EMAIL"; then
-        echo "FAIL: merge ${sha} must be GitHub-verified, committed by GitHub web-flow (${GITHUB_WEBFLOW_LOGIN}, ${GITHUB_WEBFLOW_EMAIL}), authored by GitHub user ${RELEASE_OWNER_LOGIN}, with exactly two parents (verified=${C_VERIFIED}, author=${C_AUTHOR}, committer=${C_COMMITTER}, committer-email=${C_COMMITTER_EMAIL}, parents=${C_NPARENTS})." >&2
+        local webflow="no"
+        [ "$C_COMMITTER_EMAIL" = "$GITHUB_WEBFLOW_EMAIL" ] && webflow="yes"
+        echo "FAIL: merge ${sha} must be GitHub-verified, committed by GitHub web-flow, authored by GitHub user ${RELEASE_OWNER_LOGIN}, with exactly two parents (verified=${C_VERIFIED}, author=${C_AUTHOR}, committer=${C_COMMITTER}, web-flow-email=${webflow}, parents=${C_NPARENTS})." >&2
         return 1
     fi
 
     local p1="$C_PARENT1" p2="$C_PARENT2" brought b
+    fetch_pr "$sha" || { echo "FAIL: GitHub API error listing the pull request for merge ${sha}." >&2; return 1; }
+    if ! pr_link_ok "$PR_MERGED_AT" "$PR_BASE" "$PR_MERGE_SHA" "$PR_HEAD" "$sha" "$p2"; then
+        echo "FAIL: merge ${sha} is not the merge commit of a merged pull request into ${RELEASE_BRANCH} whose head is its second parent (pr=${PR_NUMBER:-none}, base=${PR_BASE:-none}, head=${PR_HEAD:-none})." >&2
+        return 1
+    fi
+    gate_required_checks "$PR_HEAD" || { echo "       (pull request #${PR_NUMBER}, merge ${sha})" >&2; return 1; }
+
     brought="$(brought_in_commits "$p1" "$p2")" \
         || { echo "FAIL: could not list the commits brought in by merge ${sha}." >&2; return 1; }
     [ -n "$brought" ] \
-        || { echo "FAIL: merge ${sha} brings in no commits; a merge that adds nothing cannot be gated." >&2; return 1; }
+        || { echo "FAIL: merge ${sha} brings in no commits, and a merge that adds nothing cannot be gated." >&2; return 1; }
     for b in $brought; do
-        gate_rule_a "$b" || { echo "       (brought in by merge ${sha})" >&2; return 1; }
+        gate_brought_in "$b" || { echo "       (brought in by merge ${sha}, pull request #${PR_NUMBER})" >&2; return 1; }
     done
 
-    # the merge must be a plain merge — its tree equals what git computes when it merges the
-    # two parents. This refuses a hand-edited ("evil") merge that changed content the parents never
-    # had, and a hand-resolved conflicting merge, either of which could smuggle in unsigned changes
-    # that no brought-in commit accounts for.
+    # The merge must be a plain merge: its tree equals what git computes when it merges the two
+    # parents. This refuses a hand-edited ("evil") merge and a hand-resolved conflicting merge, either
+    # of which could smuggle in changes that no reviewed commit accounts for.
     local want got
     want="$(commit_tree "$sha")" || { echo "FAIL: could not read the tree of merge ${sha}." >&2; return 1; }
     if got="$(merge_result_tree "$p1" "$p2")"; then
         if [ "$got" != "$want" ]; then
-            echo "FAIL: merge ${sha} has tree ${want}, but a clean merge of its parents yields ${got}; the merge was edited and cannot be gated." >&2
+            echo "FAIL: merge ${sha} has tree ${want}, but a clean merge of its parents yields ${got}. The merge was edited and cannot be gated." >&2
             return 1
         fi
     else
-        echo "FAIL: merge ${sha} does not merge cleanly (git merge-tree reports conflicts); a hand-resolved merge is not allowed on main." >&2
+        echo "FAIL: merge ${sha} does not merge cleanly (git merge-tree reports conflicts). A hand-resolved merge is not allowed on ${RELEASE_BRANCH}." >&2
         return 1
     fi
     return 0
 }
 
-# Verify the v0.0.0 bootstrap baseline: main has exactly one root commit, the v0.0.0 tag points at
-# it, and it is a parentless empty owner-signed commit. scripts/next-release.sh computes every version
-# from the latest v* tag and refuses to run without one, so this both anchors the 0.x line and pins the
-# tag to a commit the signature gate covers.
+# Verify the v0.0.0 bootstrap baseline.
 gate_bootstrap_baseline() {
-    local roots root v000 tree
-    roots="$(root_commits)"
-    [ -n "$roots" ] || { echo "FAIL: main has no root commit; nothing to gate." >&2; return 1; }
+    local rel="$1" roots root v000 tree
+    roots="$(root_commits "$rel")"
+    [ -n "$roots" ] || { echo "FAIL: the release commit has no root commit, so there is nothing to gate." >&2; return 1; }
     if [ "$(printf '%s\n' "$roots" | grep -c .)" -ne 1 ]; then
-        echo "FAIL: main has more than one root commit; the release history must be a single chain from the v0.0.0 root." >&2
+        echo "FAIL: the release history has more than one root commit. It must be a single chain from the v0.0.0 root." >&2
         return 1
     fi
     root="$roots"
     v000="$(v000_commit)"
     if [ -z "$v000" ]; then
         echo "FAIL: the v0.0.0 baseline tag does not exist. Create it once on the empty root commit" >&2
-        echo "      (see docs/releasing.md); the version computation needs it as its baseline." >&2
+        echo "      (see docs/releasing.md). The version computation needs it as its baseline." >&2
         return 1
     fi
     fetch_commit "$root" || { echo "FAIL: GitHub API error fetching the root commit ${root}." >&2; return 1; }
@@ -248,35 +375,62 @@ gate_bootstrap_baseline() {
     return 1
 }
 
+# release_range_base REL prints the commit the previous release tag points at. It fails when there is
+# no previous tag or when that tag is not on REL's first-parent chain.
+release_range_base() {
+    local rel="$1" prev base
+    prev="$(previous_tag "$rel")"
+    [ -n "$prev" ] || { echo "FAIL: no previous vX.Y.Z tag is reachable from ${rel}. The v0.0.0 baseline tag is missing." >&2; return 1; }
+    base="$(git rev-list -n 1 "$prev")" || { echo "FAIL: could not resolve ${prev}." >&2; return 1; }
+    if ! on_first_parent "$base" "$rel"; then
+        echo "FAIL: the previous release tag ${prev} is not on the first-parent chain of ${rel}. A release must follow the previous one on ${RELEASE_BRANCH}." >&2
+        return 1
+    fi
+    echo "Previous release: ${prev} (${base})." >&2
+    printf '%s\n' "$base"
+}
+
 run_gate() {
     : "${RELEASE_OWNER_LOGIN:?RELEASE_OWNER_LOGIN must be set to the release owner GitHub login}"
-    gate_bootstrap_baseline || exit 1
-    local shas n sha
-    shas="$(mainline_commits)"
-    [ -n "$shas" ] || { echo "FAIL: no commits reachable from HEAD; nothing to gate." >&2; exit 1; }
+    local rel base shas n sha
+    rel="$(git rev-parse --verify "${RELEASE_COMMIT:-HEAD}^{commit}")" \
+        || { echo "FAIL: cannot resolve the release commit ${RELEASE_COMMIT:-HEAD}." >&2; exit 1; }
+    gate_bootstrap_baseline "$rel" || exit 1
+    base="$(release_range_base "$rel")" || exit 1
+    shas="$(mainline_commits "$base" "$rel")"
+    [ -n "$shas" ] || { echo "FAIL: no commits since the previous release, so there is nothing to release." >&2; exit 1; }
     n="$(printf '%s\n' "$shas" | grep -c .)"
-    echo "Gating ${n} first-parent commit(s) on main; each merge also gates the commits it brings in."
+    echo "Gating ${n} first-parent commit(s) since the previous release. Each merge also gates its pull request and the commits it brings in."
     for sha in $shas; do
         gate_mainline_commit "$sha" || exit 1
         echo "OK: ${sha}"
     done
-    echo "All commits pass the release signature gate."
+    echo "All commits since the previous release pass the release gate."
 }
 
-# --- self-test (no network: fixtures replace fetch_commit / brought_in_commits) ---------------------
+# --- self-test (no network: fixtures replace the GitHub API and git calls) -------------------------
 
 self_test() {
     RELEASE_OWNER_LOGIN="owner-login"
-    local OWNER="owner-login" STRANGER="someone-else" fails=0
+    local OWNER="owner-login" STRANGER="someone-else" AGENT="agent-bot" fails=0
+    local ACTIONS_APP="15368" OTHER_APP="99999"
 
-    declare -A V A C CE CO NP P2 BR TREE RTREE RCONF
+    declare -A V A C CE CO NP P2 BR TREE RTREE RCONF PRM PRB PRS PRH RUNS STAT
+    local REQ
 
     # reg SHA verified author-login committer-login coauthor nparents [second-parent]
-    # The committer email is GitHub's web-flow address for a web-flow committer and a placeholder
-    # otherwise. A case overrides CE[sha] to test a mismatch.
     reg() {
         V["$1"]="$2"; A["$1"]="$3"; C["$1"]="$4"; CO["$1"]="$5"; NP["$1"]="$6"; P2["$1"]="${7:-}"
         if [ "$4" = "$GITHUB_WEBFLOW_LOGIN" ]; then CE["$1"]="$GITHUB_WEBFLOW_EMAIL"; else CE["$1"]="dev@example.com"; fi
+    }
+    green() { printf 'Linux\tsuccess\t%s\nmacOS\tsuccess\t%s\nPR title\tsuccess\t%s' "$ACTIONS_APP" "$ACTIONS_APP" "$ACTIONS_APP"; }
+    # merge MERGE_SHA HEAD_SHA: a well-formed merge of HEAD with its merged PR, a clean tree and green
+    # required checks. Each case then breaks one thing.
+    merge() {
+        reg "$1" "true" "$OWNER" "$GITHUB_WEBFLOW_LOGIN" "no" 2 "$2"
+        PRM["$1"]="2026-01-02T00:00:00Z"; PRB["$1"]="main"; PRS["$1"]="$1"; PRH["$1"]="$2"
+        RTREE["$2"]="tree-$1"; TREE["$1"]="tree-$1"
+        RUNS["$2"]="$(green)"
     }
 
     fetch_commit() {
@@ -287,17 +441,23 @@ self_test() {
         C_COAUTHOR="${CO[$sha]}"; C_NPARENTS="${NP[$sha]}"
         C_PARENT1="base"; C_PARENT2="${P2[$sha]}"
     }
-    # The brought-in set is keyed by the merge's second parent (the PR tip).
+    fetch_pr() {
+        PR_NUMBER=""; PR_MERGED_AT="${PRM[$1]:-}"; PR_BASE="${PRB[$1]:-}"; PR_MERGE_SHA="${PRS[$1]:-}"; PR_HEAD="${PRH[$1]:-}"
+        [ -z "$PR_MERGE_SHA" ] || PR_NUMBER="7"
+    }
+    required_checks() { printf '%s\n' "$REQ"; }
+    check_runs() { printf '%s\n' "${RUNS[$1]:-}"; }
+    commit_statuses() { printf '%s\n' "${STAT[$1]:-}"; }
+    # shellcheck disable=SC2086 # the fixture is a space-separated list, split on purpose
     brought_in_commits() { printf '%s\n' ${BR["$2"]:-}; }
-
-    # Tree fixtures: TREE is keyed by the merge sha (what the merge commit points at);
-    # RTREE/RCONF are keyed by the second parent (the recomputed clean-merge result or a conflict).
     commit_tree() { printf '%s\n' "${TREE[$1]:-}"; }
     merge_result_tree() {
         local key="$2"
         if [ -n "${RCONF[$key]+x}" ]; then printf 'conflict\n'; return 1; fi
         printf '%s\n' "${RTREE[$key]:-}"; return 0
     }
+
+    REQ="$(printf 'Linux\t%s\nmacOS\t%s\nPR title\t' "$ACTIONS_APP" "$ACTIONS_APP")"
 
     # expected/got: 0 = accept, 1 = reject.
     check() {  # desc expected sha
@@ -311,105 +471,105 @@ self_test() {
         fi
     }
 
-    # ACCEPT 1: a signed direct (non-merge) commit by the owner.
+    # --- direct (non-merge) commits on the first-parent chain: the strict owner rule ---------------
     reg direct "true" "$OWNER" "$OWNER" "no" 1
     check "accept: signed direct owner commit" 0 direct
-
-    # ACCEPT 2: a GitHub merge commit that brings in one signed owner commit (clean, matching tree).
-    reg feat "true" "$OWNER" "$OWNER" "no" 1
-    reg merge_ok "true" "$OWNER" "$GITHUB_WEBFLOW_LOGIN" "no" 2 feat; BR["feat"]="feat"
-    RTREE["feat"]="tree-ok"; TREE["merge_ok"]="tree-ok"
-    check "accept: GitHub merge of a signed owner commit" 0 merge_ok
-
-    # ACCEPT 3: the root commit (zero parents), signed by the owner, is gated by rule (a).
     reg root "true" "$OWNER" "$OWNER" "no" 0
     check "accept: signed owner root commit" 0 root
-
-    # REJECT 1: a rebase-merged commit (GitHub rewrites it unsigned, committer replaced).
     reg rebased "false" "$OWNER" "$STRANGER" "no" 1
     check "reject: rebase-merged commit (unsigned, committer replaced)" 1 rebased
-
-    # REJECT 2: a merge that brings in an UNSIGNED commit.
-    reg unsigned "false" "$OWNER" "$OWNER" "no" 1
-    reg merge_unsigned "true" "$OWNER" "$GITHUB_WEBFLOW_LOGIN" "no" 2 unsigned; BR["unsigned"]="unsigned"
-    check "reject: merge bringing in an unsigned commit" 1 merge_unsigned
-
-    # REJECT 3: a merge that brings in a NON-OWNER commit.
-    reg foreign "true" "$STRANGER" "$STRANGER" "no" 1
-    reg merge_foreign "true" "$OWNER" "$GITHUB_WEBFLOW_LOGIN" "no" 2 foreign; BR["foreign"]="foreign"
-    check "reject: merge bringing in a non-owner commit" 1 merge_foreign
-
-    # REJECT 4: a merge with a NON-GITHUB committer (so not a genuine web-flow merge).
-    reg clean "true" "$OWNER" "$OWNER" "no" 1
-    reg merge_badcommitter "true" "$OWNER" "$STRANGER" "no" 2 clean; BR["clean"]="clean"
-    check "reject: merge with a non-GitHub committer" 1 merge_badcommitter
-
-    # REJECT 5: a merge that is itself not GitHub-verified.
-    reg c5 "true" "$OWNER" "$OWNER" "no" 1
-    reg merge_unverified "false" "$OWNER" "$GITHUB_WEBFLOW_LOGIN" "no" 2 c5; BR["c5"]="c5"
-    check "reject: unverified merge commit" 1 merge_unverified
-
-    # REJECT 6: a merge authored by someone other than the owner.
-    reg c6 "true" "$OWNER" "$OWNER" "no" 1
-    reg merge_badauthor "true" "$STRANGER" "$GITHUB_WEBFLOW_LOGIN" "no" 2 c6; BR["c6"]="c6"
-    check "reject: merge authored by a non-owner" 1 merge_badauthor
-
-    # REJECT 7: a merge bringing in a commit that carries a Co-authored-by trailer.
-    reg coauthored "true" "$OWNER" "$OWNER" "yes" 1
-    reg merge_coauthored "true" "$OWNER" "$GITHUB_WEBFLOW_LOGIN" "no" 2 coauthored; BR["coauthored"]="coauthored"
-    check "reject: merge bringing in a co-authored commit" 1 merge_coauthored
-
-    # REJECT 8: an octopus merge (more than two parents) is never allowed.
-    reg octopus "true" "$OWNER" "$GITHUB_WEBFLOW_LOGIN" "no" 3
-    check "reject: octopus merge (>2 parents)" 1 octopus
-
-    # REJECT 9: a non-merge commit committed by someone other than the owner.
     reg badcommitter "true" "$OWNER" "$STRANGER" "no" 1
-    check "reject: non-merge commit committed by a non-owner" 1 badcommitter
-
-    # REJECT 10: an "evil" merge whose tree differs from a clean merge of its parents.
-    reg feat_evil "true" "$OWNER" "$OWNER" "no" 1
-    reg merge_evil "true" "$OWNER" "$GITHUB_WEBFLOW_LOGIN" "no" 2 feat_evil; BR["feat_evil"]="feat_evil"
-    RTREE["feat_evil"]="tree-clean"; TREE["merge_evil"]="tree-tampered"
-    check "reject: merge whose tree was edited (evil merge)" 1 merge_evil
-
-    # REJECT 11: a hand-resolved conflicting merge (git merge-tree reports a conflict).
-    reg feat_conflict "true" "$OWNER" "$OWNER" "no" 1
-    reg merge_conflict "true" "$OWNER" "$GITHUB_WEBFLOW_LOGIN" "no" 2 feat_conflict; BR["feat_conflict"]="feat_conflict"
-    RCONF["feat_conflict"]=1; TREE["merge_conflict"]="tree-whatever"
-    check "reject: hand-resolved conflicting merge" 1 merge_conflict
-
-    # REJECT 12: the fresh-repo baseline must still fail closed — an UNSIGNED root commit (zero
-    # parents) is rejected, so a brand-new repo cannot release from an unverified root.
+    check "reject: direct commit committed by a non-owner" 1 badcommitter
+    reg direct_agent "true" "$AGENT" "$AGENT" "no" 1
+    check "reject: verified direct commit by a non-owner (pushed straight to main)" 1 direct_agent
+    reg direct_coauthored "true" "$OWNER" "$OWNER" "yes" 1
+    check "reject: direct owner commit with a Co-authored-by trailer" 1 direct_coauthored
     reg root_unsigned "false" "$OWNER" "$OWNER" "no" 0
     check "reject: unsigned root commit" 1 root_unsigned
-
-    # REJECT 13: a root commit authored/committed by someone other than the owner is rejected.
     reg root_foreign "true" "$STRANGER" "$STRANGER" "no" 0
     check "reject: non-owner root commit" 1 root_foreign
-
-    # REJECT 14: a signed owner root commit that still carries a Co-authored-by trailer.
     reg root_coauthored "true" "$OWNER" "$OWNER" "yes" 0
     check "reject: root commit with a Co-authored-by trailer" 1 root_coauthored
-
-    # REJECT 15: a commit whose email is not linked to any GitHub account has an empty login.
     reg unlinked "true" "" "" "no" 1
-    check "reject: commit with no linked GitHub account (empty login)" 1 unlinked
+    check "reject: direct commit with no linked GitHub account (empty login)" 1 unlinked
 
-    # REJECT 16: a merge whose committer login is web-flow but whose committer email is not GitHub's.
-    reg c16 "true" "$OWNER" "$OWNER" "no" 1
-    reg merge_bademail "true" "$OWNER" "$GITHUB_WEBFLOW_LOGIN" "no" 2 c16; BR["c16"]="c16"
-    CE["merge_bademail"]="someone@example.com"; RTREE["c16"]="tree-16"; TREE["merge_bademail"]="tree-16"
+    # --- merges: what a pull request may bring in ---------------------------------------------------
+    reg feat "true" "$OWNER" "$OWNER" "no" 1; merge merge_ok feat; BR["feat"]="feat"
+    check "accept: merge of a signed owner commit" 0 merge_ok
+    reg agentc "true" "$AGENT" "$AGENT" "yes" 1; merge merge_agent agentc; BR["agentc"]="agentc"
+    check "accept: merge of a verified agent commit with a Co-authored-by trailer" 0 merge_agent
+    reg foreign "true" "$STRANGER" "$STRANGER" "no" 1; merge merge_foreign foreign; BR["foreign"]="foreign"
+    check "accept: merge of a verified contributor commit" 0 merge_foreign
+    reg mixa "true" "$OWNER" "$OWNER" "no" 1; reg mixb "true" "$AGENT" "$AGENT" "yes" 1
+    merge merge_mixed mixb; BR["mixb"]="mixa mixb"
+    check "accept: merge of owner and agent commits, all verified" 0 merge_mixed
+    reg unsigned "false" "$OWNER" "$OWNER" "no" 1; merge merge_unsigned unsigned; BR["unsigned"]="unsigned"
+    check "reject: merge bringing in an unsigned commit" 1 merge_unsigned
+    reg mixc "true" "$OWNER" "$OWNER" "no" 1; reg mixd "false" "$AGENT" "$AGENT" "no" 1
+    merge merge_mixbad mixd; BR["mixd"]="mixc mixd"
+    check "reject: merge bringing in one unverified commit among verified ones" 1 merge_mixbad
+    reg empty_pr "true" "$OWNER" "$OWNER" "no" 1; merge merge_empty empty_pr; BR["empty_pr"]=""
+    check "reject: merge that brings in no commits" 1 merge_empty
+
+    # --- merges: the merge commit itself --------------------------------------------------------------
+    reg clean "true" "$OWNER" "$OWNER" "no" 1; merge merge_badcommitter clean; BR["clean"]="clean"
+    C["merge_badcommitter"]="$STRANGER"; CE["merge_badcommitter"]="dev@example.com"
+    check "reject: merge with a non-GitHub committer" 1 merge_badcommitter
+    reg c5 "true" "$OWNER" "$OWNER" "no" 1; merge merge_unverified c5; BR["c5"]="c5"; V["merge_unverified"]="false"
+    check "reject: unverified merge commit" 1 merge_unverified
+    reg c6 "true" "$OWNER" "$OWNER" "no" 1; merge merge_badauthor c6; BR["c6"]="c6"; A["merge_badauthor"]="$STRANGER"
+    check "reject: merge authored by a non-owner" 1 merge_badauthor
+    reg octopus "true" "$OWNER" "$GITHUB_WEBFLOW_LOGIN" "no" 3
+    check "reject: octopus merge (>2 parents)" 1 octopus
+    reg c16 "true" "$OWNER" "$OWNER" "no" 1; merge merge_bademail c16; BR["c16"]="c16"; CE["merge_bademail"]="someone@example.com"
     check "reject: web-flow login with a non-GitHub committer email" 1 merge_bademail
+    reg feat_evil "true" "$OWNER" "$OWNER" "no" 1; merge merge_evil feat_evil; BR["feat_evil"]="feat_evil"; TREE["merge_evil"]="tree-tampered"
+    check "reject: merge whose tree was edited (evil merge)" 1 merge_evil
+    reg feat_conflict "true" "$OWNER" "$OWNER" "no" 1; merge merge_conflict feat_conflict; BR["feat_conflict"]="feat_conflict"; RCONF["feat_conflict"]=1
+    check "reject: hand-resolved conflicting merge" 1 merge_conflict
 
-    # REJECT 17: an empty owner login never matches, not even a commit with an empty login.
+    # --- merges: the linked pull request ------------------------------------------------------------
+    reg p1 "true" "$OWNER" "$OWNER" "no" 1; merge merge_nopr p1; BR["p1"]="p1"; PRS["merge_nopr"]=""; PRM["merge_nopr"]=""; PRH["merge_nopr"]=""
+    check "reject: merge with no linked pull request" 1 merge_nopr
+    reg p2 "true" "$OWNER" "$OWNER" "no" 1; merge merge_unmerged p2; BR["p2"]="p2"; PRM["merge_unmerged"]=""
+    check "reject: pull request that is not merged" 1 merge_unmerged
+    reg p3 "true" "$OWNER" "$OWNER" "no" 1; merge merge_otherbase p3; BR["p3"]="p3"; PRB["merge_otherbase"]="develop"
+    check "reject: pull request merged into another branch" 1 merge_otherbase
+    reg p4 "true" "$OWNER" "$OWNER" "no" 1; merge merge_othersha p4; BR["p4"]="p4"; PRS["merge_othersha"]="somethingelse"
+    check "reject: pull request whose merge commit is a different commit" 1 merge_othersha
+    reg p5 "true" "$OWNER" "$OWNER" "no" 1; merge merge_otherhead p5; BR["p5"]="p5"; PRH["merge_otherhead"]="notparent2"
+    check "reject: pull request head is not the merge's second parent" 1 merge_otherhead
+
+    # --- merges: required checks on the pull request head -------------------------------------------
+    reg k1 "true" "$OWNER" "$OWNER" "no" 1; merge merge_failcheck k1; BR["k1"]="k1"
+    RUNS["k1"]="$(printf 'Linux\tfailure\t%s\nmacOS\tsuccess\t%s\nPR title\tsuccess\t%s' "$ACTIONS_APP" "$ACTIONS_APP" "$ACTIONS_APP")"
+    check "reject: a required check failed on the pull request head" 1 merge_failcheck
+    reg k2 "true" "$OWNER" "$OWNER" "no" 1; merge merge_missing k2; BR["k2"]="k2"
+    RUNS["k2"]="$(printf 'Linux\tsuccess\t%s\nPR title\tsuccess\t%s' "$ACTIONS_APP" "$ACTIONS_APP")"
+    check "reject: a required check never ran on the pull request head" 1 merge_missing
+    reg k3 "true" "$OWNER" "$OWNER" "no" 1; merge merge_wrongapp k3; BR["k3"]="k3"
+    RUNS["k3"]="$(printf 'Linux\tsuccess\t%s\nmacOS\tsuccess\t%s\nPR title\tsuccess\t%s' "$OTHER_APP" "$ACTIONS_APP" "$ACTIONS_APP")"
+    check "reject: a pinned required check reported by a different app" 1 merge_wrongapp
+    reg k4 "true" "$OWNER" "$OWNER" "no" 1; merge merge_pending k4; BR["k4"]="k4"
+    RUNS["k4"]="$(printf 'Linux\tsuccess\t%s\nmacOS\tpending\t%s\nPR title\tsuccess\t%s' "$ACTIONS_APP" "$ACTIONS_APP" "$ACTIONS_APP")"
+    check "reject: a required check still pending on the pull request head" 1 merge_pending
+    reg k5 "true" "$OWNER" "$OWNER" "no" 1; merge merge_status k5; BR["k5"]="k5"
+    RUNS["k5"]="$(printf 'Linux\tsuccess\t%s\nmacOS\tsuccess\t%s' "$ACTIONS_APP" "$ACTIONS_APP")"; STAT["k5"]="$(printf 'PR title\tsuccess')"
+    check "accept: an unpinned required check satisfied by a commit status" 0 merge_status
+    reg k6 "true" "$OWNER" "$OWNER" "no" 1; merge merge_skipped k6; BR["k6"]="k6"
+    RUNS["k6"]="$(printf 'Linux\tsuccess\t%s\nmacOS\tskipped\t%s\nPR title\tsuccess\t%s' "$ACTIONS_APP" "$ACTIONS_APP" "$ACTIONS_APP")"
+    check "accept: a skipped required check counts as passing" 0 merge_skipped
+    local save_req="$REQ"; REQ=""
+    check "reject: main has no required checks (fail closed)" 1 merge_ok
+    REQ="$save_req"
+
+    # --- empty owner login ----------------------------------------------------------------------------
     RELEASE_OWNER_LOGIN=""
     reg empty_owner "true" "" "" "no" 1
     check "reject: empty RELEASE_OWNER_LOGIN" 1 empty_owner
     RELEASE_OWNER_LOGIN="$OWNER"
 
     # --- bootstrap baseline (v0.0.0 on the empty, owner-signed root) -------------------------------
-    # check_bootstrap DESC EXPECTED VERIFIED AUTHOR COMMITTER COAUTHOR NPARENTS TREE V000_TARGET ROOT
     local NONEMPTY_TREE="1111111111111111111111111111111111111111"
     check_bootstrap() {
         local desc="$1" expected="$2"; shift 2
@@ -422,22 +582,56 @@ self_test() {
             echo "ok: ${desc}"
         fi
     }
-
-    # BOOTSTRAP ACCEPT: an empty, owner-signed, parentless root that the v0.0.0 tag points at.
     check_bootstrap "accept: empty signed owner root tagged v0.0.0" 0 \
         "true" "$OWNER" "$OWNER" "no" 0 "$EMPTY_TREE_OID" "root1" "root1"
-    # BOOTSTRAP REJECT: the root is not GitHub-verified (unsigned or an unverifiable signature).
     check_bootstrap "reject: unsigned bootstrap root" 1 \
         "false" "$OWNER" "$OWNER" "no" 0 "$EMPTY_TREE_OID" "root1" "root1"
-    # BOOTSTRAP REJECT: the root carries a tree (not the empty bootstrap commit).
     check_bootstrap "reject: non-empty bootstrap root" 1 \
         "true" "$OWNER" "$OWNER" "no" 0 "$NONEMPTY_TREE" "root1" "root1"
-    # BOOTSTRAP REJECT: v0.0.0 points at some other commit, not the root.
     check_bootstrap "reject: v0.0.0 tag on the wrong commit" 1 \
         "true" "$OWNER" "$OWNER" "no" 0 "$EMPTY_TREE_OID" "someother" "root1"
-    # BOOTSTRAP REJECT: the root is authored by a third party, not the release owner.
     check_bootstrap "reject: third-party author on the bootstrap root" 1 \
         "true" "$STRANGER" "$STRANGER" "no" 0 "$EMPTY_TREE_OID" "root1" "root1"
+
+    # --- release range (real git in a throwaway repository, removed on return) ----------------------
+    local tmp
+    tmp="$(mktemp -d)"
+    if (
+        set -euo pipefail
+        export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1
+        export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
+        unset RELEASE_TAG
+        cd "$tmp"
+        git init -q -b main .
+        c() { git commit -q --allow-empty -m "$1"; }
+        rfail=0
+        expect_range() {  # desc expected(base sha, or "fail") rel
+            local got
+            got="$(release_range_base "$3" 2>/dev/null)" || got="fail"
+            if [ "$got" != "$2" ]; then
+                echo "SELF-TEST FAIL: $1 -- expected '$2', got '$got'" >&2; rfail=1
+            else
+                echo "ok: $1"
+            fi
+        }
+        c 'chore: root'
+        expect_range "range: no tag at all fails closed" "fail" HEAD
+        git tag v0.0.0; root="$(git rev-parse HEAD)"
+        c 'feat: first'
+        expect_range "range: the first release starts at v0.0.0" "$root" HEAD
+        git tag v0.1.0; first="$(git rev-parse HEAD)"
+        c 'fix: second'
+        git tag v0.1.1
+        RELEASE_TAG=v0.1.1 expect_range "range: the tag being released is never the previous tag" "$first" HEAD
+        git tag v9.9; git tag v5.0.0-rc.1
+        RELEASE_TAG=v0.1.1 expect_range "range: malformed tags are ignored" "$first" HEAD
+        git checkout -q -b side; c 'fix: side'; git tag v0.1.5; git checkout -q main
+        git merge -q --no-ff -m 'Merge pull request #9 from owner/side' side
+        c 'fix: after the merge'
+        expect_range "range: a previous tag off the first-parent chain fails closed" "fail" HEAD
+        [ "$rfail" -eq 0 ]
+    ); then :; else fails=1; fi
+    rm -rf "$tmp"
 
     if [ "$fails" -ne 0 ]; then
         echo "gate-release-commits self-test: FAILURES above." >&2

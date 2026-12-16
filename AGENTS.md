@@ -91,9 +91,11 @@ It is organisation-agnostic: no org, account ID, SSO start URL, role, or profile
   `Co-authored-by` or AI-attribution trailers.** One logical change per commit, Conventional Commits
   subject (`feat:`, `fix:`, `docs:`, `refactor:`, `chore:` …).
 - **Never force-push.** Don't rewrite published history.
-- Releases are automated by `scripts/next-release.sh` and gated by `scripts/gate-release-commits.sh`, which
-  requires each commit on `main` to be a verified, owner-authored, non-co-authored commit (or a
-  GitHub web-flow merge of such commits). See `docs/releasing.md`.
+- Merging to `main` never publishes. A release starts only when the owner pushes an SSH-signed
+  `vX.Y.Z` tag (`scripts/release-tag.sh`), checked by `scripts/verify-release-tag.sh` against the
+  `RELEASE_SIGNING_KEYS` Actions variable. `scripts/gate-release-commits.sh` then checks the commits
+  since the previous tag: merged pull requests with green required checks that bring in only
+  GitHub-verified commits. Agents never create, push or move tags. See `docs/releasing.md`.
 
 ## What not to do
 

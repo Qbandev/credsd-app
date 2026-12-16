@@ -25,9 +25,10 @@ only after the check passes, never uses `sudo` and leaves no temp files.
 
 A checksum proves integrity, not authenticity. Because the app is only ad-hoc signed, right-click it
 on first launch and choose **Open** (or run
-`xattr -dr com.apple.quarantine ~/Applications/credsd-app.app`). The release workflow also checks
-that every commit is signed by the owner. That check only means something while the repository
-protections in [releasing.md](releasing.md) are on, so verify a release against those settings.
+`xattr -dr com.apple.quarantine ~/Applications/credsd-app.app`). To check where a release came
+from, run `gh attestation verify credsd-app-vX.Y.Z-macos-arm64.zip -R Qbandev/credsd-app`. It
+proves the zip was built by this repository's release workflow from the owner-signed tag, as
+[releasing.md](releasing.md) explains.
 
 ### Just you, or everyone
 

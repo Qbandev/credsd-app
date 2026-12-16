@@ -21,10 +21,14 @@
 #   - any other type (docs, chore, ci, build, refactor, style, test) and any message that is not a
 #     Conventional Commit, such as GitHub's "Merge pull request ..." subject: no release
 # The highest bump among the commits since the latest v* tag wins. The latest tag is the highest
-# strict vMAJOR.MINOR.PATCH tag reachable from HEAD.
+# strict vMAJOR.MINOR.PATCH tag reachable from HEAD. When RELEASE_TAG is set (the release workflow sets it
+# to the signed tag it is publishing), that tag is skipped, so the version is computed for the tagged
+# commit as if the tag did not exist yet and must equal the tag name.
 #
 # 0.x guard. While the latest tag is 0.x, a major bump would go to 1.0.0. That is refused unless the
-# operator opts in with ALLOW_MAJOR=1, which only the workflow_dispatch allow_major input sets.
+# operator opts in with ALLOW_MAJOR=1. The release workflow sets it only from the dry run's allow_major
+# input or from an "Allow-Major: yes" line inside the owner's signed tag (scripts/release-tag.sh
+# --allow-major writes it).
 #
 # Notes follow the layout of the conventionalcommits preset: a "## [X.Y.Z](compare-url) (date)"
 # header, a "### ⚠ BREAKING CHANGES" section, then Features, Bug Fixes, Performance Improvements and
@@ -125,10 +129,11 @@ section_rank() {
 
 # --- git access ---------------------------------------------------------------------------------
 
-# latest_tag: the highest strict vX.Y.Z tag reachable from HEAD, or nothing.
+# latest_tag: the highest strict vX.Y.Z tag reachable from HEAD, or nothing. RELEASE_TAG is skipped.
 latest_tag() {
     local t
     git tag --merged HEAD --list 'v*' | while IFS= read -r t; do
+        [ "$t" = "${RELEASE_TAG:-}" ] && continue
         if is_valid_release_version "${t#v}"; then printf '%s\n' "$t"; fi
     done | sort -V | tail -n1
 }
@@ -166,7 +171,7 @@ next_version() {
         return 1
     fi
     if [ "${next%%.*}" -ge 1 ] && [ "${last%%.*}" -eq 0 ] && [ "${ALLOW_MAJOR:-0}" != "1" ]; then
-        echo "next-release: next version ${next} is a 1.0.0+ major bump while the last release (${tag}) is 0.x. Set the workflow_dispatch 'allow_major' input to opt in; a push can never trigger a major bump." >&2
+        echo "next-release: next version ${next} is a 1.0.0+ major bump while the last release (${tag}) is 0.x. Opt in with ALLOW_MAJOR=1 (scripts/release-tag.sh --allow-major, or the dry run's allow_major input)." >&2
         return 1
     fi
     printf '%s\n' "$next"
@@ -339,6 +344,13 @@ self_test() {
         git tag v1.0.0
         c 'feat!: drop the old flag'
         expect "breaking after 1.x needs no opt-in: 2.0.0" "0:2.0.0" "$(run)"
+        git tag v2.0.0
+        expect "a tag on HEAD means no release is due" "10:" "$(run)"
+        expect "RELEASE_TAG skips the tag being released: 2.0.0" "0:2.0.0" "$(RELEASE_TAG=v2.0.0 run)"
+        expect "RELEASE_TAG notes compare against the previous tag" \
+            '## [2.0.0](https://github.com/owner/repo/compare/v1.0.0...v2.0.0) (2026-01-02)' \
+            "$(RELEASE_TAG=v2.0.0 release_notes 2.0.0 | head -n1)"
+        expect "RELEASE_TAG naming another tag changes nothing" "10:" "$(RELEASE_TAG=v1.0.0 run)"
         [ "$fails" -eq 0 ]
     ); then :; else fails=1; fi
     rm -rf "$tmp"
