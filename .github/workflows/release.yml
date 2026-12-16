@@ -1,90 +1,144 @@
 name: Release
 
-# One release path, split into three jobs so each holds only the permission it needs:
-#   version  (ubuntu, contents: read)   gate the commits, confirm the v0.0.0 baseline, and compute the
-#                                        next version with scripts/next-release.sh. Read-only.
-#   build    (macOS,  contents: read)   build/test the app at the computed version and upload the
-#                                        zip + checksum as an artifact. No write token.
-#   release  (ubuntu, contents: write)  re-verify the artifact checksum and the version, create the
-#                                        GitHub Release as a draft with both assets, publish it (which
-#                                        creates the tag), then confirm the tag.
+# A release is authorized by one thing only: the owner pushing an SSH-signed vX.Y.Z tag
+# (scripts/release-tag.sh). Merging to main publishes nothing. Three jobs, each with only the
+# permission it needs:
+#   version  (ubuntu, read-only)  verify the signed tag (scripts/verify-release-tag.sh), gate the
+#                                  commits since the previous release (scripts/gate-release-commits.sh)
+#                                  and compute the version (scripts/next-release.sh)
+#   build    (macOS, read-only)   build and test the app at that version, upload zip + checksum
+#   release  (ubuntu, tag push only)  re-verify the artifact, attest its build provenance, create the
+#                                  GitHub Release for the EXISTING tag as a draft with both assets,
+#                                  check the assets, then publish. It never creates or moves a tag.
 #
-# Nothing is ever committed back: the only things written are the v<version> tag and its Release. The
-# release path uses the GitHub CLI that ships on the runner and GITHUB_TOKEN, with no package manager
-# and no third-party release tooling.
-# Artifact attestations are not available for private repos on Free/Pro (GitHub Docs, "Using artifact
-# attestations" → "Who can use this feature?"), so provenance here is a SHA-256 checksum plus a
-# verified-signed-commit gate instead of actions/attest.
+# A manual run (workflow_dispatch) is always a dry run: it runs every check and the macOS build for
+# the ref picked in "Use workflow from", which must be main or an existing v* tag. It never publishes
+# and never gets a write token. There is no input that turns a manual
+# run into a release, because only the owner's signed tag may authorize one.
+#
+# The trusted signing keys come from the Actions variable RELEASE_SIGNING_KEYS (one SSH public key per
+# line), never from the commit being released. A pushed v* tag cannot be deleted or moved (tag
+# ruleset), so a failed release burns its version. Cut the next patch instead.
+#
+# Build provenance: the release zip gets a GitHub artifact attestation (actions/attest-build-provenance),
+# so anyone can check it with: gh attestation verify <zip> -R <owner>/<repo>
 on:
   push:
-    branches: [main]
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       allow_major:
-        description: "Allow a 1.0.0+ major release while still on 0.x (deliberate breaking change)."
+        description: "Dry run only: allow a 1.0.0+ major bump while still on 0.x."
         type: boolean
         default: false
 
-# Grant nothing at the top level; each job takes exactly the permission it needs.
+# Grant nothing at the top level. Each job takes exactly the permission it needs.
 permissions: {}
 
-# serialise releases. Never cancel an in-progress release — a half-published tag/release is
-# worse than waiting — so cancel-in-progress is false.
+# Serialise releases and never cancel one in progress: a half-published release is worse than waiting.
 concurrency:
   group: release
   cancel-in-progress: false
 
 jobs:
   version:
-    name: Gate commits and compute the next version
-    # Only ever act on main. A manual workflow_dispatch from another branch (or a push that somehow
-    # reaches here off main) does nothing — the whole release path is main-only.
-    if: github.ref == 'refs/heads/main'
+    name: Verify the tag, gate commits, compute the version
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      # Read-only: the gate reads commits through the GitHub API and the version comes from local git.
+      # Read-only. The gate reads commits, the pull request behind each merge and its check runs,
+      # downloads the previous release's zip and checks its attestation with gh attestation verify.
       contents: read
+      pull-requests: read
+      checks: read
+      attestations: read
     outputs:
       release: ${{ steps.compute.outputs.release }}
       version: ${{ steps.compute.outputs.version }}
+      commit: ${{ steps.resolve.outputs.commit }}
+      tag: ${{ steps.resolve.outputs.tag }}
+      # The gate's base: the last release that was really published. The release notes start here.
+      notes_base: ${{ steps.gate.outputs.base_tag }}
     steps:
       # actions/checkout v4.2.2
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          # Full history and tags: the gate walks main's first-parent history and next-release.sh needs
-          # the tags to find the last release. fetch-depth 0 already fetches tags.
+          # Every job checks out only the ref the run was started for (github.ref): the pushed tag, or
+          # main or a v* tag for a dry run. No job checks out a ref taken from an input.
+          # Full history and tags: the gate walks the range since the previous v* tag.
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Gate the commits on main and the v0.0.0 bootstrap baseline
-        # The maintainer lands changes on main with GitHub's "Create a merge commit" button, so main's
-        # first-parent history is a chain of owner-signed non-merge commits and GitHub web-flow merge
-        # commits. The gate (scripts/gate-release-commits.sh, self-tested on Linux CI) walks the full
-        # first-parent history — not a range from the last v* tag, which would let an unsigned commit
-        # slip in below it — and requires each non-merge commit to be GitHub-verified, authored and
-        # committed by the repository owner's GitHub account, with no Co-authored-by trailer. Each
-        # merge must be a GitHub-verified two-parent web-flow merge authored by the owner, whose
-        # brought-in commits all pass that same rule. Verification is the GitHub API field, never local
-        # gpg, so a rebase-merge (unsigned, committer replaced) fails.
-        #
-        # It also verifies the bootstrap baseline: main has exactly one root commit, the v0.0.0 tag
-        # points at it, and that root is parentless with the empty tree and owner-signed. Fails closed
-        # on any API error, a missing or mis-placed v0.0.0 tag, or an empty history.
+      - name: Resolve the release commit and tag
+        id: resolve
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          # Fetch main fresh, and on a tag push the tag object itself, so the checks never rely on
+          # what the checkout happened to leave behind. The repository is public, so no token is used.
+          git fetch --no-tags --force origin "+refs/heads/main:refs/remotes/origin/main"
+          TAG=""
+          # Only main (dry run) or a strict v* tag may be checked or built. Anything else fails here, so
+          # the build job never runs for another ref.
+          case "$GITHUB_REF" in
+            refs/tags/v*)
+              TAG="$GITHUB_REF_NAME"
+              git fetch --no-tags --force origin "+refs/tags/${TAG}:refs/tags/${TAG}"
+              COMMIT="$(git rev-parse --verify "refs/tags/${TAG}^{commit}")"
+              ;;
+            refs/heads/main)
+              if [ "$EVENT" != "workflow_dispatch" ]; then
+                echo "FAIL: only a v* tag push or a manual dry run can start this workflow." >&2; exit 1
+              fi
+              COMMIT="$(git rev-parse --verify "HEAD^{commit}")"
+              ;;
+            *)
+              echo "FAIL: a release run must use main or an existing v* tag, got ${GITHUB_REF}." >&2; exit 1
+              ;;
+          esac
+          [ "$(git rev-parse HEAD)" = "$COMMIT" ] || { echo "FAIL: the checkout is not the release commit ${COMMIT}." >&2; exit 1; }
+          echo "Release commit: ${COMMIT}"
+          echo "Tag: ${TAG:-none, dry run of main}"
+          echo "commit=${COMMIT}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Verify the owner-signed tag
+        # The tag must be annotated, SSH-signed by a key in RELEASE_SIGNING_KEYS, on main's
+        # first-parent history, and named after the version next-release.sh computes. Fails closed
+        # when the variable is missing or holds no valid key.
+        id: tag
+        if: steps.resolve.outputs.tag != ''
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
+          RELEASE_SIGNING_KEYS: ${{ vars.RELEASE_SIGNING_KEYS }}
+          MAIN_REF: refs/remotes/origin/main
+        run: ./scripts/verify-release-tag.sh "$TAG"
+
+      - name: Gate the commits since the previous release
+        id: gate
+        # Each first-parent commit since the last signed, published, attested release is a GitHub web-flow merge of a merged pull
+        # request with green required checks, bringing in only GitHub-verified commits (any signer),
+        # or a verified owner-authored direct commit. Also checks the v0.0.0 bootstrap baseline.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # The owner is matched by GitHub login, so no email address lives in this repository.
           RELEASE_OWNER_LOGIN: ${{ github.repository_owner }}
+          RELEASE_COMMIT: ${{ steps.resolve.outputs.commit }}
+          RELEASE_TAG: ${{ steps.resolve.outputs.tag }}
+          # An earlier tag counts as the base only if it is signed by one of these keys (or is a listed
+          # pre-signing release).
+          RELEASE_SIGNING_KEYS: ${{ vars.RELEASE_SIGNING_KEYS }}
         run: ./scripts/gate-release-commits.sh
 
-      - name: Compute the next version
-        # scripts/next-release.sh reads the Conventional Commits since the latest v* tag (local git
-        # only, no network) and prints the next version, or exits 10 when no release is due.
+      - name: Compute the version
         id: compute
         env:
-          # ALLOW_MAJOR=1 only from a manual dispatch whose allow_major input is true; a push can
-          # never opt in to a 1.0.0+ major bump while still on 0.x.
-          ALLOW_MAJOR: ${{ (github.event_name == 'workflow_dispatch' && inputs.allow_major) && '1' || '0' }}
+          TAG: ${{ steps.resolve.outputs.tag }}
+          RELEASE_TAG: ${{ steps.resolve.outputs.tag }}
+          # On a tag push, only an "Allow-Major: yes" line inside the signed tag opts in (read by the
+          # tag step). On a dry run, the allow_major input does.
+          ALLOW_MAJOR: ${{ (github.event_name == 'workflow_dispatch' && inputs.allow_major) && '1' || steps.tag.outputs.allow_major || '0' }}
         run: |
           set -euo pipefail
           set +e
@@ -93,36 +147,53 @@ jobs:
           set -e
           case "$CODE" in
             0)
-              echo "Next version: $VERSION"
+              if [ -n "$TAG" ] && [ "v${VERSION}" != "$TAG" ]; then
+                echo "FAIL: computed v${VERSION}, but the tag is ${TAG}." >&2
+                exit 1
+              fi
+              echo "Version: ${VERSION}"
               echo "release=true" >> "$GITHUB_OUTPUT"
-              echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+              echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
               ;;
             10)
-              echo "No release is due for this push; nothing to build or publish."
+              if [ -n "$TAG" ]; then
+                echo "FAIL: ${TAG} was pushed, but no release is due for its commit." >&2
+                exit 1
+              fi
+              echo "No release is due for this ref. Nothing to build."
               echo "release=false" >> "$GITHUB_OUTPUT"
               ;;
             *)
-              echo "FAIL: could not compute the next release version (exit ${CODE})." >&2
+              echo "FAIL: could not compute the release version (exit ${CODE})." >&2
               exit 1
               ;;
           esac
 
   build:
-    name: Build and package the app at the computed version (macOS)
+    name: Build and package the app (macOS)
     needs: version
-    if: github.ref == 'refs/heads/main' && needs.version.outputs.release == 'true'
+    if: needs.version.outputs.release == 'true'
     runs-on: macos-15
     timeout-minutes: 40
     permissions:
-      # Read-only: this job only builds and uploads an artifact. No release token in its environment.
+      # Read-only: this job only builds and uploads an artifact.
       contents: read
+    outputs:
+      artifact: ${{ steps.pkg.outputs.ARTIFACT_NAME }}
     steps:
       # actions/checkout v4.2.2
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          # Build the exact commit the version job gated and measured.
-          ref: ${{ github.sha }}
+          # The default checkout is github.ref, the same ref the version job verified. The next step
+          # confirms it is the exact commit that job gated.
           persist-credentials: false
+
+      - name: Confirm the checkout is the gated commit
+        env:
+          COMMIT: ${{ needs.version.outputs.commit }}
+        run: |
+          [ "$(git rev-parse HEAD)" = "$COMMIT" ] \
+            || { echo "FAIL: the checkout $(git rev-parse HEAD) is not the gated commit ${COMMIT}." >&2; exit 1; }
 
       - name: Swift version
         run: swift --version
@@ -134,7 +205,7 @@ jobs:
             DEVELOPER_DIR=/Library/Developer/CommandLineTools swift build --product CredsdAppApp
             echo "Command Line Tools-only build OK."
           else
-            echo "No standalone Command Line Tools on this runner; failing so the CLT-only build is never silently skipped." >&2
+            echo "No standalone Command Line Tools on this runner. Failing so the CLT-only build is never silently skipped." >&2
             exit 1
           fi
 
@@ -144,18 +215,17 @@ jobs:
       - name: Install & configure check (README steps)
         run: ./scripts/install-check.sh
 
-      - name: Build and package the app at the computed version
+      - name: Build and package the app at the release version
+        id: pkg
         env:
           VERSION: ${{ needs.version.outputs.version }}
+          COMMIT: ${{ needs.version.outputs.commit }}
         run: |
           set -euo pipefail
           ./scripts/build-app.sh
-          # the one packaging script, writing the release zip name and its bare-name checksum.
-          SHORT_SHA="${GITHUB_SHA:0:7}"
           ZIP_NAME="credsd-app-v${VERSION}-macos-arm64.zip"
           ./scripts/package-app.sh dist/credsd-app.app dist-release "$ZIP_NAME"
-          echo "ARTIFACT_NAME=credsd-app-v${VERSION}-${SHORT_SHA}-macos-arm64" >> "$GITHUB_OUTPUT"
-        id: pkg
+          echo "ARTIFACT_NAME=credsd-app-v${VERSION}-${COMMIT:0:7}-macos-arm64" >> "$GITHUB_OUTPUT"
 
       - name: Upload the release artifact (zip + checksum)
         # actions/upload-artifact v4.4.3
@@ -169,19 +239,28 @@ jobs:
           if-no-files-found: error
 
   release:
-    name: Publish the release (tag + GitHub Release + assets)
+    name: Attest and publish the release for the signed tag
     needs: [version, build]
-    if: github.ref == 'refs/heads/main' && needs.version.outputs.release == 'true'
+    # Only a tag push publishes. A dry run never reaches this job, so it never holds a write token.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.version.outputs.release == 'true' && needs.version.outputs.tag != ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      # contents: write is all the release needs: it creates the Release, uploads its two assets and,
-      # on publish, the tag. Nothing else is written.
+      # contents: write creates the Release and uploads its assets for the existing tag.
       contents: write
+      # id-token and attestations: write let actions/attest-build-provenance sign and store the
+      # provenance of the release zip. Only this job holds them.
+      id-token: write
+      attestations: write
+    env:
+      TAG: ${{ needs.version.outputs.tag }}
+      VERSION: ${{ needs.version.outputs.version }}
+      COMMIT: ${{ needs.version.outputs.commit }}
     steps:
       # actions/checkout v4.2.2
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          # Default checkout: the pushed tag. The pre-publish step re-checks the commit it points at.
           fetch-depth: 0
           persist-credentials: false
 
@@ -189,111 +268,106 @@ jobs:
         # actions/download-artifact v4.1.8
         uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16
         with:
-          # The build job named the artifact credsd-app-v<version>-<sha>-macos-arm64; match it by
-          # pattern (the short SHA is not known here) and merge its files into dist-release.
-          pattern: credsd-app-v${{ needs.version.outputs.version }}-*-macos-arm64
-          merge-multiple: true
+          name: ${{ needs.build.outputs.artifact }}
           path: dist-release
 
       - name: Re-verify the artifact checksum (bare name)
-        # Confirm the downloaded zip still matches the checksum its sibling .sha256 lists, by the bare
-        # name. Uses ubuntu's sha256sum -c (the macOS packaging script wrote the checksum), run from
-        # inside dist-release so the bare file name in the .sha256 resolves.
         run: |
           set -euo pipefail
           cd dist-release
           ls -lh
-          for z in credsd-app-*-macos-arm64.zip; do
-            [ -f "$z.sha256" ] || { echo "FAIL: missing checksum for $z." >&2; exit 1; }
-            # Tie the checksum file to THIS zip's name: sha256sum -c trusts whatever path the .sha256
-            # names, so first confirm it names exactly $z (bare name). Otherwise a checksum file could
-            # be satisfied by some other file that happens to sit alongside it.
-            NAMED="$(sed -E 's/^[0-9a-fA-F]+[[:space:]]+\*?//' "$z.sha256" | head -n1)"
-            [ "$NAMED" = "$z" ] || { echo "FAIL: $z.sha256 names '$NAMED', not '$z'." >&2; exit 1; }
-            sha256sum -c "$z.sha256"
-          done
+          ZIP="credsd-app-${TAG}-macos-arm64.zip"
+          { [ -f "$ZIP" ] && [ -f "${ZIP}.sha256" ]; } || { echo "FAIL: expected ${ZIP} and its .sha256." >&2; exit 1; }
+          # Tie the checksum file to THIS zip's name: sha256sum -c trusts whatever path the .sha256
+          # names, so first confirm it names exactly the zip (bare name).
+          NAMED="$(sed -E 's/^[0-9a-fA-F]+[[:space:]]+\*?//' "${ZIP}.sha256" | head -n1)"
+          [ "$NAMED" = "$ZIP" ] || { echo "FAIL: ${ZIP}.sha256 names '${NAMED}', not '${ZIP}'." >&2; exit 1; }
+          sha256sum -c "${ZIP}.sha256"
 
-      - name: Pre-publish checks (no tag or release yet, version unchanged since the version job)
-        # Before publishing, confirm (1) neither the tag nor a release or draft with that name exists,
-        # so nothing is overwritten or raced, and (2) the version still computes to the SAME value the
-        # version job gated and the build job stamped. If history moved between jobs, the built
-        # artifact would carry the wrong version, so fail closed rather than publish a mismatch.
+      - name: Pre-publish checks (tag still on the commit, no release yet, same version)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ needs.version.outputs.version }}
-          ALLOW_MAJOR: ${{ (github.event_name == 'workflow_dispatch' && inputs.allow_major) && '1' || '0' }}
         run: |
           set -euo pipefail
-          TAG="v${VERSION}"
-          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" >/dev/null 2>&1; then
-            echo "FAIL: tag ${TAG} already exists; refusing to republish over it." >&2
-            exit 1
-          fi
+          [ "$(git rev-parse HEAD)" = "$COMMIT" ] || { echo "FAIL: the checkout is not the verified commit ${COMMIT}." >&2; exit 1; }
+          # The tag on GitHub must still resolve to the commit the version job verified.
+          REF="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}")" \
+            || { echo "FAIL: could not read tag ${TAG} on GitHub." >&2; exit 1; }
+          OBJ_TYPE="$(printf '%s' "$REF" | jq -r '.object.type')"
+          OBJ_SHA="$(printf '%s' "$REF" | jq -r '.object.sha')"
+          [ "$OBJ_TYPE" = "tag" ] || { echo "FAIL: ${TAG} on GitHub is not an annotated tag." >&2; exit 1; }
+          TARGET="$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${OBJ_SHA}" --jq '.object.sha')"
+          [ "$TARGET" = "$COMMIT" ] || { echo "FAIL: ${TAG} points at ${TARGET}, not the verified commit ${COMMIT}." >&2; exit 1; }
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "FAIL: a release or draft named ${TAG} already exists; remove the stale draft by hand, then re-run." >&2
+            echo "FAIL: a release or draft named ${TAG} already exists. Remove a stale draft by hand, then re-run." >&2
             exit 1
           fi
-          RECOMPUTED="$(./scripts/next-release.sh version)" \
-            || { echo "FAIL: pre-publish version recompute did not yield a release version." >&2; exit 1; }
+          # ALLOW_MAJOR=1 here only lets the recompute run. The version job already enforced the
+          # signed Allow-Major opt-in, and this step only checks the number did not change.
+          RECOMPUTED="$(RELEASE_TAG="$TAG" ALLOW_MAJOR=1 ./scripts/next-release.sh version)" \
+            || { echo "FAIL: the version recompute did not yield a release version." >&2; exit 1; }
           [ "$RECOMPUTED" = "$VERSION" ] \
-            || { echo "FAIL: version changed since the version job (${VERSION} → ${RECOMPUTED}); refusing to publish a mismatch." >&2; exit 1; }
-          echo "OK: ${TAG} does not yet exist and the version still computes to ${VERSION}."
+            || { echo "FAIL: version changed since the version job (${VERSION} to ${RECOMPUTED})." >&2; exit 1; }
+          echo "OK: ${TAG} points at ${COMMIT}, has no release yet, and the version is still ${VERSION}."
+
+      - name: Attest the build provenance of the release zip
+        # actions/attest-build-provenance v4.2.2
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+        with:
+          subject-path: dist-release/credsd-app-${{ needs.version.outputs.tag }}-macos-arm64.zip
+
+      - name: Check the attestation
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh attestation verify "dist-release/credsd-app-${TAG}-macos-arm64.zip" \
+            --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/release.yml" \
+            --source-ref "refs/tags/${TAG}"
 
       - name: Write the release notes
         env:
-          VERSION: ${{ needs.version.outputs.version }}
+          # Start the notes at the gate's base, so commits behind a burned tag are not left out.
+          NOTES_BASE: ${{ needs.version.outputs.notes_base }}
         run: |
           set -euo pipefail
-          ./scripts/next-release.sh notes "$VERSION" > "$RUNNER_TEMP/release-notes.md"
+          [ -n "$NOTES_BASE" ] || { echo "FAIL: the commit gate did not report its base tag." >&2; exit 1; }
+          RELEASE_TAG="$TAG" NOTES_BASE="$NOTES_BASE" ./scripts/next-release.sh notes "$VERSION" > "$RUNNER_TEMP/release-notes.md"
           cat "$RUNNER_TEMP/release-notes.md"
 
-      - name: Create the release as a draft with both assets
-        # A draft first, then publish in the next step: once immutable releases are on, assets can no
-        # longer be added to a published release. The tag is created when the draft is published.
+      - name: Create the release for the existing tag as a draft with both assets
+        # A draft first, then publish: with immutable releases on, assets cannot be added after
+        # publishing. --verify-tag makes gh fail instead of creating a tag if the tag is missing.
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
-          TAG="v${VERSION}"
           ZIP="dist-release/credsd-app-${TAG}-macos-arm64.zip"
-          if [ ! -f "$ZIP" ] || [ ! -f "${ZIP}.sha256" ]; then
-            echo "FAIL: expected ${ZIP} and its .sha256 in dist-release." >&2
-            exit 1
-          fi
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
             --title "$TAG" --notes-file "$RUNNER_TEMP/release-notes.md" \
             "${ZIP}#macOS app (arm64)" "${ZIP}.sha256#SHA-256 checksum"
 
-      - name: Check the draft's assets, then publish it (creates the tag)
+      - name: Check the draft's assets, then publish it
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
-          TAG="v${VERSION}"
           WANT="credsd-app-${TAG}-macos-arm64.zip credsd-app-${TAG}-macos-arm64.zip.sha256"
           GOT="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name] | sort | join(" ")')"
           [ "$GOT" = "$WANT" ] \
-            || { echo "FAIL: draft ${TAG} has assets '${GOT}', expected '${WANT}'; not publishing." >&2; exit 1; }
+            || { echo "FAIL: draft ${TAG} has assets '${GOT}', expected '${WANT}'. Not publishing." >&2; exit 1; }
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
           echo "OK: published ${TAG}."
 
-      - name: Verify the published tag points at this commit
-        # fail if the published tag is missing or does not point at GITHUB_SHA.
+      - name: Verify the published release and tag
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ needs.version.outputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          TAG="v${VERSION}"
-          REF="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}")" \
-            || { echo "FAIL: could not read tag ${TAG} after publishing (the tag ref is missing, or the API call failed)." >&2; exit 1; }
-          OBJ_SHA="$(printf '%s' "$REF" | jq -r '.object.sha')"
-          OBJ_TYPE="$(printf '%s' "$REF" | jq -r '.object.type')"
-          if [ "$OBJ_TYPE" = "tag" ]; then
-            OBJ_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${OBJ_SHA}" --jq '.object.sha')"
-          fi
-          [ "$OBJ_SHA" = "$GITHUB_SHA" ] \
-            || { echo "FAIL: ${TAG} points at ${OBJ_SHA}, not the released commit ${GITHUB_SHA}." >&2; exit 1; }
-          echo "OK: ${TAG} points at ${GITHUB_SHA}."
+          DRAFT="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')"
+          [ "$DRAFT" = "false" ] || { echo "FAIL: ${TAG} is still a draft." >&2; exit 1; }
+          OBJ_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" --jq '.object.sha')"
+          TARGET="$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${OBJ_SHA}" --jq '.object.sha')"
+          [ "$TARGET" = "$COMMIT" ] || { echo "FAIL: ${TAG} points at ${TARGET}, not ${COMMIT}." >&2; exit 1; }
+          echo "OK: ${TAG} is published and points at ${COMMIT}."

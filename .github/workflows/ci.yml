@@ -9,6 +9,25 @@ on:
 permissions: {}
 
 jobs:
+  release-scripts:
+    name: Release scripts self-test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: verify-release-tag.sh self-test
+        # The signed-tag checks against throwaway repositories and throwaway SSH keys (offline). Runs
+        # on the plain runner, which ships git and ssh-keygen, like the release workflow's version job.
+        run: ./scripts/verify-release-tag.sh --self-test
+      - name: release-tag.sh self-test
+        # The local signing-key preflight with throwaway keys: a valid key plus a malformed line is
+        # rejected by the same parser the release workflow uses.
+        run: ./scripts/release-tag.sh --self-test
+
   linux-test:
     name: CredsdAppCore + CLI (Linux)
     runs-on: ubuntu-latest

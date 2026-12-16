@@ -72,6 +72,14 @@ The app is ad-hoc signed, not notarized. On first launch, right-click it and cho
 source build, copy `dist/credsd-app.app` to `~/Applications`. System-wide installs, local builds and
 uninstall are in [docs/install.md](docs/install.md).
 
+To trust a release, check two things. First, the tag is signed with one of the SSH signing keys on
+the owner's GitHub account (`curl -s https://api.github.com/users/Qbandev/ssh_signing_keys`), not
+just with the key in [.github/release-signers](.github/release-signers), which is a convenience copy
+and not a trust anchor. Second, the zip was built from that tag by the release workflow
+(`gh attestation verify <zip> -R Qbandev/credsd-app --source-ref refs/tags/vX.Y.Z --signer-workflow
+Qbandev/credsd-app/.github/workflows/release.yml`). The exact commands are in
+[docs/releasing.md](docs/releasing.md#verify-a-release-users).
+
 ## Quick start
 
 1. **Open credsd-app.** A short wizard checks the tools, asks for your IAM Identity Center start URL
