@@ -248,6 +248,14 @@ struct MainPanelView: View {
             .frame(width: Self.contentWidth, alignment: .leading)
             .padding(12)
             .frame(width: Self.panelWidth)
+            #if canImport(AppKit)
+            // The MenuBarExtra window keeps its last height when the content gets shorter (for
+            // example the empty state after a long list), and SwiftUI centers the content in it, which
+            // leaves an empty translucent frame around the panel. Measure the content here, before the
+            // height cap (a flexible frame fills whatever the window offers), and fit the window to it,
+            // keeping its top edge under the menu bar.
+            .background(GeometryReader { proxy in PanelWindowFitter(contentHeight: proxy.size.height) })
+            #endif
             // keep the popover within a sensible height; the list scrolls inside this bound. The
             // panel may grow up to ~80% of the screen so the account list shows many rows. In a
             // headless snapshot there is no scroll view, so let the content take its natural (capped)
@@ -1320,3 +1328,31 @@ private struct PanelFooter: View {
         #endif
     }
 }
+
+#if canImport(AppKit)
+/// Fits the menu-bar panel's window to the measured content height (see PanelWindowFit). A zero-size
+/// view whose only job is to reach the hosting window. It never runs in the headless renderer, which
+/// has no window.
+private struct PanelWindowFitter: NSViewRepresentable {
+    let contentHeight: CGFloat
+
+    func makeNSView(context: Context) -> NSView { NSView(frame: .zero) }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        let height = Double(contentHeight)
+        // after the current layout pass, so the window is not resized while SwiftUI lays it out.
+        DispatchQueue.main.async {
+            guard let window = view.window, !PanelRenderMode.isSnapshot else { return }
+            let frame = window.frame
+            let contentRect = window.contentRect(forFrameRect: frame)
+            let current = PanelWindowFit.Rect(x: frame.origin.x, y: frame.origin.y,
+                                              width: frame.size.width, height: frame.size.height)
+            guard let fitted = PanelWindowFit.fittedFrame(current: current,
+                                                          currentContentHeight: contentRect.height,
+                                                          contentHeight: height) else { return }
+            window.setFrame(NSRect(x: fitted.x, y: fitted.y, width: fitted.width, height: fitted.height),
+                            display: true, animate: false)
+        }
+    }
+}
+#endif
