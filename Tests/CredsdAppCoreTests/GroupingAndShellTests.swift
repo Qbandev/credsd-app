@@ -186,4 +186,66 @@ final class GroupingAndShellTests: XCTestCase {
         XCTAssertThrowsError(try ShellIntegration.exportLine(for: "bad; rm -rf /"))
         XCTAssertThrowsError(try ShellIntegration.profileFlag(for: "bad name"))
     }
+
+    // A leftover bare "agent" profile and the agent-<personal> twin point at the same role, both
+    // hand-written: the twin is shown even though the bare one comes first, and the row lists both.
+    func testHandWrittenAgentTwinPreferredOverLeftoverForSameRole() {
+        let groups = ProfileGrouping.group(ProfileGrouping.classify([
+            profile("alpha-dev", "operator", "123456789012", "Dev"),
+            profile("agent", "agent", "123456789012", "Dev"),
+            profile("agent-alpha-dev", "agent", "123456789012", "Dev"),
+        ], config: makeConfig()))
+        let role = groups.first?.roles.first
+        XCTAssertEqual(role?.readOnlyProfileName, "agent-alpha-dev")
+        XCTAssertEqual(role?.operatorProfileName, "alpha-dev")
+        XCTAssertEqual(role?.readOnlyDuplicateNames, ["agent", "agent-alpha-dev"])
+        XCTAssertEqual(role?.operatorDuplicateNames, [])
+    }
+
+    // Two hand-written Personal profiles for one role: the one whose Agent twin exists is shown.
+    func testHandWrittenPersonalMatchingTwinPreferred() {
+        let groups = ProfileGrouping.group(ProfileGrouping.classify([
+            profile("legacy-dev", "operator", "123456789012", "Dev"),
+            profile("alpha-dev", "operator", "123456789012", "Dev"),
+            profile("agent-alpha-dev", "agent", "123456789012", "Dev"),
+        ], config: makeConfig()))
+        let role = groups.first?.roles.first
+        XCTAssertEqual(role?.operatorProfileName, "alpha-dev")
+        XCTAssertEqual(role?.operatorDuplicateNames, ["legacy-dev", "alpha-dev"])
+        XCTAssertEqual(role?.readOnlyDuplicateNames, [])
+    }
+
+    // The generated "-ro" naming counts as a twin too.
+    func testRoSuffixTwinPreferred() {
+        let groups = ProfileGrouping.group(ProfileGrouping.classify([
+            profile("old-agent", "agent", "123456789012", "Admin"),
+            profile("alpha-admin-ro", "agent", "123456789012", "Admin"),
+            profile("alpha-admin", "operator", "123456789012", "Admin"),
+        ], config: makeConfig()))
+        XCTAssertEqual(groups.first?.roles.first?.readOnlyProfileName, "alpha-admin-ro")
+    }
+
+    // No twin by name: keep ~/.aws/config order, not alphabetical order.
+    func testDuplicatesWithoutTwinKeepFileOrder() {
+        let groups = ProfileGrouping.group(ProfileGrouping.classify([
+            profile("zeta", "agent", "123456789012", "Admin"),
+            profile("beta", "agent", "123456789012", "Admin"),
+            profile("personal", "operator", "123456789012", "Admin"),
+        ], config: makeConfig()))
+        let role = groups.first?.roles.first
+        XCTAssertEqual(role?.readOnlyProfileName, "zeta")
+        XCTAssertEqual(role?.readOnlyDuplicateNames, ["zeta", "beta"])
+    }
+
+    func testIsAgentTwin() {
+        XCTAssertTrue(ProfileGrouping.isAgentTwin(agent: "agent-alpha-dev", personal: "alpha-dev"))
+        XCTAssertTrue(ProfileGrouping.isAgentTwin(agent: "alpha-dev-ro", personal: "alpha-dev"))
+        XCTAssertFalse(ProfileGrouping.isAgentTwin(agent: "agent", personal: "alpha-dev"))
+    }
+
+    func testDuplicateProfilesHelpText() {
+        XCTAssertEqual(
+            UIText.List.duplicateProfilesHelp(tierLabel: "Agent", names: ["agent", "agent-alpha-dev"], shown: "agent-alpha-dev"),
+            "2 Agent profiles use this role: agent, agent-alpha-dev. Showing agent-alpha-dev. Remove the extra ones from ~/.aws/config if you no longer need them.")
+    }
 }

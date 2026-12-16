@@ -626,6 +626,13 @@ struct PanelProfileRow: Identifiable {
     let isHandWritten: Bool
     let roleEntry: RoleEntry
     var id: String { profileName }
+    /// every profile of this row's tier that points at the same role, when there is more than one.
+    var duplicateNames: [String] {
+        tier == .readOnly ? roleEntry.readOnlyDuplicateNames : roleEntry.operatorDuplicateNames
+    }
+    var duplicateHelp: String {
+        UIText.List.duplicateProfilesHelp(tierLabel: tier.displayName, names: duplicateNames, shown: profileName)
+    }
 }
 
 private struct PanelProfileList: View {
@@ -849,6 +856,10 @@ private struct MainWindowProfileTable: View {
                 Image(systemName: "exclamationmark.triangle.fill").font(.caption2).foregroundStyle(.orange)
                     .help(UIText.List.noAgentProfileHelp)
             }
+            if !row.duplicateNames.isEmpty {
+                Image(systemName: "square.on.square").font(.caption2).foregroundStyle(.orange)
+                    .help(row.duplicateHelp)
+            }
             Spacer(minLength: 0)
         }
     }
@@ -954,6 +965,10 @@ private struct PanelProfileRowView: View {
                     if row.tier == .operator, row.roleEntry.readOnlyProfileName == nil {
                         PanelTag(text: UIText.List.noAgentProfile, color: .orange)
                             .help(UIText.List.noAgentProfileHelp)
+                    }
+                    if !row.duplicateNames.isEmpty {
+                        PanelTag(text: UIText.List.duplicateProfiles, color: .orange)
+                            .help(row.duplicateHelp)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -35,10 +35,18 @@ public struct RoleEntry: Sendable, Equatable, Identifiable {
     /// The `region` the role's profiles declare in ~/.aws/config, or nil when none declares
     /// one. Shown on the row; never guessed.
     public let region: String?
+    /// Every profile name of the tier when MORE than one profile of that tier points at this
+    /// account and role (in ~/.aws/config order), so the row can warn about the extras. Empty when
+    /// the tier has zero or one profile.
+    public let readOnlyDuplicateNames: [String]
+    public let operatorDuplicateNames: [String]
 
     public init(roleName: String, readOnlyProfileName: String?, operatorProfileName: String?,
-                readOnlyIsHandWritten: Bool = false, operatorIsHandWritten: Bool = false, region: String? = nil) {
+                readOnlyIsHandWritten: Bool = false, operatorIsHandWritten: Bool = false, region: String? = nil,
+                readOnlyDuplicateNames: [String] = [], operatorDuplicateNames: [String] = []) {
         self.roleName = roleName
+        self.readOnlyDuplicateNames = readOnlyDuplicateNames
+        self.operatorDuplicateNames = operatorDuplicateNames
         self.readOnlyProfileName = readOnlyProfileName
         self.operatorProfileName = operatorProfileName
         self.readOnlyIsHandWritten = readOnlyIsHandWritten
@@ -200,7 +208,9 @@ public enum ProfileGrouping {
                                  operatorProfileName: op,
                                  readOnlyIsHandWritten: read.map { !managedProfileNames.contains($0) } ?? false,
                                  operatorIsHandWritten: op.map { !managedProfileNames.contains($0) } ?? false,
-                                 region: region)
+                                 region: region,
+                                 readOnlyDuplicateNames: duplicateNames(roleProfiles, tier: .readOnly),
+                                 operatorDuplicateNames: duplicateNames(roleProfiles, tier: .operator))
             }.sorted { $0.roleName < $1.roleName }
             return AccountGroup(accountID: accountID, accountDisplayName: name, isProduction: isProduction, roles: roles)
         }
@@ -210,12 +220,40 @@ public enum ProfileGrouping {
         }
     }
 
-    /// Chooses the profile name to show for `tier` within a role, preferring a managed profile over a
-    /// hand-written one so the managed pairing stays stable when both exist.
+    /// Chooses the profile name to show for `tier` within a role. A managed profile wins over a
+    /// hand-written one so the managed pairing stays stable when both exist. When several
+    /// hand-written profiles of the tier share the role, the one that is the twin of a profile in the
+    /// other tier wins (see `isAgentTwin`), so a leftover like a bare `agent` profile never hides
+    /// `agent-<personal>`. Otherwise the first one in ~/.aws/config order is shown.
     private static func pick(_ profiles: [ClassifiedProfile], tier: CredentialTier,
                              preferManaged managedProfileNames: Set<String>) -> String? {
         let candidates = profiles.filter { $0.tier == tier }
-        return (candidates.first { managedProfileNames.contains($0.profile.name) } ?? candidates.first)?.profile.name
+        if let managed = candidates.first(where: { managedProfileNames.contains($0.profile.name) }) {
+            return managed.profile.name
+        }
+        guard candidates.count > 1 else { return candidates.first?.profile.name }
+        let otherNames = profiles.filter { $0.tier != tier }.map(\.profile.name)
+        let twin = candidates.first { candidate in
+            otherNames.contains { other in
+                tier == .readOnly
+                    ? isAgentTwin(agent: candidate.profile.name, personal: other)
+                    : isAgentTwin(agent: other, personal: candidate.profile.name)
+            }
+        }
+        return (twin ?? candidates.first)?.profile.name
+    }
+
+    /// True when `agent` is the Agent twin of the Personal profile `personal` by name: either
+    /// `agent-<personal>` (the common hand-written convention) or `<personal>-ro` (the name
+    /// credsd-app generates).
+    public static func isAgentTwin(agent: String, personal: String) -> Bool {
+        agent == "agent-\(personal)" || agent == "\(personal)-ro"
+    }
+
+    /// Every profile name of `tier` in the role when there is more than one, in file order.
+    private static func duplicateNames(_ profiles: [ClassifiedProfile], tier: CredentialTier) -> [String] {
+        let names = profiles.filter { $0.tier == tier }.map(\.profile.name)
+        return names.count > 1 ? names : []
     }
 
     /// Case-insensitive filter over account name, role names, and the tier profile names, for the
