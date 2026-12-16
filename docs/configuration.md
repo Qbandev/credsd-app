@@ -9,7 +9,7 @@ binaries, and the `config.json` file. The main [`README.md`](https://github.com/
 - credsd **0.3.x (pre-release)** — credsd-app targets the v0.3.0 output shapes (`creds list --format
   json`, boundary output, `credentials.toml` layout), and `doctor` fails clearly on any other
   version.
-- For **Update account list** only: the official AWS CLI v2 and an `sso-session` block in `~/.aws/config`.
+- For **Update account list** only: the official AWS CLI v2.9.0 or later (the first release with `sso-session` support) and an `sso-session` block in `~/.aws/config`.
 
 ## Where credsd-app looks for `creds`
 
