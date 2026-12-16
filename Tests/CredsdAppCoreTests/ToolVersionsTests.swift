@@ -106,4 +106,26 @@ final class ToolVersionsTests: XCTestCase {
         XCTAssertTrue(aws.blocksUpdateOnly)
         XCTAssertTrue(aws.detail?.contains("2.9.0") ?? false)
     }
+
+    func testCachedReadRetriesAFailedProbeAndCachesAnAnswer() throws {
+        let path = FileManager.default.temporaryDirectory
+            .appendingPathComponent("aws-probe-\(UUID().uuidString)").path
+        XCTAssertTrue(FileManager.default.createFile(atPath: path, contents: Data("stub".utf8)))
+        defer { try? FileManager.default.removeItem(atPath: path) }
+
+        let failing = RecordingCommandRunner()
+        failing.stub(argumentsContain: ["--version"], result: CommandResult(standardOutput: "", standardError: "", exitCode: 1))
+        XCTAssertNil(AwsCliVersion.cachedRead(awsPath: path, runner: failing))
+
+        let answering = RecordingCommandRunner()
+        answering.stub(argumentsContain: ["--version"],
+                       result: CommandResult(standardOutput: "aws-cli/2.8.13 Python/3.9.11", standardError: "", exitCode: 0))
+        XCTAssertEqual(AwsCliVersion.cachedRead(awsPath: path, runner: answering), "aws-cli/2.8.13 Python/3.9.11",
+                       "a failed probe is not cached, so the next refresh asks again")
+        XCTAssertEqual(answering.invocations.count, 1)
+
+        let unused = RecordingCommandRunner()
+        XCTAssertEqual(AwsCliVersion.cachedRead(awsPath: path, runner: unused), "aws-cli/2.8.13 Python/3.9.11")
+        XCTAssertTrue(unused.invocations.isEmpty, "an answer is cached while the binary is unchanged")
+    }
 }

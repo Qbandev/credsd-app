@@ -47,10 +47,12 @@ public enum AwsCliVersion {
     }
 
     private static let cacheLock = NSLock()
-    nonisolated(unsafe) private static var cache: (key: String, output: String?)?
+    nonisolated(unsafe) private static var cache: (key: String, output: String)?
 
     /// read, cached while the binary at awsPath keeps the same size and modification date, so a
     /// panel refresh does not start the AWS CLI every time. An upgrade changes the file and re-reads.
+    /// Only an answer is cached. A failed or timed-out probe is retried on the next refresh, so an
+    /// unsupported AWS CLI cannot stay undetected after one slow start.
     public static func cachedRead(awsPath: String, runner: CommandRunner = SystemCommandRunner(),
                                   fileManager: FileManager = .default) -> String? {
         let resolved = (try? fileManager.destinationOfSymbolicLink(atPath: awsPath))
@@ -66,7 +68,7 @@ public enum AwsCliVersion {
             return cache.output
         }
         cacheLock.unlock()
-        let output = read(awsPath: awsPath, runner: runner)
+        guard let output = read(awsPath: awsPath, runner: runner) else { return nil }
         cacheLock.lock()
         cache = (key, output)
         cacheLock.unlock()
