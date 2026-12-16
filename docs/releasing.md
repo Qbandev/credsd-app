@@ -7,20 +7,23 @@ How releases are cut, what the release workflow checks, and the one-time reposit
 
 - Merging a pull request into main never publishes anything. It only runs CI and CodeQL.
 - A release starts only when the owner pushes an **SSH-signed tag** vX.Y.Z. Only the owner's signing
-  keys can make that tag, so a coding agent, a GitHub App or a stolen token can land reviewed code on
-  main but cannot publish a release.
+  keys can make that tag, and the release workflow on main refuses any other tag.
 - The version is never chosen by hand. [scripts/next-release.sh](https://github.com/Qbandev/credsd-app/blob/main/scripts/next-release.sh)
   computes it from the Conventional Commits since the last tag, and the tag must match it.
 - The release zip gets a build provenance attestation, so anyone can check where it came from.
+- That check runs inside this repository, so it binds the official workflow, not every writer. No
+  GitHub setting stops an account with write access, or a tool acting for it, from pushing a tag on
+  another branch whose workflow skips the check and publishes. So users should check the signed tag
+  and the attestation themselves, as described under **Verify a release**.
 
 ## Cut a release
 
-1. **Optional dry run.** In GitHub, open Actions, then Release, then **Run workflow**. Leave ref as
-   main, or name a branch, commit or existing tag. A manual run is always a dry run: it runs every
-   check and the macOS build, and never publishes. It has no write permission. From a terminal:
+1. **Optional dry run.** In GitHub, open Actions, then Release, then **Run workflow**. In "Use workflow
+   from", pick main or an existing v* tag. Any other ref fails at once. A manual run is always a dry
+   run: it runs every check and the macOS build, and never publishes. It has no write permission. From a terminal:
 
    ~~~sh
-   gh workflow run release.yml -R Qbandev/credsd-app -f ref=main
+   gh workflow run release.yml -R Qbandev/credsd-app --ref main
    ~~~
 
 2. **Create and push the signed tag** on your Mac, from a clean main:
@@ -55,7 +58,9 @@ runs three jobs. Each holds only the permission it needs.
   main's first-parent history, and the tag name must equal the computed version. It fails closed if
   the variable is missing or has no valid key.
 - [scripts/gate-release-commits.sh](https://github.com/Qbandev/credsd-app/blob/main/scripts/gate-release-commits.sh):
-  checks every commit since the previous v* tag.
+  checks every commit since the last published release. A v* tag whose release failed or was
+  never published is not a starting point, so the commits behind a burned version are still
+  checked. v0.0.0 is the starting point before the first release.
   - Each merge on main must be a GitHub-verified "Create a merge commit" merge by GitHub web-flow,
     linked to a merged pull request into main, with every required status check of main green on
     the pull request head, and with a tree equal to a clean merge of its parents.
@@ -87,13 +92,36 @@ If a draft was left behind, delete the draft (not the tag) and re-run the failed
 
 ## Verify a release (users)
 
-~~~sh
-shasum -a 256 -c credsd-app-vX.Y.Z-macos-arm64.zip.sha256
-gh attestation verify credsd-app-vX.Y.Z-macos-arm64.zip -R Qbandev/credsd-app
-~~~
+No GitHub setting can stop an account with write access to this repository, or a tool acting for
+it, from publishing a release. So do not trust a release only because it is on the Releases page.
+Check two things, which only the owner's signing key and this repository's release workflow can
+produce.
 
-The attestation proves the zip was built by this repository's release workflow from the tagged
-commit. The app itself is only ad-hoc signed, as [install.md](install.md) explains.
+1. **The tag is signed by the owner.** The trusted public key is published in
+   [.github/release-signers](https://github.com/Qbandev/credsd-app/blob/main/.github/release-signers).
+   Read it from main, not from the tag you are checking, and if you want a second source, compare it
+   with the owner's SSH signing keys on GitHub (gh api users/Qbandev/ssh_signing_keys).
+
+   ~~~sh
+   git fetch origin main --tags
+   git show origin/main:.github/release-signers > /tmp/credsd-app-release-signers
+   git -c gpg.ssh.allowedSignersFile=/tmp/credsd-app-release-signers verify-tag vX.Y.Z
+   rm /tmp/credsd-app-release-signers
+   ~~~
+
+   It must print Good "git" signature for credsd-app-release. "No principal matched" means the tag
+   was signed by a key that is not trusted.
+
+2. **The zip was built from that tag by the release workflow.**
+
+   ~~~sh
+   shasum -a 256 -c credsd-app-vX.Y.Z-macos-arm64.zip.sha256
+   gh attestation verify credsd-app-vX.Y.Z-macos-arm64.zip -R Qbandev/credsd-app \
+     --source-ref refs/tags/vX.Y.Z \
+     --signer-workflow Qbandev/credsd-app/.github/workflows/release.yml
+   ~~~
+
+The app itself is only ad-hoc signed, as [install.md](install.md) explains.
 
 ## One-time setup
 
@@ -107,6 +135,10 @@ commit. The app itself is only ad-hoc signed, as [install.md](install.md) explai
 
    It is a variable, not a secret, because a public key is not sensitive. Only repository admins
    can change it.
+
+   Keep [.github/release-signers](https://github.com/Qbandev/credsd-app/blob/main/.github/release-signers)
+   in step: it lists the same keys in allowed signers format, so users can verify tags themselves.
+   Change both together, the file through a pull request.
 
 2. **A second key** (another device). Put one public key per line. Blank lines and lines starting
    with # are ignored, and any other line that is not a plain SSH public key fails the release, so a
@@ -129,15 +161,16 @@ commit. The app itself is only ad-hoc signed, as [install.md](install.md) explai
      method, and the required status checks. Do not enable "Require linear history". In repository
      settings, allow only merge commits.
    - tag ruleset on v*: blocks updates and deletions.
-   - Optional: restrict creation of v* tags to admins, so only an owner-level push can even create a
-     tag. The signed tag check already stops anyone else from releasing.
+   - Optional: restrict creation of v* tags to admins, so fewer accounts can create a release
+     tag at all. It cannot exclude a tool that acts with the owner's own access.
    - immutable releases on
      ([GitHub Docs](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/establish-provenance-and-integrity/prevent-release-changes)).
 
 4. **Coding agents.** The owner keeps the Cursor GitHub App installed. It can open and merge pull
-   requests, and those merges look like the owner's on GitHub. That is fine, because it cannot sign a
-   release tag with the owner's key. Review agent pull requests before you merge them, since a merged
-   change ships in the next release you tag.
+   requests, and those merges look like the owner's on GitHub. It cannot sign a release tag with the
+   owner's key, so any release it could force out would fail the user checks under **Verify a
+   release**. Review agent pull requests before you merge them, since a merged change ships in the
+   next release you tag.
 
 ## Versioning rules
 

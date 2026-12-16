@@ -98,10 +98,12 @@ exact settings are in [releasing.md](releasing.md).
 - **Immutable releases.** Once published, a release's tag and assets cannot be changed or replaced.
 - **Owner-signed release tags.** Merging to `main` publishes nothing. A release runs only for a
   `vX.Y.Z` tag signed with one of the owner's SSH keys listed in the `RELEASE_SIGNING_KEYS` Actions
-  variable, on `main`, and named after the computed version (`scripts/verify-release-tag.sh`). A
-  coding agent or a stolen token can land a reviewed change, but cannot release it.
-- **Release commit gate.** `scripts/gate-release-commits.sh` checks every commit since the previous
-  release: each merge comes from a merged pull request with green required checks, and every commit
+  variable, on `main`, and named after the computed version (`scripts/verify-release-tag.sh`). The
+  same public keys are published in `.github/release-signers`. No GitHub setting stops an account
+  with write access from publishing a release some other way, so users should check the signed tag
+  and the attestation as [releasing.md](releasing.md#verify-a-release-users) describes.
+- **Release commit gate.** `scripts/gate-release-commits.sh` checks every commit since the last
+  published release: each merge comes from a merged pull request with green required checks, and every commit
   it brings in is GitHub-verified.
 - **Build provenance.** Each release zip has a GitHub artifact attestation. Check it with
   `gh attestation verify <zip> -R Qbandev/credsd-app`.

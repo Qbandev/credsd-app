@@ -5,7 +5,11 @@
 # A release is authorized by the owner's signed v* tag (scripts/verify-release-tag.sh). This gate
 # checks the commits that tag would publish. The range is
 #
-#   (previous strict vX.Y.Z tag reachable from the release commit) .. (release commit)
+#   (highest vX.Y.Z tag reachable from the release commit that has a PUBLISHED GitHub release,
+#    or v0.0.0) .. (release commit)
+#
+# A tag whose release failed or was never published does not count as a base, so a burned version
+# never lets later releases skip the commits behind it.
 #
 # and it walks the first-parent chain of that range. Each first-parent commit must be one of:
 #
@@ -23,10 +27,10 @@
 #       and the owner's signed tag are what authorize the change, not commit authorship.
 #
 # Required checks come from the rules that apply to main today (GET /repos/{repo}/rules/branches/main).
-# A check counts only when its latest run on the PR head concluded success, neutral or skipped, and,
-# when the rule pins an app (integration_id), only when that app reported it. For a check that does
-# not pin an app, a commit status with the same context and state success also counts. The gate
-# fails closed when main has no required checks.
+# Every report of a required check on the PR head counts: check runs (only the pinned app's when the
+# rule sets an integration_id) and, for a check with no pinned app, commit statuses. It passes only if
+# at least one report passed and none failed or is pending. The gate fails closed when main has no
+# required checks.
 #
 # Identity is matched by GitHub login, never by email address, and no email is printed. GitHub links a
 # commit to an account only through an email address verified on that account. The release workflow
@@ -132,12 +136,28 @@ pr_link_ok() {
         && [ -n "$4" ] && [ "$4" = "$6" ]
 }
 
-# a required check passes when it concluded success, neutral or skipped (GitHub's own rule for
-# required checks) and, if the rule pins an app, the run came from that app.
-#   $1 conclusion  $2 reporting app id  $3 required integration id (empty means any app)
-check_run_ok() {
-    case "$1" in success|neutral|skipped) ;; *) return 1 ;; esac
-    [ -z "$3" ] || [ "$2" = "$3" ]
+# required_check_ok CTX INTEG RUNS STATUSES: one required check passed on a pull request head.
+#   RUNS     lines "name<TAB>conclusion<TAB>app id" (latest check runs)
+#   STATUSES lines "context<TAB>state" (latest commit status per context)
+# Every report with that name counts. A check run counts when it concluded success, neutral or
+# skipped (GitHub's own rule for required checks). When the rule pins an app (INTEG), only that app's
+# runs count. When it does not, commit statuses with that context count too, and success is their
+# only passing state. The check passes only if at least one report passed and none failed or is still
+# pending, so one passing reporter can never hide a failing one.
+required_check_ok() {
+    local ctx="$1" integ="$2" runs="$3" statuses="$4" passed=0 bad=0 name concl app state
+    while IFS=$'\t' read -r name concl app; do
+        [ "$name" = "$ctx" ] || continue
+        if [ -n "$integ" ] && [ "$app" != "$integ" ]; then continue; fi
+        case "$concl" in success|neutral|skipped) passed=1 ;; *) bad=1 ;; esac
+    done <<<"$runs"
+    if [ -z "$integ" ]; then
+        while IFS=$'\t' read -r name state; do
+            [ "$name" = "$ctx" ] || continue
+            if [ "$state" = "success" ]; then passed=1; else bad=1; fi
+        done <<<"$statuses"
+    fi
+    [ "$passed" -eq 1 ] && [ "$bad" -eq 0 ]
 }
 
 # --- data access (default: real git + GitHub API, the self-test overrides these with fixtures) -----
@@ -220,13 +240,36 @@ v000_commit() {
     git rev-list -n 1 v0.0.0 2>/dev/null || true
 }
 
-# previous_tag REL: the highest strict vX.Y.Z tag reachable from REL, never RELEASE_TAG itself.
-previous_tag() {
+# candidate_tags REL: strict vX.Y.Z tags reachable from REL, highest first, never RELEASE_TAG itself.
+candidate_tags() {
     local t
     git tag --merged "$1" --list 'v*' | while IFS= read -r t; do
         [ "$t" = "${RELEASE_TAG:-}" ] && continue
         if is_valid_release_version "${t#v}"; then printf '%s\n' "$t"; fi
-    done | sort -V | tail -n1
+    done | sort -rV
+}
+
+# release_published TAG: TAG has a published (non-draft) GitHub release. A draft is not linked to its
+# tag, so the API answers 404 for it. Any API error counts as "not published", which only moves the
+# base further back and makes the gate check more commits, never fewer.
+release_published() {
+    local draft
+    draft="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$1" --jq '.draft' 2>/dev/null)" || return 1
+    [ "$draft" = "false" ]
+}
+
+# previous_tag REL: the base of the release range. It is the highest candidate tag with a published
+# release, or the v0.0.0 bootstrap tag. A tag whose release failed (a burned version) or was never
+# published is skipped, so the commits behind it are still checked.
+previous_tag() {
+    local t
+    while IFS= read -r t; do
+        [ -n "$t" ] || continue
+        if [ "$t" = "v0.0.0" ] || release_published "$t"; then
+            printf '%s\n' "$t"
+            return 0
+        fi
+    done < <(candidate_tags "$1")
 }
 
 # on_first_parent COMMIT REL: COMMIT is REL or one of REL's first-parent ancestors.
@@ -269,25 +312,15 @@ gate_brought_in() {
 
 # gate_required_checks HEAD: every required check of main passed on the PR head.
 gate_required_checks() {
-    local head="$1" req runs statuses ctx integ found name concl app state
+    local head="$1" req runs statuses ctx integ
     req="$(required_checks)" || { echo "FAIL: could not read the required status checks of ${RELEASE_BRANCH}." >&2; return 1; }
     [ -n "$req" ] || { echo "FAIL: ${RELEASE_BRANCH} has no required status checks, so a merged pull request cannot be shown green. Restore the required checks in the ${RELEASE_BRANCH} ruleset." >&2; return 1; }
     runs="$(check_runs "$head")" || { echo "FAIL: could not list the check runs on ${head}." >&2; return 1; }
     statuses="$(commit_statuses "$head")" || { echo "FAIL: could not read the commit statuses on ${head}." >&2; return 1; }
     while IFS=$'\t' read -r ctx integ; do
         [ -n "$ctx" ] || continue
-        found=0
-        while IFS=$'\t' read -r name concl app; do
-            [ "$name" = "$ctx" ] || continue
-            if check_run_ok "$concl" "$app" "$integ"; then found=1; break; fi
-        done <<<"$runs"
-        if [ "$found" -eq 0 ] && [ -z "$integ" ]; then
-            while IFS=$'\t' read -r name state; do
-                if [ "$name" = "$ctx" ] && [ "$state" = "success" ]; then found=1; break; fi
-            done <<<"$statuses"
-        fi
-        if [ "$found" -eq 0 ]; then
-            echo "FAIL: required check '${ctx}' did not pass on pull request head ${head}." >&2
+        if ! required_check_ok "$ctx" "$integ" "$runs" "$statuses"; then
+            echo "FAIL: required check '${ctx}' did not pass on pull request head ${head} (a report failed, is pending, or none passed)." >&2
             return 1
         fi
     done <<<"$req"
@@ -559,6 +592,24 @@ self_test() {
     reg k6 "true" "$OWNER" "$OWNER" "no" 1; merge merge_skipped k6; BR["k6"]="k6"
     RUNS["k6"]="$(printf 'Linux\tsuccess\t%s\nmacOS\tskipped\t%s\nPR title\tsuccess\t%s' "$ACTIONS_APP" "$ACTIONS_APP" "$ACTIONS_APP")"
     check "accept: a skipped required check counts as passing" 0 merge_skipped
+    reg k7 "true" "$OWNER" "$OWNER" "no" 1; merge merge_runfail_statusok k7; BR["k7"]="k7"
+    RUNS["k7"]="$(printf 'Linux\tsuccess\t%s\nmacOS\tsuccess\t%s\nPR title\tfailure\t%s' "$ACTIONS_APP" "$ACTIONS_APP" "$ACTIONS_APP")"; STAT["k7"]="$(printf 'PR title\tsuccess')"
+    check "reject: unpinned check with a failed run and a successful status" 1 merge_runfail_statusok
+    reg k8 "true" "$OWNER" "$OWNER" "no" 1; merge merge_runok_statusfail k8; BR["k8"]="k8"
+    STAT["k8"]="$(printf 'PR title\tfailure')"
+    check "reject: unpinned check with a successful run and a failed status" 1 merge_runok_statusfail
+    reg k9 "true" "$OWNER" "$OWNER" "no" 1; merge merge_runok_statuspending k9; BR["k9"]="k9"
+    STAT["k9"]="$(printf 'PR title\tpending')"
+    check "reject: unpinned check with a successful run and a pending status" 1 merge_runok_statuspending
+    reg k10 "true" "$OWNER" "$OWNER" "no" 1; merge merge_twofail k10; BR["k10"]="k10"
+    RUNS["k10"]="$(green; printf '\nLinux\tfailure\t%s' "$ACTIONS_APP")"
+    check "reject: a pinned check with one passing and one failing run" 1 merge_twofail
+    reg k11 "true" "$OWNER" "$OWNER" "no" 1; merge merge_otherapp_fail k11; BR["k11"]="k11"
+    RUNS["k11"]="$(green; printf '\nLinux\tfailure\t%s' "$OTHER_APP")"
+    check "accept: a pinned check ignores a same-named run from another app" 0 merge_otherapp_fail
+    reg k12 "true" "$OWNER" "$OWNER" "no" 1; merge merge_status_only_fail k12; BR["k12"]="k12"
+    RUNS["k12"]="$(printf 'Linux\tsuccess\t%s\nmacOS\tsuccess\t%s' "$ACTIONS_APP" "$ACTIONS_APP")"; STAT["k12"]="$(printf 'PR title\terror')"
+    check "reject: unpinned check reported only by a status in error" 1 merge_status_only_fail
     local save_req="$REQ"; REQ=""
     check "reject: main has no required checks (fail closed)" 1 merge_ok
     REQ="$save_req"
@@ -614,21 +665,32 @@ self_test() {
                 echo "ok: $1"
             fi
         }
+        # Published releases are a fixture: release_published reads PUBLISHED instead of the API.
+        PUBLISHED=" "
+        release_published() { [[ "$PUBLISHED" == *" $1 "* ]]; }
         c 'chore: root'
         expect_range "range: no tag at all fails closed" "fail" HEAD
         git tag v0.0.0; root="$(git rev-parse HEAD)"
         c 'feat: first'
-        expect_range "range: the first release starts at v0.0.0" "$root" HEAD
+        expect_range "range: the first release starts at v0.0.0 (no release needed)" "$root" HEAD
         git tag v0.1.0; first="$(git rev-parse HEAD)"
+        expect_range "range: a tag without a published release is not a base" "$root" HEAD
+        PUBLISHED=" v0.1.0 "
         c 'fix: second'
-        git tag v0.1.1
+        git tag v0.1.1; second="$(git rev-parse HEAD)"
         RELEASE_TAG=v0.1.1 expect_range "range: the tag being released is never the previous tag" "$first" HEAD
+        c 'fix: third'
+        git tag v0.1.2
+        RELEASE_TAG=v0.1.2 expect_range "range: a burned tag (no published release) is skipped" "$first" HEAD
+        PUBLISHED=" v0.1.0 v0.1.1 "
+        RELEASE_TAG=v0.1.2 expect_range "range: the highest published release is the base" "$second" HEAD
         git tag v9.9; git tag v5.0.0-rc.1
-        RELEASE_TAG=v0.1.1 expect_range "range: malformed tags are ignored" "$first" HEAD
+        RELEASE_TAG=v0.1.2 expect_range "range: malformed tags are ignored" "$second" HEAD
         git checkout -q -b side; c 'fix: side'; git tag v0.1.5; git checkout -q main
         git merge -q --no-ff -m 'Merge pull request #9 from owner/side' side
         c 'fix: after the merge'
-        expect_range "range: a previous tag off the first-parent chain fails closed" "fail" HEAD
+        PUBLISHED=" v0.1.0 v0.1.1 v0.1.5 "
+        expect_range "range: a published tag off the first-parent chain fails closed" "fail" HEAD
         [ "$rfail" -eq 0 ]
     ); then :; else fails=1; fi
     rm -rf "$tmp"

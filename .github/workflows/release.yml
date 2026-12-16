@@ -12,7 +12,8 @@ name: Release
 #                                  check the assets, then publish. It never creates or moves a tag.
 #
 # A manual run (workflow_dispatch) is always a dry run: it runs every check and the macOS build for
-# the chosen ref, never publishes, and never gets a write token. There is no input that turns a manual
+# the ref picked in "Use workflow from", which must be main or an existing v* tag. It never publishes
+# and never gets a write token. There is no input that turns a manual
 # run into a release, because only the owner's signed tag may authorize one.
 #
 # The trusted signing keys come from the Actions variable RELEASE_SIGNING_KEYS (one SSH public key per
@@ -26,10 +27,6 @@ on:
     tags: ['v*']
   workflow_dispatch:
     inputs:
-      ref:
-        description: "Dry run only: the branch, tag or commit to check and build (default main)."
-        type: string
-        default: main
       allow_major:
         description: "Dry run only: allow a 1.0.0+ major bump while still on 0.x."
         type: boolean
@@ -62,8 +59,8 @@ jobs:
       # actions/checkout v4.2.2
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          # A tag push checks out the tag. A dry run checks out the ref it was given.
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.ref }}
+          # Every job checks out only the ref the run was started for (github.ref): the pushed tag, or
+          # main or a v* tag for a dry run. No job checks out a ref taken from an input.
           # Full history and tags: the gate walks the range since the previous v* tag.
           fetch-depth: 0
           persist-credentials: false
@@ -72,30 +69,33 @@ jobs:
         id: resolve
         env:
           EVENT: ${{ github.event_name }}
-          REF_INPUT: ${{ inputs.ref }}
         run: |
           set -euo pipefail
           # Fetch main fresh, and on a tag push the tag object itself, so the checks never rely on
           # what the checkout happened to leave behind. The repository is public, so no token is used.
           git fetch --no-tags --force origin "+refs/heads/main:refs/remotes/origin/main"
           TAG=""
-          if [ "$EVENT" = "push" ]; then
-            case "$GITHUB_REF" in
-              refs/tags/v*) TAG="$GITHUB_REF_NAME" ;;
-              *) echo "FAIL: a push run must come from a v* tag, got ${GITHUB_REF}." >&2; exit 1 ;;
-            esac
-            git fetch --no-tags --force origin "+refs/tags/${TAG}:refs/tags/${TAG}"
-            COMMIT="$(git rev-parse --verify "refs/tags/${TAG}^{commit}")"
-          else
-            COMMIT="$(git rev-parse --verify "HEAD^{commit}")"
-            # A dry run of a v* tag also runs the tag checks.
-            if [[ "$REF_INPUT" =~ ^v[0-9] ]] && git rev-parse --verify --quiet "refs/tags/${REF_INPUT}" >/dev/null; then
-              TAG="$REF_INPUT"
-            fi
-          fi
+          # Only main (dry run) or a strict v* tag may be checked or built. Anything else fails here, so
+          # the build job never runs for another ref.
+          case "$GITHUB_REF" in
+            refs/tags/v*)
+              TAG="$GITHUB_REF_NAME"
+              git fetch --no-tags --force origin "+refs/tags/${TAG}:refs/tags/${TAG}"
+              COMMIT="$(git rev-parse --verify "refs/tags/${TAG}^{commit}")"
+              ;;
+            refs/heads/main)
+              if [ "$EVENT" != "workflow_dispatch" ]; then
+                echo "FAIL: only a v* tag push or a manual dry run can start this workflow." >&2; exit 1
+              fi
+              COMMIT="$(git rev-parse --verify "HEAD^{commit}")"
+              ;;
+            *)
+              echo "FAIL: a release run must use main or an existing v* tag, got ${GITHUB_REF}." >&2; exit 1
+              ;;
+          esac
           [ "$(git rev-parse HEAD)" = "$COMMIT" ] || { echo "FAIL: the checkout is not the release commit ${COMMIT}." >&2; exit 1; }
           echo "Release commit: ${COMMIT}"
-          echo "Tag: ${TAG:-none, dry run of a branch or commit}"
+          echo "Tag: ${TAG:-none, dry run of main}"
           echo "commit=${COMMIT}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
@@ -176,9 +176,16 @@ jobs:
       # actions/checkout v4.2.2
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          # Build the exact commit the version job verified and gated.
-          ref: ${{ needs.version.outputs.commit }}
+          # The default checkout is github.ref, the same ref the version job verified. The next step
+          # confirms it is the exact commit that job gated.
           persist-credentials: false
+
+      - name: Confirm the checkout is the gated commit
+        env:
+          COMMIT: ${{ needs.version.outputs.commit }}
+        run: |
+          [ "$(git rev-parse HEAD)" = "$COMMIT" ] \
+            || { echo "FAIL: the checkout $(git rev-parse HEAD) is not the gated commit ${COMMIT}." >&2; exit 1; }
 
       - name: Swift version
         run: swift --version
@@ -245,7 +252,7 @@ jobs:
       # actions/checkout v4.2.2
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ${{ needs.version.outputs.commit }}
+          # Default checkout: the pushed tag. The pre-publish step re-checks the commit it points at.
           fetch-depth: 0
           persist-credentials: false
 
@@ -274,6 +281,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          [ "$(git rev-parse HEAD)" = "$COMMIT" ] || { echo "FAIL: the checkout is not the verified commit ${COMMIT}." >&2; exit 1; }
           # The tag on GitHub must still resolve to the commit the version job verified.
           REF="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}")" \
             || { echo "FAIL: could not read tag ${TAG} on GitHub." >&2; exit 1; }
