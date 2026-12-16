@@ -23,6 +23,10 @@ jobs:
         # The signed-tag checks against throwaway repositories and throwaway SSH keys (offline). Runs
         # on the plain runner, which ships git and ssh-keygen, like the release workflow's version job.
         run: ./scripts/verify-release-tag.sh --self-test
+      - name: release-tag.sh self-test
+        # The local signing-key preflight with throwaway keys: a valid key plus a malformed line is
+        # rejected by the same parser the release workflow uses.
+        run: ./scripts/release-tag.sh --self-test
 
   linux-test:
     name: CredsdAppCore + CLI (Linux)

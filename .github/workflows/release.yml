@@ -57,6 +57,8 @@ jobs:
       version: ${{ steps.compute.outputs.version }}
       commit: ${{ steps.resolve.outputs.commit }}
       tag: ${{ steps.resolve.outputs.tag }}
+      # The gate's base: the last release that was really published. The release notes start here.
+      notes_base: ${{ steps.gate.outputs.base_tag }}
     steps:
       # actions/checkout v4.2.2
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -114,6 +116,7 @@ jobs:
         run: ./scripts/verify-release-tag.sh "$TAG"
 
       - name: Gate the commits since the previous release
+        id: gate
         # Each first-parent commit since the last signed, published, attested release is a GitHub web-flow merge of a merged pull
         # request with green required checks, bringing in only GitHub-verified commits (any signer),
         # or a verified owner-authored direct commit. Also checks the v0.0.0 bootstrap baseline.
@@ -324,9 +327,13 @@ jobs:
             --source-ref "refs/tags/${TAG}"
 
       - name: Write the release notes
+        env:
+          # Start the notes at the gate's base, so commits behind a burned tag are not left out.
+          NOTES_BASE: ${{ needs.version.outputs.notes_base }}
         run: |
           set -euo pipefail
-          RELEASE_TAG="$TAG" ./scripts/next-release.sh notes "$VERSION" > "$RUNNER_TEMP/release-notes.md"
+          [ -n "$NOTES_BASE" ] || { echo "FAIL: the commit gate did not report its base tag." >&2; exit 1; }
+          RELEASE_TAG="$TAG" NOTES_BASE="$NOTES_BASE" ./scripts/next-release.sh notes "$VERSION" > "$RUNNER_TEMP/release-notes.md"
           cat "$RUNNER_TEMP/release-notes.md"
 
       - name: Create the release for the existing tag as a draft with both assets

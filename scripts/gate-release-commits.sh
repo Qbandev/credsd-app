@@ -53,6 +53,11 @@
 # Usage:
 #   ./scripts/gate-release-commits.sh              gate the release (git + the GitHub API)
 #   ./scripts/gate-release-commits.sh --self-test  run the embedded accept/reject table (no network)
+#   ./scripts/gate-release-commits.sh --previous-tag  print the base tag (the previous release) only
+#
+# A dry run (RELEASE_TAG empty) whose range is empty passes with "Nothing to release". A tag release
+# with an empty range fails. When GITHUB_OUTPUT is set, the gate writes base_tag=<previous release>,
+# which the release workflow passes to scripts/next-release.sh as NOTES_BASE for the release notes.
 #
 # Env (real run):
 #   RELEASE_OWNER_LOGIN  required, the owner's GitHub login
@@ -475,8 +480,15 @@ gate_bootstrap_baseline() {
 # release_range_base REL prints the commit the previous release tag points at. It fails when there is
 # no previous tag or when that tag is not on REL's first-parent chain.
 release_range_base() {
-    local rel="$1" prev base
-    prev="$(previous_tag "$rel")"
+    local prev
+    prev="$(previous_tag "$1")"
+    range_base_for_tag "$1" "$prev"
+}
+
+# range_base_for_tag REL PREV prints the commit PREV points at, after checking that PREV is set and on
+# REL's first-parent chain.
+range_base_for_tag() {
+    local rel="$1" prev="$2" base
     [ -n "$prev" ] || { echo "FAIL: no previous vX.Y.Z tag is reachable from ${rel}. The v0.0.0 baseline tag is missing." >&2; return 1; }
     base="$(git rev-list -n 1 "$prev")" || { echo "FAIL: could not resolve ${prev}." >&2; return 1; }
     if ! on_first_parent "$base" "$rel"; then
@@ -487,15 +499,33 @@ release_range_base() {
     printf '%s\n' "$base"
 }
 
+# write_base_output PREV: when GITHUB_OUTPUT is set, record base_tag=PREV. The release workflow builds
+# the release notes from this tag, so the notes cover every commit since the last release that was
+# really published, not since a burned tag.
+write_base_output() {
+    if [ -n "${GITHUB_OUTPUT:-}" ]; then printf 'base_tag=%s\n' "$1" >>"$GITHUB_OUTPUT"; fi
+}
+
 run_gate() {
     : "${RELEASE_OWNER_LOGIN:?RELEASE_OWNER_LOGIN must be set to the release owner GitHub login}"
-    local rel base shas n sha
+    local rel prev base shas n sha
     rel="$(git rev-parse --verify "${RELEASE_COMMIT:-HEAD}^{commit}")" \
         || { echo "FAIL: cannot resolve the release commit ${RELEASE_COMMIT:-HEAD}." >&2; exit 1; }
     gate_bootstrap_baseline "$rel" || exit 1
-    base="$(release_range_base "$rel")" || exit 1
+    prev="$(previous_tag "$rel")"
+    base="$(range_base_for_tag "$rel" "$prev")" || exit 1
     shas="$(mainline_commits "$base" "$rel")"
-    [ -n "$shas" ] || { echo "FAIL: no commits since the previous release, so there is nothing to release." >&2; exit 1; }
+    if [ -z "$shas" ]; then
+        # An empty range is fine for a dry run (no tag is being released): the previous release is the
+        # commit itself, so there is nothing to release. A tag release with nothing new is rejected.
+        if [ -z "${RELEASE_TAG:-}" ]; then
+            echo "Nothing to release: no commits since the previous release ${prev}. Dry run passes."
+            write_base_output "$prev"
+            exit 0
+        fi
+        echo "FAIL: no commits since the previous release ${prev}, so ${RELEASE_TAG} has nothing to release." >&2
+        exit 1
+    fi
     n="$(printf '%s\n' "$shas" | grep -c .)"
     echo "Gating ${n} first-parent commit(s) since the previous release. Each merge also gates its pull request and the commits it brings in."
     for sha in $shas; do
@@ -503,6 +533,7 @@ run_gate() {
         echo "OK: ${sha}"
     done
     echo "All commits since the previous release pass the release gate."
+    write_base_output "$prev"
 }
 
 # --- self-test (no network: fixtures replace the GitHub API and git calls) -------------------------
@@ -811,6 +842,17 @@ self_test() {
         expect_range "range: a legacy tag still needs a published release" "$root" "$first"
         PUBLISHED=" v0.1.0 "
         expect_range "range: a legacy tag with a published release needs no signature" "$first" "$second"
+        # run_gate on an empty range: the previous release is the release commit itself.
+        PUBLISHED=" v0.1.0 v0.1.1 "; SIGNED=" v0.1.1 v0.1.5 "; ASSET=" v0.1.1 v0.1.5 "; ATTESTED=" v0.1.1 v0.1.5 "
+        gate_bootstrap_baseline() { return 0; }
+        out="$(RELEASE_TAG="" RELEASE_COMMIT="$second" GITHUB_OUTPUT="${tmp}/gh-output" run_gate 2>&1)" && rc=0 || rc=$?
+        if [ "$rc" -eq 0 ] && grep -q '^Nothing to release' <<<"$out" && grep -qx 'base_tag=v0.1.1' "${tmp}/gh-output"; then
+            echo "ok: run: an empty range in a dry run passes as nothing to release (base_tag written)"
+        else echo "SELF-TEST FAIL: run: empty dry-run range (rc=${rc}): ${out}" >&2; rfail=1; fi
+        out="$(RELEASE_TAG=v0.1.2 RELEASE_COMMIT="$second" run_gate 2>&1)" && rc=0 || rc=$?
+        if [ "$rc" -ne 0 ] && grep -q 'has nothing to release' <<<"$out"; then
+            echo "ok: run: an empty range for a tag release fails"
+        else echo "SELF-TEST FAIL: run: empty tag-release range (rc=${rc}): ${out}" >&2; rfail=1; fi
         [ "$rfail" -eq 0 ]
     ); then :; else fails=1; fi
     rm -rf "$tmp"
@@ -825,6 +867,14 @@ self_test() {
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     case "${1:-}" in
         --self-test) self_test ;;
+        --previous-tag)
+            # Print the gate's base tag for RELEASE_COMMIT (default HEAD), used by scripts/release-tag.sh
+            # to preview the same release notes the workflow will publish.
+            rel="$(git rev-parse --verify "${RELEASE_COMMIT:-HEAD}^{commit}")" || exit 1
+            prev="$(previous_tag "$rel")"
+            range_base_for_tag "$rel" "$prev" >/dev/null || exit 1
+            printf '%s\n' "$prev"
+            ;;
         *) run_gate ;;
     esac
 fi

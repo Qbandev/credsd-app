@@ -24,6 +24,8 @@
 # Usage:
 #   ./scripts/verify-release-tag.sh vX.Y.Z      verify the tag (needs git, ssh-keygen, the tag and MAIN_REF)
 #   ./scripts/verify-release-tag.sh --signature-only vX.Y.Z   only check 1 to 3 (used by the commit gate)
+#   ./scripts/verify-release-tag.sh --check-keys  validate RELEASE_SIGNING_KEYS and print the allowed
+#                                                 signers lines (used by scripts/release-tag.sh)
 #   ./scripts/verify-release-tag.sh --self-test run the offline table with throwaway keys (no network)
 #
 # Env:
@@ -239,8 +241,9 @@ self_test() {
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     case "${1:-}" in
         --self-test) self_test ;;
+        --check-keys) printf '%s\n' "${RELEASE_SIGNING_KEYS:-}" | allowed_signers_from_keys ;;
         --signature-only) [ -n "${2:-}" ] || { echo "usage: $0 --signature-only vX.Y.Z" >&2; exit 1; }; verify_tag_signature "$2" ;;
         v*) verify_tag "$1" ;;
-        *) echo "usage: $0 vX.Y.Z | --signature-only vX.Y.Z | --self-test" >&2; exit 1 ;;
+        *) echo "usage: $0 vX.Y.Z | --signature-only vX.Y.Z | --check-keys | --self-test" >&2; exit 1 ;;
     esac
 fi

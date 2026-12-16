@@ -36,7 +36,8 @@ How releases are cut, what the release workflow checks, and the one-time reposit
    ~~~
 
    The script computes the version, shows the notes, checks that your signing key is listed in
-   RELEASE_SIGNING_KEYS, asks before it runs git tag -s (Touch ID if your key lives in an SSH agent
+   RELEASE_SIGNING_KEYS and that the whole variable passes the same key check as the workflow (one
+   bad line stops it before a version is burned), asks before it runs git tag -s (Touch ID if your key lives in an SSH agent
    such as 1Password), shows git verify-tag, and asks again before git push origin vX.Y.Z. It never
    forces, moves or deletes a tag.
 
@@ -66,7 +67,8 @@ runs three jobs. Each holds only the permission it needs.
   published, or a release published by hand without an attested zip is not a starting point, so
   none of them hides the commits behind it. The attestation shows that the release workflow, and so
   this gate, ran and passed for that tag. The releases from before signed tags, v0.0.0 and
-  v0.1.0, are listed in the script as the only exceptions.
+  v0.1.0, are listed in the script as the only exceptions. A dry run with no new commits since
+  that release passes as "Nothing to release", while a tag release with no new commits fails.
   - Each merge on main must be a GitHub-verified "Create a merge commit" merge by GitHub web-flow,
     linked to a merged pull request into main, with every required status check of main green on
     the pull request head, and with a tree equal to a clean merge of its parents.
@@ -86,6 +88,9 @@ runs three jobs. Each holds only the permission it needs.
 - attests the zip with [actions/attest-build-provenance](https://github.com/actions/attest-build-provenance)
 - creates the release for the existing tag as a draft (gh release create --verify-tag, so it can
   never create a tag), uploads the zip and its checksum, checks them, then publishes
+- writes the release notes from the gate's starting point, the last release that was really
+  published, so changes behind a burned tag still show up. Burned tags still count when the next
+  version number is picked, so a number is never reused.
 
 ## A failed release burns the version
 
@@ -129,11 +134,15 @@ which GitHub publishes for anyone to read
 3. **Verify the tag against the keys from GitHub**, not against the repository file.
 
    ~~~sh
+   SIGNERS="$(mktemp)"
    curl -s https://api.github.com/users/Qbandev/ssh_signing_keys \
-     | jq -r '.[] | "credsd-app-release namespaces=\"git\" " + .key' > /tmp/credsd-app-signers
-   git -c gpg.ssh.allowedSignersFile=/tmp/credsd-app-signers verify-tag vX.Y.Z
-   rm /tmp/credsd-app-signers
+     | jq -r '.[] | "credsd-app-release namespaces=\"git\" " + .key' > "$SIGNERS"
+   git -c gpg.ssh.allowedSignersFile="$SIGNERS" verify-tag vX.Y.Z
+   rm -f "$SIGNERS"
    ~~~
+
+   mktemp creates a new private file with a random name, so no other user on the machine can
+   prepare or change it.
 
    It must print Good "git" signature for credsd-app-release, and the key fingerprint it shows must
    be one from step 1 and step 2. "No principal matched" means the tag was signed by a key that is

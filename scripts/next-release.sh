@@ -6,6 +6,12 @@
 # Usage:
 #   ./scripts/next-release.sh version          print the next version, or report that no release is due
 #   ./scripts/next-release.sh notes VERSION    print the release notes for VERSION (needs GITHUB_REPOSITORY)
+#
+# The version counts every v* tag, including a burned one whose release failed, so a version number
+# is never reused. The notes can start from another tag: NOTES_BASE=vX.Y.Z (the release workflow sets
+# it to the commit gate's base, the last release that was really published), so a feature behind a
+# burned tag still appears in the next release's notes. NOTES_BASE must be a strict tag reachable from
+# HEAD and must not be RELEASE_TAG.
 #   ./scripts/next-release.sh --self-test      run the rule table and a throwaway-repo test (no network)
 #
 # Exit codes for "version":
@@ -177,12 +183,25 @@ next_version() {
     printf '%s\n' "$next"
 }
 
-# release_notes VERSION: release notes for VERSION, from the commits since the latest tag.
+# notes_base: the tag the notes start from. NOTES_BASE when set (validated), else the latest tag.
+notes_base() {
+    local tag="${NOTES_BASE:-}"
+    if [ -z "$tag" ]; then latest_tag; return 0; fi
+    if [[ "$tag" != v* ]] || ! is_valid_release_version "${tag#v}"; then
+        echo "next-release: NOTES_BASE '${tag}' is not a strict vX.Y.Z tag." >&2; return 1
+    fi
+    [ "$tag" != "${RELEASE_TAG:-}" ] || { echo "next-release: NOTES_BASE cannot be the tag being released." >&2; return 1; }
+    git merge-base --is-ancestor "refs/tags/${tag}" HEAD 2>/dev/null \
+        || { echo "next-release: NOTES_BASE ${tag} is not a tag reachable from HEAD." >&2; return 1; }
+    printf '%s\n' "$tag"
+}
+
+# release_notes VERSION: release notes for VERSION, from the commits since notes_base.
 release_notes() {
     local version="$1" tag url date sha msg header type scope subject title line
     is_valid_release_version "$version" || { echo "next-release: '${version}' is not a strict version." >&2; return 1; }
     : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY must be set (owner/repo) to build the notes links}"
-    tag="$(latest_tag)"
+    tag="$(notes_base)" || return 1
     [ -n "$tag" ] || { echo "next-release: no vX.Y.Z baseline tag is reachable from HEAD." >&2; return 1; }
     url="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}"
     date="${RELEASE_DATE:-$(date -u +%Y-%m-%d)}"
@@ -351,6 +370,22 @@ self_test() {
             '## [2.0.0](https://github.com/owner/repo/compare/v1.0.0...v2.0.0) (2026-01-02)' \
             "$(RELEASE_TAG=v2.0.0 release_notes 2.0.0 | head -n1)"
         expect "RELEASE_TAG naming another tag changes nothing" "10:" "$(RELEASE_TAG=v1.0.0 run)"
+        # v1.0.0 stands for a burned tag here: NOTES_BASE (the gate's base) starts the notes at v0.2.1.
+        expect "NOTES_BASE starts the notes at the last published release" \
+            '## [2.0.0](https://github.com/owner/repo/compare/v0.2.1...v2.0.0) (2026-01-02)' \
+            "$(NOTES_BASE=v0.2.1 RELEASE_TAG=v2.0.0 release_notes 2.0.0 | head -n1)"
+        expect "NOTES_BASE notes keep the breaking change behind a burned tag" "1" \
+            "$(NOTES_BASE=v0.2.1 RELEASE_TAG=v2.0.0 release_notes 2.0.0 | grep -c 'the key is now')"
+        expect "without NOTES_BASE that breaking change is missing" "0" \
+            "$(RELEASE_TAG=v2.0.0 release_notes 2.0.0 | grep -c 'the key is now' || true)"
+        expect "NOTES_BASE does not change the version (burned tags still count)" "0:2.0.0" \
+            "$(NOTES_BASE=v0.2.1 RELEASE_TAG=v2.0.0 run)"
+        expect "NOTES_BASE off HEAD's history fails" "fail" \
+            "$(NOTES_BASE=v7.0.0 RELEASE_TAG=v2.0.0 release_notes 2.0.0 >/dev/null 2>&1 && echo ok || echo fail)"
+        expect "NOTES_BASE equal to the tag being released fails" "fail" \
+            "$(NOTES_BASE=v2.0.0 RELEASE_TAG=v2.0.0 release_notes 2.0.0 >/dev/null 2>&1 && echo ok || echo fail)"
+        expect "malformed NOTES_BASE fails" "fail" \
+            "$(NOTES_BASE=v9.9 RELEASE_TAG=v2.0.0 release_notes 2.0.0 >/dev/null 2>&1 && echo ok || echo fail)"
         [ "$fails" -eq 0 ]
     ); then :; else fails=1; fi
     rm -rf "$tmp"
