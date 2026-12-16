@@ -108,8 +108,9 @@ exact settings are in [releasing.md](releasing.md).
   attestation, as [releasing.md](releasing.md#verify-a-release-users) describes. What is left: a
   token or GitHub App allowed to add signing keys to the owner's account could add its own.
 - **Release commit gate.** `scripts/gate-release-commits.sh` checks every commit since the last
-  release whose tag is signed by a trusted key and has a published release (or one of the listed
-  releases from before signed tags): each merge comes from a merged pull request with green required
+  release whose tag is signed by a trusted key, has a published release and has a release zip with a
+  build provenance attestation from the release workflow (or one of the listed releases from before
+  signed tags), so a release published by hand never becomes the starting point: each merge comes from a merged pull request with green required
   checks, and every commit it brings in is GitHub-verified.
 - **Build provenance.** Each release zip has a GitHub artifact attestation. Check it with
   `gh attestation verify <zip> -R Qbandev/credsd-app --source-ref refs/tags/vX.Y.Z --signer-workflow

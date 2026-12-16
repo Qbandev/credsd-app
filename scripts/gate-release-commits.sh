@@ -5,13 +5,15 @@
 # A release is authorized by the owner's signed v* tag (scripts/verify-release-tag.sh). This gate
 # checks the commits that tag would publish. The range is
 #
-#   (highest vX.Y.Z tag reachable from the release commit that has a PUBLISHED GitHub release and
-#    an SSH signature from a key in RELEASE_SIGNING_KEYS, or a listed pre-signing release such as
-#    v0.0.0 or v0.1.0) .. (release commit)
+#   (highest vX.Y.Z tag reachable from the release commit that has a PUBLISHED GitHub release, an
+#    SSH signature from a key in RELEASE_SIGNING_KEYS and a release zip with a build provenance
+#    attestation from this repository's release workflow for that tag and commit, or a listed
+#    pre-signing release such as v0.0.0 or v0.1.0) .. (release commit)
 #
-# An unsigned tag, or a tag whose release failed or was never published, does not count as a base,
-# so neither a burned version nor a release published outside the workflow lets later releases skip
-# the commits behind it.
+# An unsigned tag, a tag whose release failed or was never published, or a release published by hand
+# outside the workflow (no attested zip) does not count as a base, so none of them lets later releases
+# skip the commits behind it. The attestation is the evidence that the release workflow, and so this
+# gate, ran and passed for that tag.
 #
 # and it walks the first-parent chain of that range. Each first-parent commit must be one of:
 #
@@ -59,6 +61,7 @@
 #   RELEASE_COMMIT       the commit to release (default HEAD)
 #   RELEASE_TAG          the tag being released, if any. It is never used as the previous tag.
 #   RELEASE_SIGNING_KEYS the trusted SSH public keys, used to check that an earlier tag is signed
+#   The token also needs attestations: read for gh attestation verify on an earlier release's zip.
 #
 # Refs (official):
 #   GitHub Docs, About merge methods on GitHub:
@@ -69,6 +72,9 @@
 #     https://docs.github.com/en/rest/repos/rules#get-rules-for-a-branch
 #     https://docs.github.com/en/rest/commits/commits#list-pull-requests-associated-with-a-commit
 #     https://docs.github.com/en/rest/checks/runs#list-check-runs-for-a-git-reference
+#   GitHub CLI manual, gh attestation verify, and REST API, list attestations (attestations: read):
+#     https://cli.github.com/manual/gh_attestation_verify
+#     https://docs.github.com/en/rest/repos/attestations#list-attestations
 set -euo pipefail
 
 # GitHub's web-flow identity: every commit the web UI creates (including a "Create a merge commit"
@@ -279,13 +285,40 @@ tag_signed_ok() {
     RELEASE_SIGNING_KEYS="${RELEASE_SIGNING_KEYS:-}" "${SCRIPT_DIR}/verify-release-tag.sh" --signature-only "$1" >/dev/null 2>&1
 }
 
+# release_attested TAG: the published release of TAG has its zip asset, and gh attestation verify
+# accepts that zip as built by this repository's release workflow from refs/tags/TAG at the commit
+# TAG points to. The zip is downloaded into a temporary directory that is always removed. A missing
+# asset, a failed download or a failed verification counts as "not attested", which only moves the
+# base further back.
+release_attested() {
+    local tag="$1" zip commit dir rc=0
+    zip="credsd-app-${tag}-macos-arm64.zip"
+    commit="$(git rev-list -n 1 "$tag" 2>/dev/null)" || return 1
+    [ -n "$commit" ] || return 1
+    dir="$(mktemp -d)" || return 1
+    if gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$zip" --dir "$dir" >/dev/null 2>&1 &&
+        [ -f "${dir}/${zip}" ] &&
+        gh attestation verify "${dir}/${zip}" --repo "$GITHUB_REPOSITORY" \
+            --source-ref "refs/tags/${tag}" --source-digest "$commit" \
+            --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/release.yml" \
+            --deny-self-hosted-runners >/dev/null 2>&1; then
+        rc=0
+    else
+        rc=1
+    fi
+    rm -rf "$dir"
+    return "$rc"
+}
+
 # previous_tag REL: the base of the release range, the highest candidate tag that is either
 #   - one of LEGACY_RELEASE_TAGS: the v0.0.0 bootstrap tag, or a release cut before signed tags existed
 #     (it must still have a published release, except v0.0.0), or
-#   - a tag with a published release AND an SSH signature from a key in RELEASE_SIGNING_KEYS.
-# A published release alone proves nothing: anyone with write access can publish one by API. So an
-# unsigned tag, or a signed tag whose release failed or was never published, is skipped, and the
-# commits behind it are still checked.
+#   - a tag with a published release, an SSH signature from a key in RELEASE_SIGNING_KEYS AND an
+#     attested release zip (release_attested).
+# A published release alone proves nothing: anyone with write access can publish one by API, even for
+# an owner-signed tag that failed this gate. Only the release workflow can produce the attestation. So
+# an unsigned tag, a signed tag whose release failed or was never published, and a hand-published
+# release are skipped, and the commits behind them are still checked.
 previous_tag() {
     local t
     while IFS= read -r t; do
@@ -297,7 +330,7 @@ previous_tag() {
             if release_published "$t"; then printf '%s\n' "$t"; return 0; fi
             continue
         fi
-        if release_published "$t" && tag_signed_ok "$t"; then
+        if release_published "$t" && tag_signed_ok "$t" && release_attested "$t"; then
             printf '%s\n' "$t"; return 0
         fi
     done < <(candidate_tags "$1")
@@ -700,6 +733,45 @@ self_test() {
         PUBLISHED=" "; SIGNED=" "
         release_published() { [[ "$PUBLISHED" == *" $1 "* ]]; }
         tag_signed_ok() { [[ "$SIGNED" == *" $1 "* ]]; }
+        # gh is a stub for release_attested: ASSET lists the releases that have their zip, ATTESTED the
+        # zips the release workflow attested. The stub only accepts the exact verify arguments for the tag.
+        export GITHUB_REPOSITORY="owner/repo" TMPDIR="${tmp}/.tmp"
+        mkdir -p "$TMPDIR"
+        ASSET=" "; ATTESTED=" "
+        gh() {
+            local sub="$1 $2" tag="" pat="" dir="" file="" ref="" digest="" wf="" self=0
+            shift 2
+            case "$sub" in
+                "release download")
+                    tag="$1"; shift
+                    while [ $# -gt 0 ]; do
+                        case "$1" in --pattern) pat="$2"; shift 2 ;; --dir) dir="$2"; shift 2 ;; *) shift ;; esac
+                    done
+                    [[ "$ASSET" == *" $tag "* ]] || return 1
+                    [ "$pat" = "credsd-app-${tag}-macos-arm64.zip" ] || return 1
+                    printf 'zip\n' >"${dir}/${pat}"
+                    ;;
+                "attestation verify")
+                    file="$1"; shift
+                    while [ $# -gt 0 ]; do
+                        case "$1" in
+                            --source-ref) ref="$2"; shift 2 ;;
+                            --source-digest) digest="$2"; shift 2 ;;
+                            --signer-workflow) wf="$2"; shift 2 ;;
+                            --deny-self-hosted-runners) self=1; shift ;;
+                            *) shift ;;
+                        esac
+                    done
+                    tag="${ref#refs/tags/}"
+                    [ -f "$file" ] && [ "$self" = 1 ] || return 1
+                    [ "$(basename "$file")" = "credsd-app-${tag}-macos-arm64.zip" ] || return 1
+                    [ "$wf" = "owner/repo/.github/workflows/release.yml" ] || return 1
+                    [ "$digest" = "$(git rev-list -n 1 "$tag")" ] || return 1
+                    [[ "$ATTESTED" == *" $tag "* ]]
+                    ;;
+                *) return 1 ;;
+            esac
+        }
         c 'chore: root'
         expect_range "range: no tag at all fails closed" "fail" HEAD
         git tag v0.0.0; root="$(git rev-parse HEAD)"
@@ -714,10 +786,17 @@ self_test() {
         c 'fix: third'
         git tag v0.1.2
         RELEASE_TAG=v0.1.2 expect_range "range: a burned tag (no published release) is skipped" "$first" HEAD
-        PUBLISHED=" v0.1.0 v0.1.1 "
+        PUBLISHED=" v0.1.0 v0.1.1 "; ASSET=" v0.1.1 v0.1.5 "; ATTESTED=" v0.1.1 v0.1.5 "
         RELEASE_TAG=v0.1.2 expect_range "range: an unsigned published tag never becomes the base" "$first" HEAD
         SIGNED=" v0.1.1 "
-        RELEASE_TAG=v0.1.2 expect_range "range: the highest signed, published release is the base" "$second" HEAD
+        RELEASE_TAG=v0.1.2 expect_range "range: the highest signed, published, attested release is the base" "$second" HEAD
+        ATTESTED=" v0.1.5 "
+        RELEASE_TAG=v0.1.2 expect_range "range: a hand-published release with an unattested zip is skipped" "$first" HEAD
+        ASSET=" v0.1.5 "; ATTESTED=" v0.1.1 v0.1.5 "
+        RELEASE_TAG=v0.1.2 expect_range "range: a hand-published release without the zip is skipped" "$first" HEAD
+        ASSET=" v0.1.1 v0.1.5 "
+        if [ -z "$(ls -A "$TMPDIR")" ]; then echo "ok: range: release download dirs are removed"; else
+            echo "SELF-TEST FAIL: range: release download dirs are left in $TMPDIR" >&2; rfail=1; fi
         PUBLISHED=" v0.1.0 "
         RELEASE_TAG=v0.1.2 expect_range "range: a signed tag without a published release is skipped" "$first" HEAD
         PUBLISHED=" v0.1.0 v0.1.1 "

@@ -59,10 +59,13 @@ runs three jobs. Each holds only the permission it needs.
   main's first-parent history, and the tag name must equal the computed version. It fails closed if
   the variable is missing or has no valid key.
 - [scripts/gate-release-commits.sh](https://github.com/Qbandev/credsd-app/blob/main/scripts/gate-release-commits.sh):
-  checks every commit since the last release whose tag is signed by a key in RELEASE_SIGNING_KEYS
-  and has a published GitHub release. An unsigned tag, or a tag whose release failed or was never
-  published, is not a starting point, so neither a burned version nor a release published outside
-  the workflow hides the commits behind it. The releases from before signed tags, v0.0.0 and
+  checks every commit since the last release whose tag is signed by a key in RELEASE_SIGNING_KEYS,
+  has a published GitHub release, and whose release zip passes gh attestation verify for this
+  repository's release workflow, that tag and its commit. The zip is downloaded to a temporary
+  folder that is removed afterwards. An unsigned tag, a tag whose release failed or was never
+  published, or a release published by hand without an attested zip is not a starting point, so
+  none of them hides the commits behind it. The attestation shows that the release workflow, and so
+  this gate, ran and passed for that tag. The releases from before signed tags, v0.0.0 and
   v0.1.0, are listed in the script as the only exceptions.
   - Each merge on main must be a GitHub-verified "Create a merge commit" merge by GitHub web-flow,
     linked to a merged pull request into main, with every required status check of main green on

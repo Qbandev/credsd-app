@@ -46,10 +46,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      # Read-only. The gate reads commits, the pull request behind each merge and its check runs.
+      # Read-only. The gate reads commits, the pull request behind each merge and its check runs,
+      # downloads the previous release's zip and checks its attestation with gh attestation verify.
       contents: read
       pull-requests: read
       checks: read
+      attestations: read
     outputs:
       release: ${{ steps.compute.outputs.release }}
       version: ${{ steps.compute.outputs.version }}
@@ -112,7 +114,7 @@ jobs:
         run: ./scripts/verify-release-tag.sh "$TAG"
 
       - name: Gate the commits since the previous release
-        # Each first-parent commit since the last signed, published release is a GitHub web-flow merge of a merged pull
+        # Each first-parent commit since the last signed, published, attested release is a GitHub web-flow merge of a merged pull
         # request with green required checks, bringing in only GitHub-verified commits (any signer),
         # or a verified owner-authored direct commit. Also checks the v0.0.0 bootstrap baseline.
         env:
