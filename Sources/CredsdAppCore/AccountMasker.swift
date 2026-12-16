@@ -5,7 +5,7 @@ public enum AccountMasker {
     public static let placeholder = "<acct>"
 
     /// Replaces every 12-digit sequence with `<acct>`.
-    public static func maskAccountIDs(in text: String) -> String {
+    public static func maskTwelveDigitIDs(in text: String) -> String {
         guard let regex = try? NSRegularExpression(pattern: #"[0-9]{12}"#) else {
             return text
         }
@@ -19,6 +19,6 @@ public enum AccountMasker {
             .split(separator: "\n", omittingEmptySubsequences: false)
             .filter { !$0.contains(" INFO ") }
             .map(String.init)
-        return maskAccountIDs(in: filteredLines.joined(separator: "\n"))
+        return maskTwelveDigitIDs(in: filteredLines.joined(separator: "\n"))
     }
 }

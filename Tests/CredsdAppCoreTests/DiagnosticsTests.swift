@@ -7,9 +7,9 @@ final class DiagnosticsTests: XCTestCase {
     // One redaction/masking table (merges the three AccountMaskerTests and this redaction test).
     // Each fake secret/account id must not survive; a short number and ordinary text are kept.
     func testRedactionAndMaskingTable() {
-        // AccountMasker.maskAccountIDs: only 12-digit runs become <acct>.
-        XCTAssertEqual(AccountMasker.maskAccountIDs(in: "account 123456789012 and 987654321098"), "account <acct> and <acct>")
-        XCTAssertEqual(AccountMasker.maskAccountIDs(in: "port 8080 and id 12345678901"), "port 8080 and id 12345678901")
+        // AccountMasker.maskTwelveDigitIDs: only 12-digit runs become <acct>.
+        XCTAssertEqual(AccountMasker.maskTwelveDigitIDs(in: "account 123456789012 and 987654321098"), "account <acct> and <acct>")
+        XCTAssertEqual(AccountMasker.maskTwelveDigitIDs(in: "port 8080 and id 12345678901"), "port 8080 and id 12345678901")
         // AccountMasker.sanitizeCredsOutput: drops INFO log lines and masks ids.
         let sanitized = AccountMasker.sanitizeCredsOutput("2026-12-09 INFO starting up\nagent 123456789012 active")
         XCTAssertFalse(sanitized.contains("INFO"))

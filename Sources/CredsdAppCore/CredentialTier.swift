@@ -108,7 +108,7 @@ public struct CredentialSession: Codable, Sendable, Equatable, Identifiable {
     public init(name: String, status: CredentialStatus, statusText: String? = nil) {
         self.name = name
         self.status = status
-        self.statusText = AccountMasker.maskAccountIDs(in: statusText ?? status.displayText)
+        self.statusText = AccountMasker.maskTwelveDigitIDs(in: statusText ?? status.displayText)
     }
 }
 
@@ -123,6 +123,6 @@ public struct DaemonHealth: Sendable, Equatable {
         self.credsInstalled = credsInstalled
         self.credsPath = credsPath
         self.daemonReachable = daemonReachable
-        self.details = AccountMasker.maskAccountIDs(in: details)
+        self.details = AccountMasker.maskTwelveDigitIDs(in: details)
     }
 }

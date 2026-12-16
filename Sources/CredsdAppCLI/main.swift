@@ -28,11 +28,11 @@ OPTIONS:
 """
 
 func emit(_ text: String) {
-    FileHandle.standardOutput.write(Data((AccountMasker.maskAccountIDs(in: text) + "\n").utf8))
+    FileHandle.standardOutput.write(Data((AccountMasker.maskTwelveDigitIDs(in: text) + "\n").utf8))
 }
 
 func emitError(_ text: String) {
-    FileHandle.standardError.write(Data((AccountMasker.maskAccountIDs(in: text) + "\n").utf8))
+    FileHandle.standardError.write(Data((AccountMasker.maskTwelveDigitIDs(in: text) + "\n").utf8))
 }
 
 /// Runs `aws --version` with the vetted aws path and returns its trimmed output (stdout, or stderr
@@ -176,7 +176,7 @@ func dispatch() -> Int32 {
         do {
             try doctor()
         } catch {
-            emitError("Error: \(AccountMasker.maskAccountIDs(in: "\(error)"))")
+            emitError("Error: \(AccountMasker.maskTwelveDigitIDs(in: "\(error)"))")
             return 1
         }
         return 0

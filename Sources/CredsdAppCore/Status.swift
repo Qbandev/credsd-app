@@ -52,7 +52,7 @@ public struct PreflightItem: Sendable, Equatable, Identifiable {
     public init(title: String, passed: Bool, detail: String) {
         self.title = title
         self.passed = passed
-        self.detail = AccountMasker.maskAccountIDs(in: detail)
+        self.detail = AccountMasker.maskTwelveDigitIDs(in: detail)
     }
 }
 
