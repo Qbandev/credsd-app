@@ -86,11 +86,39 @@ public struct ReviewSummary: Sendable, Equatable {
     public var alreadyConfiguredCount: Int { alreadyConfigured.count + alreadyManaged.count }
     public var notAllowedCount: Int { notAllowed.count }
 
-    /// The one-line summary the window leads with.
+    /// How many not-allowed profiles each tier has, Agent first, tiers with none left out. Discovery
+    /// yields one profile per tier for each account and role, so the total is a profile count, not a
+    /// role count: 91 roles the sign-in can see give 182 profiles, and each tier's credsd credential
+    /// serves only its own pairs.
+    public var notAllowedByTier: [TierCount] {
+        CredentialTier.allCases.sorted().compactMap { tier in
+            let count = notAllowed.filter { $0.tier == tier }.count
+            return count == 0 ? nil : TierCount(tier: tier, count: count)
+        }
+    }
+
+    /// One tier and a count, for the not-allowed breakdown.
+    public struct TierCount: Sendable, Equatable {
+        public let tier: CredentialTier
+        public let count: Int
+        public init(tier: CredentialTier, count: Int) {
+            self.tier = tier
+            self.count = count
+        }
+    }
+
+    /// The one-line summary the window leads with. The not-allowed part counts profiles (one per tier
+    /// for each discovered role), so it says "not allowed" without calling them roles.
     public var headline: String {
         "\(newCount) new profile\(newCount == 1 ? "" : "s") to add, "
         + "\(alreadyConfiguredCount) already configured, "
-        + "\(notAllowedCount) role\(notAllowedCount == 1 ? "" : "s") not allowed by creds"
+        + "\(notAllowedCount) not allowed by creds"
+    }
+
+    /// The title of the collapsed not-allowed section, with the per-tier breakdown.
+    public var notAllowedTitle: String {
+        UIText.Review.notAllowedTitle(count: notAllowedCount,
+                                      byTier: notAllowedByTier.map { ($0.tier.displayName, $0.count) })
     }
 }
 

@@ -173,10 +173,10 @@ private struct ReviewResultsView: View {
                 }
             }
             if !summary.notAllowed.isEmpty {
-                ReviewDisclosure(title: "\(UIText.Review.groupNotAllowed) · \(summary.notAllowedCount)",
-                                 isOpen: $showNotAllowed) {
+                ReviewDisclosure(title: summary.notAllowedTitle, isOpen: $showNotAllowed) {
                     Text(UIText.Review.whyNotAllowed).font(.caption2).foregroundStyle(.secondary)
-                    profileList(summary.notAllowed)
+                        .fixedSize(horizontal: false, vertical: true)
+                    profileList(summary.notAllowed, showTier: true)
                 }
             }
             if !preview.removedProfileNames.isEmpty {
@@ -303,11 +303,13 @@ private struct ReviewResultsView: View {
             .help(tier == .readOnly ? UIText.List.tagAgentHelp : UIText.List.tagPersonalHelp)
     }
 
-    private func profileList(_ profiles: [ManagedConfigBlock.PlannedProfile]) -> some View {
+    /// A compact list of planned profiles. showTier leads each row with its tier, for the not-allowed
+    /// list where the same account and role appear once per tier.
+    private func profileList(_ profiles: [ManagedConfigBlock.PlannedProfile], showTier: Bool = false) -> some View {
         ReviewScrollList(height: CGFloat(ReviewLayout.sectionListHeight(rows: profiles.count))) {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(profiles) { profile in
-                    Text("\(profile.accountName) · \(profile.role) · \(profile.name)")
+                    Text((showTier ? "\(profile.tier.displayName) · " : "") + "\(profile.accountName) · \(profile.role) · \(profile.name)")
                         .font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 }
             }

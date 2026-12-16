@@ -184,7 +184,12 @@ public enum UIText {
         public static let columnRegion = "Region"
         public static let groupAlreadySetUp = "Already set up"
         public static let groupNotAllowed = "Not allowed by creds"
-        public static let whyNotAllowed = "creds only serves roles allowed for this credential."
+        public static let whyNotAllowed = "Your sign-in can see these roles, but each creds credential serves only the role it was bootstrapped with and the roles added to it with --allow-role. creds would refuse the others, so no profile is written for them. To use one, allow that role on the credential in creds, then update the account list again."
+        /// "Not allowed by creds · 107 (55 Agent, 52 Personal)". The breakdown is left out when empty.
+        public static func notAllowedTitle(count: Int, byTier: [(String, Int)]) -> String {
+            let breakdown = byTier.map { "\($0.1) \($0.0)" }.joined(separator: ", ")
+            return "\(groupNotAllowed) · \(count)" + (breakdown.isEmpty ? "" : " (\(breakdown))")
+        }
         public static let showChanges = "Show changes to ~/.aws/config"
         public static let backupNote = "A backup is saved first. Only the credsd-app block changes."
         public static let firstTimeSignOutNote = "If credsd-app has to sign in for this update, it signs that browser session out afterward. A sign-in you already had in the AWS CLI is left alone."
@@ -539,6 +544,7 @@ public enum UIText {
             Review.groupAlreadySetUp,
             Review.groupNotAllowed,
             Review.whyNotAllowed,
+            Review.notAllowedTitle(count: 3, byTier: [(TierLabel.agent, 2), (TierLabel.operator, 1)]),
             Review.showChanges,
             Review.backupNote,
             Review.firstTimeSignOutNote,
