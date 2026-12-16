@@ -88,6 +88,7 @@ struct ReviewWindowView: View {
                 Spacer()
                 Button(UIText.Review.done) { closeWindow() }
                     .buttonStyle(PanelActionStyle(tint: .accentColor, filled: true))
+                    .keyboardShortcut(.defaultAction)
             }
         }
     }
@@ -122,6 +123,35 @@ private struct ReviewResultsView: View {
     private var allNames: Set<String> { Set(summary.newProfiles.map(\.name)) }
     private var selected: Set<String> { selection ?? allNames }
 
+    /// The screen's usable height, so the new-profiles table can shrink to fit a small display.
+    /// nil in the headless snapshot renderer, which then uses the default maximum.
+    private var visibleScreenHeight: Double? {
+        #if canImport(AppKit)
+        if PanelRenderMode.isSnapshot { return nil }
+        return (NSScreen.main?.visibleFrame.height).map(Double.init)
+        #else
+        return nil
+        #endif
+    }
+
+    /// Room taken by the sections the user expanded, so opening one shrinks the table instead of
+    /// pushing the buttons off the screen.
+    private var openSectionsHeight: Double {
+        var height = 0.0
+        let alreadySetUp = summary.alreadyConfigured.count + summary.alreadyManaged.count
+        if showConfigured { height += ReviewLayout.sectionListHeight(rows: alreadySetUp) }
+        if showNotAllowed { height += ReviewLayout.sectionListHeight(rows: summary.notAllowed.count) }
+        if showStale { height += ReviewLayout.sectionListHeight(rows: preview.removedProfileNames.count) }
+        if showChanges { height += ReviewLayout.diffHeight }
+        return height
+    }
+
+    private var tableHeight: CGFloat {
+        CGFloat(ReviewLayout.tableHeight(rows: summary.newProfiles.count,
+                                         visibleScreenHeight: visibleScreenHeight,
+                                         openSectionsHeight: openSectionsHeight))
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(summary.headline).font(.callout).foregroundStyle(.secondary)
@@ -154,15 +184,19 @@ private struct ReviewResultsView: View {
                                  isOpen: $showStale) {
                     Text(UIText.Review.removeProfilesExplain).font(.caption2).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    ForEach(preview.removedProfileNames, id: \.self) { name in
-                        HStack(spacing: 8) {
-                            Button { toggleStale(name) } label: {
-                                Image(systemName: staleToRemove.contains(name) ? "checkmark.square.fill" : "square")
-                                    .foregroundStyle(staleToRemove.contains(name) ? Color.red : Color.secondary)
+                    ReviewScrollList(height: CGFloat(ReviewLayout.sectionListHeight(rows: preview.removedProfileNames.count))) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            ForEach(preview.removedProfileNames, id: \.self) { name in
+                                HStack(spacing: 8) {
+                                    Button { toggleStale(name) } label: {
+                                        Image(systemName: staleToRemove.contains(name) ? "checkmark.square.fill" : "square")
+                                            .foregroundStyle(staleToRemove.contains(name) ? Color.red : Color.secondary)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .frame(width: 20, alignment: .leading)
+                                    Text(name).font(.caption).lineLimit(1).truncationMode(.middle)
+                                }
                             }
-                            .buttonStyle(.plain)
-                            .frame(width: 20, alignment: .leading)
-                            Text(name).font(.caption).lineLimit(1).truncationMode(.middle)
                         }
                     }
                 }
@@ -175,7 +209,7 @@ private struct ReviewResultsView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .textSelection(.enabled)
                     }
-                    .frame(height: 180)
+                    .frame(height: CGFloat(ReviewLayout.diffHeight))
                     .padding(8)
                     .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
                 }
@@ -189,12 +223,15 @@ private struct ReviewResultsView: View {
                 Spacer()
                 Button(UIText.Review.cancel) { onClose() }
                     .buttonStyle(PanelActionStyle(tint: .gray))
+                    .keyboardShortcut(.cancelAction)
                 if summary.newProfiles.isEmpty && staleToRemove.isEmpty {
                     Button(UIText.Review.close) { onClose() }
                         .buttonStyle(PanelActionStyle(tint: .accentColor, filled: true))
+                        .keyboardShortcut(.defaultAction)
                 } else {
                     Button(UIText.Review.addProfiles(selected.count)) { onApply(selected, staleToRemove) }
                         .buttonStyle(PanelActionStyle(tint: .accentColor, filled: true))
+                        .keyboardShortcut(.defaultAction)
                         .disabled(selected.isEmpty && staleToRemove.isEmpty)
                 }
             }
@@ -226,20 +263,26 @@ private struct ReviewResultsView: View {
             }
             .padding(.top, 2)
             Divider()
-            ForEach(summary.newProfiles) { profile in
-                HStack(spacing: 8) {
-                    Button { toggle(profile.name) } label: {
-                        Image(systemName: selected.contains(profile.name) ? "checkmark.square.fill" : "square")
-                            .foregroundStyle(selected.contains(profile.name) ? Color.accentColor : Color.secondary)
+            // the rows scroll inside a bounded height so a long discovery (dozens of profiles) never
+            // pushes the summary or the Cancel and Add buttons off the screen.
+            ReviewScrollList(height: tableHeight) {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(summary.newProfiles) { profile in
+                        HStack(spacing: 8) {
+                            Button { toggle(profile.name) } label: {
+                                Image(systemName: selected.contains(profile.name) ? "checkmark.square.fill" : "square")
+                                    .foregroundStyle(selected.contains(profile.name) ? Color.accentColor : Color.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .frame(width: 20, alignment: .leading)
+                            cell(profile.accountName, width: 140)
+                            cell(profile.role, width: 120)
+                            tierBadge(for: profile.tier).frame(width: 72, alignment: .leading)
+                            cell(profile.name, width: nil)
+                        }
+                        .padding(.vertical, 1)
                     }
-                    .buttonStyle(.plain)
-                    .frame(width: 20, alignment: .leading)
-                    cell(profile.accountName, width: 140)
-                    cell(profile.role, width: 120)
-                    tierBadge(for: profile.tier).frame(width: 72, alignment: .leading)
-                    cell(profile.name, width: nil)
                 }
-                .padding(.vertical, 1)
             }
         }
     }
@@ -261,10 +304,12 @@ private struct ReviewResultsView: View {
     }
 
     private func profileList(_ profiles: [ManagedConfigBlock.PlannedProfile]) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            ForEach(profiles) { profile in
-                Text("\(profile.accountName) · \(profile.role) · \(profile.name)")
-                    .font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+        ReviewScrollList(height: CGFloat(ReviewLayout.sectionListHeight(rows: profiles.count))) {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(profiles) { profile in
+                    Text("\(profile.accountName) · \(profile.role) · \(profile.name)")
+                        .font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                }
             }
         }
     }
@@ -277,6 +322,25 @@ private struct ReviewResultsView: View {
 
     private func toggleStale(_ name: String) {
         if staleToRemove.contains(name) { staleToRemove.remove(name) } else { staleToRemove.insert(name) }
+    }
+}
+
+/// A list that scrolls inside a fixed height in the app, so long lists never grow the window past the
+/// screen. The headless screen renderer draws a ScrollView as an empty box, so there the content is
+/// drawn at its natural height instead (the snapshot fixtures are short).
+private struct ReviewScrollList<Content: View>: View {
+    let height: CGFloat
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if PanelRenderMode.isSnapshot {
+            content().frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            ScrollView {
+                content().frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(height: height)
+        }
     }
 }
 
