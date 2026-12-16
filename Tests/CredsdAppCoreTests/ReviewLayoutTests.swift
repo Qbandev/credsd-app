@@ -44,4 +44,30 @@ final class ReviewLayoutTests: XCTestCase {
         XCTAssertEqual(ReviewLayout.sectionListHeight(rows: 107), ReviewLayout.maxSectionListHeight)
         XCTAssertEqual(ReviewLayout.sectionListHeight(rows: -1), 0)
     }
+
+    func testResultsAreaAndPinnedButtonsFitTheScreen() {
+        for screen in [600.0, 768.0, 900.0, 1400.0] {
+            let area = ReviewLayout.scrollAreaMaxHeight(visibleScreenHeight: screen)
+            XCTAssertLessThanOrEqual(area + ReviewLayout.pinnedChromeHeight, screen,
+                                     "the buttons stay on a \(Int(screen))pt display")
+        }
+    }
+
+    func testEverySectionOpenStillScrollsInsideTheArea() {
+        // the case from review: a long list, three capped section lists and the diff open on a 768pt
+        // display. The fixed content is taller than the area, so the area scrolls and keeps its cap.
+        let screen = 768.0
+        let open = 3 * ReviewLayout.maxSectionListHeight + ReviewLayout.diffHeight
+        let table = ReviewLayout.tableHeight(rows: 75, visibleScreenHeight: screen, openSectionsHeight: open)
+        let content = table + open + ReviewLayout.reservedHeight
+        let area = ReviewLayout.scrollAreaMaxHeight(visibleScreenHeight: screen)
+        XCTAssertGreaterThan(content, area)
+        XCTAssertEqual(area, screen - ReviewLayout.pinnedChromeHeight)
+    }
+
+    func testResultsAreaHasAFloorAndAFixedMaximumWithoutAScreen() {
+        XCTAssertEqual(ReviewLayout.scrollAreaMaxHeight(visibleScreenHeight: 200), ReviewLayout.minScrollAreaHeight)
+        XCTAssertEqual(ReviewLayout.scrollAreaMaxHeight(visibleScreenHeight: nil), ReviewLayout.maxScrollAreaHeight)
+        XCTAssertEqual(ReviewLayout.scrollAreaMaxHeight(visibleScreenHeight: 0), ReviewLayout.maxScrollAreaHeight)
+    }
 }

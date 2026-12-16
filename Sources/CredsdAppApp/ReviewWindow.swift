@@ -152,7 +152,24 @@ private struct ReviewResultsView: View {
                                          openSectionsHeight: openSectionsHeight))
     }
 
+    /// The most the scrolling results area may take on this screen, so the pinned buttons always fit.
+    private var scrollAreaMaxHeight: CGFloat {
+        CGFloat(ReviewLayout.scrollAreaMaxHeight(visibleScreenHeight: visibleScreenHeight))
+    }
+
     var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            // everything above the buttons scrolls in one bounded area, so opening every section and
+            // the diff on a small display never pushes Cancel or Add off the screen.
+            ReviewBoundedScroll(maxHeight: scrollAreaMaxHeight) {
+                results
+            }
+            actionRow
+        }
+    }
+
+    /// The summary, the new-profiles table, the collapsed sections, the diff and the notes.
+    private var results: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(summary.headline).font(.callout).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -218,22 +235,25 @@ private struct ReviewResultsView: View {
             Label(UIText.Review.firstTimeSignOutNote, systemImage: "info.circle")
                 .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Text(UIText.Review.backupNote).font(.caption2).foregroundStyle(.secondary)
+        }
+    }
 
-            HStack {
-                Spacer()
-                Button(UIText.Review.cancel) { onClose() }
-                    .buttonStyle(PanelActionStyle(tint: .gray))
-                    .keyboardShortcut(.cancelAction)
-                if summary.newProfiles.isEmpty && staleToRemove.isEmpty {
-                    Button(UIText.Review.close) { onClose() }
-                        .buttonStyle(PanelActionStyle(tint: .accentColor, filled: true))
-                        .keyboardShortcut(.defaultAction)
-                } else {
-                    Button(UIText.Review.addProfiles(selected.count)) { onApply(selected, staleToRemove) }
-                        .buttonStyle(PanelActionStyle(tint: .accentColor, filled: true))
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(selected.isEmpty && staleToRemove.isEmpty)
-                }
+    /// Cancel and Add (or Close), pinned below the scrolling results so they are always visible.
+    private var actionRow: some View {
+        HStack {
+            Spacer()
+            Button(UIText.Review.cancel) { onClose() }
+                .buttonStyle(PanelActionStyle(tint: .gray))
+                .keyboardShortcut(.cancelAction)
+            if summary.newProfiles.isEmpty && staleToRemove.isEmpty {
+                Button(UIText.Review.close) { onClose() }
+                    .buttonStyle(PanelActionStyle(tint: .accentColor, filled: true))
+                    .keyboardShortcut(.defaultAction)
+            } else {
+                Button(UIText.Review.addProfiles(selected.count)) { onApply(selected, staleToRemove) }
+                    .buttonStyle(PanelActionStyle(tint: .accentColor, filled: true))
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(selected.isEmpty && staleToRemove.isEmpty)
             }
         }
     }
@@ -330,6 +350,36 @@ private struct ReviewResultsView: View {
 /// A list that scrolls inside a fixed height in the app, so long lists never grow the window past the
 /// screen. The headless screen renderer draws a ScrollView as an empty box, so there the content is
 /// drawn at its natural height instead (the snapshot fixtures are short).
+/// The results area of the review: as tall as its content up to maxHeight, then it scrolls. Its
+/// height is measured, because a ScrollView alone would take all the height it is offered. The
+/// headless renderer draws a ScrollView as an empty box, so there the content is drawn unwrapped.
+private struct ReviewBoundedScroll<Content: View>: View {
+    let maxHeight: CGFloat
+    @ViewBuilder let content: () -> Content
+    @State private var contentHeight: CGFloat = 0
+
+    var body: some View {
+        if PanelRenderMode.isSnapshot {
+            content().frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            ScrollView(.vertical) {
+                content()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(GeometryReader { proxy in
+                        Color.clear.preference(key: ReviewContentHeightKey.self, value: proxy.size.height)
+                    })
+            }
+            .onPreferenceChange(ReviewContentHeightKey.self) { contentHeight = $0 }
+            .frame(height: min(max(contentHeight, 1), maxHeight))
+        }
+    }
+}
+
+private struct ReviewContentHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat { 0 }
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
 private struct ReviewScrollList<Content: View>: View {
     let height: CGFloat
     @ViewBuilder let content: () -> Content

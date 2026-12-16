@@ -20,6 +20,13 @@ public enum ReviewLayout {
     public static let maxSectionListHeight = 160.0
     /// Height of the expanded "Show changes" diff.
     public static let diffHeight = 180.0
+    /// Height kept outside the scrolling results area: the window title bar, the window padding, the
+    /// "Update account list" title, the spacing and the pinned Cancel and Add row.
+    public static let pinnedChromeHeight = 160.0
+    /// The scrolling results area never shrinks below this, even on a tiny display.
+    public static let minScrollAreaHeight = 160.0
+    /// Without a screen (the snapshot renderer) the results area is bounded by this instead.
+    public static let maxScrollAreaHeight = 900.0
 
     /// Height for the new-profiles table: tall enough for every row up to a cap that leaves room
     /// for the rest of the window on the current screen and for any expanded sections.
@@ -33,6 +40,14 @@ public enum ReviewLayout {
         guard let screen = visibleScreenHeight, screen > 0 else { return maxTableHeight }
         let room = screen - reservedHeight - max(openSectionsHeight, 0)
         return min(maxTableHeight, max(minTableHeight, room))
+    }
+
+    /// The most the results area (summary, table, every section, the diff and the notes) may take.
+    /// Everything above the buttons scrolls inside it, so however many sections are open the Cancel
+    /// and Add buttons stay on the screen: this height plus pinnedChromeHeight fits the display.
+    public static func scrollAreaMaxHeight(visibleScreenHeight: Double?) -> Double {
+        guard let screen = visibleScreenHeight, screen > 0 else { return maxScrollAreaHeight }
+        return max(minScrollAreaHeight, screen - pinnedChromeHeight)
     }
 
     /// Height for an expanded section's list: every row up to the section cap.
