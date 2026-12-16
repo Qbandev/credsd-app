@@ -241,7 +241,7 @@ fi
 [ ! -e "$REAL_SYS/credsd-app.app" ] || fail "(i) --system wrote through the symlink despite refusing."
 pass "(i) --system refused a symlinked destination directory and wrote nothing."
 
-# --- (g) Uninstall exactly as the README says -----------------------------------------------------
+# --- (g) Uninstall exactly as docs/install.md says -----------------------------------------------------
 echo "==> (g) Uninstall"
 ./scripts/install-from-release.sh --from-file "$ZIP" >/dev/null   # reinstall so uninstall has something to remove
 rm -rf "$HOME/Applications/credsd-app.app"

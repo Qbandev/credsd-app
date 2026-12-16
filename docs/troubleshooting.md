@@ -1,6 +1,6 @@
 # Troubleshooting
 
-How to read credsd-app's logs and deal with common issues. The main [`README.md`](../README.md) links
+How to read credsd-app's logs and deal with common issues. The main [`README.md`](https://github.com/Qbandev/credsd-app#readme) links
 here.
 
 credsd-app uses Apple's [Unified Logging](https://developer.apple.com/documentation/os/logger)

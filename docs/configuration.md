@@ -1,7 +1,7 @@
 # Requirements and configuration
 
 The deep reference for what credsd-app needs installed, where it looks for the `creds` and `aws`
-binaries, and the `config.json` file. The main [`README.md`](../README.md) links here.
+binaries, and the `config.json` file. The main [`README.md`](https://github.com/Qbandev/credsd-app#readme) links here.
 
 ## Requirements
 

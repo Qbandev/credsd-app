@@ -1,9 +1,9 @@
 # Releasing
 
 The deep reference for how releases are cut and the one-time repository setup that makes the
-signed-commit guarantee real. The main [`README.md`](../README.md) links here.
+signed-commit guarantee real. The main [`README.md`](https://github.com/Qbandev/credsd-app#readme) links here.
 
-Versioning is automated by [`scripts/next-release.sh`](../scripts/next-release.sh), a small bash
+Versioning is automated by [`scripts/next-release.sh`](https://github.com/Qbandev/credsd-app/blob/main/scripts/next-release.sh), a small bash
 script with no dependencies beyond git and coreutils. The version is never set by hand. The script reads
 the Conventional Commits since the latest `v*` tag, computes the next version with the same rules
 semantic-release's commit analyzer used, and writes the release notes in the conventionalcommits
@@ -64,7 +64,7 @@ Some protections are free only on public repositories, or only make sense once o
 open pull requests. Turn these on right after the visibility change:
 
 1. **Private vulnerability reporting**, so reports reach you privately through the Security tab, as
-   [`SECURITY.md`](../SECURITY.md) asks
+   [`SECURITY.md`](https://github.com/Qbandev/credsd-app/blob/main/SECURITY.md) asks
    ([GitHub Docs: configuring private vulnerability reporting](https://docs.github.com/en/code-security/security-advisories/working-with-repository-security-advisories/configuring-private-vulnerability-reporting-for-a-repository)).
 2. **Secret scanning** and **push protection**
    ([GitHub Docs: enabling push protection](https://docs.github.com/en/code-security/secret-scanning/enabling-secret-scanning-features/enabling-push-protection-for-your-repository)).

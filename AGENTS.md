@@ -19,8 +19,28 @@ It is organisation-agnostic: no org, account ID, SSO start URL, role, or profile
   on Linux** (SwiftUI/AppKit). Holds `AppModel*`, the panel/settings views, and `ScreenSnapshots`.
 - `Tests/CredsdAppCoreTests/` — XCTest for Core and the CLI. No mock frameworks; use in-memory fakes.
 - `scripts/` — build/install/render/release helpers (see below).
-- `docs/screenshots/` — README images, rendered on a Mac (see `docs/screenshots/README.md`).
+- `docs/` — human docs and the GitHub Pages site (see **Docs map** below).
+- `docs/screenshots/` — images for the README and docs, rendered on a Mac (see `docs/screenshots/README.md`).
 - `Package.swift` — swift-tools 5.10, `.macOS(.v14)`. Three targets plus the test target.
+
+## Docs map
+
+- `README.md` is for people and should read in about a minute: tagline, hero image, highlights, the
+  Agent boundary, install, quick start and a docs table. Put detail in `docs/`, not in the README.
+- The README install block between the `README-INSTALL-COMMANDS` markers must list exactly the
+  commands in `scripts/install-check.sh`. `InstallDocsParityTests` compares only the lines inside
+  fenced blocks there, so prose around them is free.
+- Where things live: daily use in `docs/usage.md`, install and uninstall in `docs/install.md`, the
+  boundary and its example policy in `docs/agent-boundary.md` (`ReadmeCredsExamplesTests` reads its
+  `creds bootstrap` example), the security model in `docs/security.md`, binaries and `config.json`
+  in `docs/configuration.md`, logs in `docs/troubleshooting.md`, releases in `docs/releasing.md`.
+- `docs/` is also the GitHub Pages site (`docs/_config.yml` and `docs/index.md`), built by GitHub
+  Pages from the `/docs` folder of `main` with no workflow. Links from `docs/` to files outside it
+  use absolute `https://github.com/Qbandev/credsd-app/blob/main/...` URLs, so they work on GitHub
+  and on the site.
+- `examples/agent-boundary-readonly.example.json` must stay byte-for-byte equal to
+  `AgentPolicy.readOnlyTemplateJSON` (`PolicyTemplateTests`, `ExamplePolicyTests` and CI check it).
+  The README calls it an example that users review and apply themselves. Keep that wording true.
 
 ## Build and test
 
@@ -73,7 +93,7 @@ It is organisation-agnostic: no org, account ID, SSO start URL, role, or profile
 - **Never force-push.** Don't rewrite published history.
 - Releases are automated by `scripts/next-release.sh` and gated by `scripts/gate-release-commits.sh`, which
   requires each commit on `main` to be a verified, owner-authored, non-co-authored commit (or a
-  GitHub web-flow merge of such commits). See `README.md` → Releasing.
+  GitHub web-flow merge of such commits). See `docs/releasing.md`.
 
 ## What not to do
 
