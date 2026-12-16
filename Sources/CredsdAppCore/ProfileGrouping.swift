@@ -33,8 +33,13 @@ public struct RoleEntry: Sendable, Equatable, Identifiable {
     public let readOnlyIsHandWritten: Bool
     public let operatorIsHandWritten: Bool
     /// The `region` the role's profiles declare in ~/.aws/config, or nil when none declares
-    /// one. Shown on the row; never guessed.
+    /// one: the shown Agent profile's, else the shown Personal profile's, else any profile's. Never guessed.
     public let region: String?
+    /// The region each shown tier profile declares itself, falling back to `region` when that
+    /// profile has none. Rows and activation use these, so a twin chosen over an earlier duplicate
+    /// never inherits the duplicate's region.
+    public let readOnlyRegion: String?
+    public let operatorRegion: String?
     /// Every profile name of the tier when MORE than one profile of that tier points at this
     /// account and role (in ~/.aws/config order), so the row can warn about the extras. Empty when
     /// the tier has zero or one profile.
@@ -43,8 +48,11 @@ public struct RoleEntry: Sendable, Equatable, Identifiable {
 
     public init(roleName: String, readOnlyProfileName: String?, operatorProfileName: String?,
                 readOnlyIsHandWritten: Bool = false, operatorIsHandWritten: Bool = false, region: String? = nil,
-                readOnlyDuplicateNames: [String] = [], operatorDuplicateNames: [String] = []) {
+                readOnlyDuplicateNames: [String] = [], operatorDuplicateNames: [String] = [],
+                readOnlyRegion: String? = nil, operatorRegion: String? = nil) {
         self.roleName = roleName
+        self.readOnlyRegion = readOnlyRegion ?? region
+        self.operatorRegion = operatorRegion ?? region
         self.readOnlyDuplicateNames = readOnlyDuplicateNames
         self.operatorDuplicateNames = operatorDuplicateNames
         self.readOnlyProfileName = readOnlyProfileName
@@ -192,6 +200,10 @@ public enum ProfileGrouping {
     /// headers, no name guessing), sorted alphabetically by account name. Within an account, the
     /// read-only and operator profiles for the same role are paired into one `RoleEntry`.
     public static func group(_ classified: [ClassifiedProfile], managedProfileNames: Set<String> = []) -> [AccountGroup] {
+        // The app-owned [default] (the active-default block) mirrors the active profile's
+        // credential_process, so it names the same account and role. It is not a profile of its own:
+        // it must never be shown in place of the real profile or counted as a duplicate.
+        let classified = classified.filter { !isManagedDefault($0.profile.name, managedProfileNames: managedProfileNames) }
         let byAccount = Dictionary(grouping: classified, by: { $0.accountID ?? $0.accountDisplayName })
         return byAccount.map { _, profiles in
             let accountID = profiles.first?.accountID
@@ -203,14 +215,17 @@ public enum ProfileGrouping {
                 // exist, so the managed pairing stays stable; the badge reflects the chosen profile.
                 let read = pick(roleProfiles, tier: .readOnly, preferManaged: managedProfileNames)
                 let op = pick(roleProfiles, tier: .operator, preferManaged: managedProfileNames)
-                let region = roleProfiles.compactMap { $0.profile.region }.first
-                return RoleEntry(roleName: roleName, readOnlyProfileName: read,
-                                 operatorProfileName: op,
-                                 readOnlyIsHandWritten: read.map { !managedProfileNames.contains($0) } ?? false,
-                                 operatorIsHandWritten: op.map { !managedProfileNames.contains($0) } ?? false,
+                let region = read?.profile.region ?? op?.profile.region
+                    ?? roleProfiles.compactMap { $0.profile.region }.first
+                return RoleEntry(roleName: roleName, readOnlyProfileName: read?.profile.name,
+                                 operatorProfileName: op?.profile.name,
+                                 readOnlyIsHandWritten: read.map { !managedProfileNames.contains($0.profile.name) } ?? false,
+                                 operatorIsHandWritten: op.map { !managedProfileNames.contains($0.profile.name) } ?? false,
                                  region: region,
                                  readOnlyDuplicateNames: duplicateNames(roleProfiles, tier: .readOnly),
-                                 operatorDuplicateNames: duplicateNames(roleProfiles, tier: .operator))
+                                 operatorDuplicateNames: duplicateNames(roleProfiles, tier: .operator),
+                                 readOnlyRegion: read?.profile.region,
+                                 operatorRegion: op?.profile.region)
             }.sorted { $0.roleName < $1.roleName }
             return AccountGroup(accountID: accountID, accountDisplayName: name, isProduction: isProduction, roles: roles)
         }
@@ -226,12 +241,12 @@ public enum ProfileGrouping {
     /// other tier wins (see `isAgentTwin`), so a leftover like a bare `agent` profile never hides
     /// `agent-<personal>`. Otherwise the first one in ~/.aws/config order is shown.
     private static func pick(_ profiles: [ClassifiedProfile], tier: CredentialTier,
-                             preferManaged managedProfileNames: Set<String>) -> String? {
+                             preferManaged managedProfileNames: Set<String>) -> ClassifiedProfile? {
         let candidates = profiles.filter { $0.tier == tier }
         if let managed = candidates.first(where: { managedProfileNames.contains($0.profile.name) }) {
-            return managed.profile.name
+            return managed
         }
-        guard candidates.count > 1 else { return candidates.first?.profile.name }
+        guard candidates.count > 1 else { return candidates.first }
         let otherNames = profiles.filter { $0.tier != tier }.map(\.profile.name)
         let twin = candidates.first { candidate in
             otherNames.contains { other in
@@ -240,7 +255,14 @@ public enum ProfileGrouping {
                     : isAgentTwin(agent: other, personal: candidate.profile.name)
             }
         }
-        return (twin ?? candidates.first)?.profile.name
+        return twin ?? candidates.first
+    }
+
+    /// True for the `[default]` section credsd-app owns (declared inside a managed block, which only
+    /// the active-default block does). A `[default]` the user wrote outside the markers is theirs and
+    /// is grouped like any other profile.
+    static func isManagedDefault(_ name: String, managedProfileNames: Set<String>) -> Bool {
+        name == "default" && managedProfileNames.contains("default")
     }
 
     /// True when `agent` is the Agent twin of the Personal profile `personal` by name: either

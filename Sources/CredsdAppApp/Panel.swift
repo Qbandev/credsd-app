@@ -630,6 +630,10 @@ struct PanelProfileRow: Identifiable {
     var duplicateNames: [String] {
         tier == .readOnly ? roleEntry.readOnlyDuplicateNames : roleEntry.operatorDuplicateNames
     }
+    /// the region the shown profile declares (its own, else the role's), used for display and activation.
+    var region: String? {
+        tier == .readOnly ? roleEntry.readOnlyRegion : roleEntry.operatorRegion
+    }
     var duplicateHelp: String {
         UIText.List.duplicateProfilesHelp(tierLabel: tier.displayName, names: duplicateNames, shown: profileName)
     }
@@ -809,7 +813,7 @@ private struct MainWindowProfileTable: View {
             flagsCell(row).frame(width: Column.flags, alignment: .leading)
             cellText(row.accountName, width: Column.account).help(row.accountName)
             cellText(row.roleEntry.roleName, width: Column.role)
-            cellText(row.roleEntry.region ?? "—", width: Column.region)
+            cellText(row.region ?? "—", width: Column.region)
             actionsMenu(row).frame(width: Column.actions, alignment: .trailing)
         }
         .padding(.vertical, 6)
@@ -896,7 +900,7 @@ private struct MainWindowProfileTable: View {
 
     private func activate(_ row: PanelProfileRow) {
         model.requestActivate(profileName: row.profileName, tier: row.tier, accountID: row.accountID,
-                              roleName: row.roleEntry.roleName, region: row.roleEntry.region,
+                              roleName: row.roleEntry.roleName, region: row.region,
                               accountName: row.accountName, isProduction: row.isProduction, onGate: onGate)
     }
 }
@@ -1036,7 +1040,7 @@ private struct PanelProfileRowView: View {
     /// single gate, and the one-time takeover confirm sheet all live there).
     private func activate() {
         model.requestActivate(profileName: row.profileName, tier: row.tier, accountID: row.accountID,
-                              roleName: row.roleEntry.roleName, region: row.roleEntry.region,
+                              roleName: row.roleEntry.roleName, region: row.region,
                               accountName: row.accountName, isProduction: row.isProduction, onGate: onGate)
     }
 

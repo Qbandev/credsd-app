@@ -94,8 +94,9 @@ public enum UIText {
         /// row says which one it shows and that the others are still in ~/.aws/config.
         public static let duplicateProfiles = "Duplicate"
         public static func duplicateProfilesHelp(tierLabel: String, names: [String], shown: String) -> String {
-            "\(names.count) \(tierLabel) profiles use this role: \(names.joined(separator: ", ")). "
-                + "Showing \(shown). Remove the extra ones from ~/.aws/config if you no longer need them."
+            // profile names can embed an account id, so the tooltip is masked like every other display.
+            AccountMasker.maskTwelveDigitIDs(in: "\(names.count) \(tierLabel) profiles use this role: \(names.joined(separator: ", ")). "
+                + "Showing \(shown). Remove the extra ones from ~/.aws/config if you no longer need them.")
         }
         // the main window's table header for the Active column (the others reuse Review.column*).
         public static let columnActive = "Active"
