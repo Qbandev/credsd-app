@@ -86,6 +86,10 @@ public struct SetupWizardState: Sendable, Equatable {
     public var ssoRegion: String
     public var agentCredentialName: String
     public var personalCredentialName: String
+    /// The raw creds --version and aws --version output, when read. nil means unknown, which does not
+    /// block (presence is checked separately). A version that was read and is unsupported blocks.
+    public var credsVersionOutput: String?
+    public var awsVersionOutput: String?
 
     public init(
         step: SetupWizard.Step = .tools,
@@ -95,7 +99,9 @@ public struct SetupWizardState: Sendable, Equatable {
         startURL: String = "",
         ssoRegion: String = "",
         agentCredentialName: String = "",
-        personalCredentialName: String = ""
+        personalCredentialName: String = "",
+        credsVersionOutput: String? = nil,
+        awsVersionOutput: String? = nil
     ) {
         self.step = step
         self.credsFound = credsFound
@@ -105,10 +111,18 @@ public struct SetupWizardState: Sendable, Equatable {
         self.ssoRegion = ssoRegion
         self.agentCredentialName = agentCredentialName
         self.personalCredentialName = personalCredentialName
+        self.credsVersionOutput = credsVersionOutput
+        self.awsVersionOutput = awsVersionOutput
     }
 
-    /// Both CLIs must be present before the user can configure an integration that depends on them.
-    public var toolsReady: Bool { credsFound && awsFound }
+    /// Why the installed creds cannot be used, or nil when it is supported or its version is unknown.
+    public var credsVersionIssue: String? { credsFound ? ToolVersionIssue.creds(credsVersionOutput) : nil }
+    /// Why the installed AWS CLI cannot be used, or nil when it is supported or its version is unknown.
+    public var awsVersionIssue: String? { awsFound ? ToolVersionIssue.aws(awsVersionOutput) : nil }
+
+    /// Both CLIs must be present, at a supported version, before the user can configure an
+    /// integration that depends on them.
+    public var toolsReady: Bool { credsFound && awsFound && credsVersionIssue == nil && awsVersionIssue == nil }
 
     /// A display name, a valid start URL (same shapes the Add form accepts) and a valid SSO region.
     public var integrationReady: Bool {

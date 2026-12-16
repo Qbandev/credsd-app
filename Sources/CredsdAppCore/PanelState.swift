@@ -5,8 +5,12 @@ import Foundation
 public enum PanelErrorKind: Sendable, Equatable {
     case daemonNotRunning
     case credsNotInstalled
+    /// creds answered with a version this app does not support (it targets credsd 0.3.x).
+    case credsVersionUnsupported
     /// Blocks only "Update account list"; daily Copy/Sign in still work.
     case awsNotFound
+    /// The AWS CLI is older than 2.9.0 (or v1). Blocks only "Update account list".
+    case awsVersionUnsupported
     case couldNotLoadSettings
     case identityMismatch(name: String)
 }
@@ -26,6 +30,12 @@ public struct ErrorBanner: Sendable, Equatable {
         case .credsNotInstalled:
             return ErrorBanner(title: UIText.Errors.credsNotInstalled, detail: UIText.Errors.credsNotInstalledFix,
                                actionTitle: UIText.Errors.howToInstall, blocksUpdateOnly: false)
+        case .credsVersionUnsupported:
+            return ErrorBanner(title: UIText.Errors.credsVersionUnsupported, detail: UIText.Errors.credsVersionUnsupportedFix,
+                               actionTitle: UIText.Errors.tryAgain, blocksUpdateOnly: false)
+        case .awsVersionUnsupported:
+            return ErrorBanner(title: UIText.Errors.awsVersionUnsupported, detail: UIText.Errors.awsVersionUnsupportedFix,
+                               actionTitle: UIText.Errors.tryAgain, blocksUpdateOnly: true)
         case .awsNotFound:
             return ErrorBanner(title: UIText.Errors.awsNotFound, detail: UIText.Errors.awsNotFoundFix,
                                actionTitle: UIText.Errors.showDetails, blocksUpdateOnly: true)

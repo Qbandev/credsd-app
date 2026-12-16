@@ -32,6 +32,10 @@ extension AppModel {
             return .identityMismatch(name: agentName)
         }
         if config.integration != nil, let preflight, !preflight.daemonReady {
+            // an unsupported creds version also fails daemonReady. Say so, not "credsd is not running".
+            if preflight.items.contains(where: { $0.title == "creds version supported" && !$0.passed }) {
+                return .credsVersionUnsupported
+            }
             let credsInstalled = preflight.items.first { $0.title.contains("installed") }?.passed ?? true
             return credsInstalled ? .daemonNotRunning : .credsNotInstalled
         }
@@ -39,6 +43,10 @@ extension AppModel {
         // "Update account list"; daily Copy/Sign in still work, so the banner is non-fatal.
         if config.integration != nil, preflight != nil, !setupFacts.awsFound {
             return .awsNotFound
+        }
+        // an AWS CLI older than 2.9.0 cannot sign in with an sso-session, so discovery would fail.
+        if config.integration != nil, preflight != nil, ToolVersionIssue.aws(setupFacts.awsVersion) != nil {
+            return .awsVersionUnsupported
         }
         return nil
     }

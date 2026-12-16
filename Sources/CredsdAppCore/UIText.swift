@@ -148,6 +148,10 @@ public enum UIText {
         public static let howToInstall = "How to install"
         public static let awsNotFound = "AWS CLI not found"
         public static let awsNotFoundFix = "Needed only to update your account list."
+        public static let credsVersionUnsupported = "This creds version is not supported"
+        public static let credsVersionUnsupportedFix = "credsd-app needs credsd 0.3.x. Install that version, then try again."
+        public static let awsVersionUnsupported = "AWS CLI is too old"
+        public static let awsVersionUnsupportedFix = "Update to AWS CLI v2.9.0 or later to update your account list."
         public static let showDetails = "Show details"
         public static let couldNotLoadSettings = "Could not load settings"
         /// Shown when a profile rename collides with any section already in ~/.aws/config.
@@ -307,6 +311,11 @@ public enum UIText {
             public static let recheck = "Re-check"
             public static let found = "found"
             public static let notFound = "not found"
+            public static let updateUnsupported = "Update the tool to a supported version, then re-check."
+            /// "reports 0.2.1, needs credsd 0.3.x (pre-release)".
+            public static func unsupportedVersion(reported: String, needed: String) -> String {
+                "reports \(reported), needs \(needed)"
+            }
 
             public static let integrationPrompt = "Describe your AWS IAM Identity Center sign-in."
             public static let displayName = "Display name"
@@ -543,6 +552,12 @@ public enum UIText {
             Review.columnRegion,
             Review.groupAlreadySetUp,
             Review.groupNotAllowed,
+            Errors.credsVersionUnsupported,
+            Errors.credsVersionUnsupportedFix,
+            Errors.awsVersionUnsupported,
+            Errors.awsVersionUnsupportedFix,
+            Wizard.Setup.updateUnsupported,
+            Wizard.Setup.unsupportedVersion(reported: "aws-cli/2.8.0", needed: "AWS CLI v2.9.0 or later"),
             Review.whyNotAllowed,
             Review.notAllowedTitle(count: 3, byTier: [(TierLabel.agent, 2), (TierLabel.operator, 1)]),
             Review.showChanges,
