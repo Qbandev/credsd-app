@@ -1,223 +1,243 @@
 # Releasing
 
-The deep reference for how releases are cut and the one-time repository setup that makes the
-signed-commit guarantee real. The main [`README.md`](https://github.com/Qbandev/credsd-app#readme) links here.
+How releases are cut, what the release workflow checks, and the one-time repository setup. The main
+[README](https://github.com/Qbandev/credsd-app#readme) links here.
 
-Versioning is automated by [`scripts/next-release.sh`](https://github.com/Qbandev/credsd-app/blob/main/scripts/next-release.sh), a small bash
-script with no dependencies beyond git and coreutils. The version is never set by hand. The script reads
-the Conventional Commits since the latest `v*` tag, computes the next version with the same rules
-semantic-release's commit analyzer used, and writes the release notes in the conventionalcommits
-layout. **CI never commits source back to the repository.** The release job only creates the GitHub
-Release (with the built app `.zip` and its `.sha256` attached) through the GitHub CLI and
-`GITHUB_TOKEN`, and publishing the release creates the git tag. There is no package manager and no
-third-party release tooling in the release path.
+## In short
 
-## Before the first release (one-time repo setup)
+- Merging a pull request into main never publishes anything. It only runs CI and CodeQL.
+- A release starts only when the owner pushes an **SSH-signed tag** vX.Y.Z. Only the owner's signing
+  keys can make that tag, and the release workflow on main refuses any other tag.
+- The version is never chosen by hand. [scripts/next-release.sh](https://github.com/Qbandev/credsd-app/blob/main/scripts/next-release.sh)
+  computes it from the Conventional Commits since the last tag, and the tag must match it.
+- The release zip gets a build provenance attestation, so anyone can check where it came from.
+- That check runs inside this repository, so it binds the official workflow, not every writer. No
+  GitHub setting stops an account with write access, or a tool acting for it, from pushing a tag on
+  another branch whose workflow skips the check and publishes. So users should check the signed tag,
+  against the signing keys on the owner's GitHub account, and the attestation themselves, as
+  described under **Verify a release**.
 
-The signed-commit CI check only *means* something
-once these repository protections are on — they are settings you configure in GitHub, outside this
-repo's code, and the workflow cannot turn them on for you. Do them before you cut `v0.1.0`.
+## Cut a release
 
-This is written for a **fresh repository**. The public repo starts as **two signed commits by the
-release owner on `main`**: an **empty root commit** (no parents, no files, no `Co-authored-by`),
-tagged `v0.0.0`, followed by the first `feat:` commit carrying the whole source tree. The release
-gate verifies the empty root's signature, author, and committer and that `v0.0.0` points at it, then
-verifies the `feat:` commit as an ordinary owner-signed commit; the release workflow cuts **`v0.1.0`**
-from that `feat:` commit against the `v0.0.0` baseline (see **First release = v0.1.0** below). The
-first `feat:` commit may sit **directly on `main`** with no merge commit; from then on, land every
-later change the merge-commit way described under **Landing a change**.
+1. **Optional dry run.** In GitHub, open Actions, then Release, then **Run workflow**. In "Use workflow
+   from", pick main or an existing v* tag. Any other ref fails at once. A manual run is always a dry
+   run: it runs every check and the macOS build, and never publishes. It has no write permission. From a terminal:
 
-1. **Create the empty root and tag the baseline.** Make the empty signed root commit and the signed
-   annotated `v0.0.0` tag on it, then the `feat:` commit (the exact commands are under **First release
-   = v0.1.0** below). The release workflow refuses to run unless the `v0.0.0` tag exists, points at
-   the single root commit of `main`, and that root is an empty, owner-signed commit.
-2. **Turn on immutable releases**, so a published release's tag and assets cannot be moved or
-   overwritten after the fact ([GitHub Docs: preventing changes to your releases](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/establish-provenance-and-integrity/prevent-release-changes)).
-3. **Remove the coding agent's write access** to the repository (and any other automation that does
-   not need to push), so only you can land commits on `main` ([GitHub Docs: removing a collaborator from a personal repository](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/repository-access-and-collaboration/removing-a-collaborator-from-a-personal-repository)).
-4. **Set the merge method and add rulesets** (if your plan offers them) so the repository only lets
-   in the commit shapes the gate accepts. You land changes on `main` by clicking GitHub's **"Create a
-   merge commit"** button on a pull request, so:
-   - in **repository settings → Pull Requests**, enable **only "Allow merge commits"** and **disable
-     "Allow squash merging" and "Allow rebase merging"** — a squash- or rebase-merge rewrites the PR
-     commits (unsigned, committer replaced), which the release gate rejects, so turning those methods
-     off keeps anyone from accidentally landing commits the release can never publish
-     ([GitHub Docs: about merge methods on GitHub](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/about-merge-methods-on-github));
-   - a **branch ruleset on `main`** that **requires signed commits**, **blocks force pushes**,
-     **restricts deletions**, and **requires a pull request** with **0 approvals** and **Merge** as the
-     only allowed merge method, with no bypass list. So an unsigned or force-pushed change can never
-     land, `main` cannot be deleted, and every change reaches `main` as a merge commit from a pull
-     request. Do **not** enable **"Require linear history"**: it forbids merge commits, which is
-     exactly the shape you land. Leave "Restrict updates" off, because with an empty bypass list it
-     would block the merge button too;
-   - a **tag ruleset on `v*`** that **restricts updates and deletions** but **not creation** — the
-     release workflow must still be able to create each new `v*` tag — so a published release tag
-     can never be moved or removed.
+   ~~~sh
+   gh workflow run release.yml -R Qbandev/credsd-app --ref main
+   ~~~
 
-   ([GitHub Docs: about rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets);
-   [available rules, incl. require signed commits](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets);
-   [GitHub Docs: about commit signature verification](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification).)
+2. **Create and push the signed tag** on your Mac, from a clean main:
 
-## After the repository goes public
+   ~~~sh
+   git switch main && git pull --ff-only
+   ./scripts/release-tag.sh --dry-run   # shows the version and the notes, creates nothing
+   ./scripts/release-tag.sh             # asks, creates the signed tag, verifies it, asks again, pushes
+   ~~~
 
-Some protections are free only on public repositories, or only make sense once outside people can
-open pull requests. Turn these on right after the visibility change:
+   The script computes the version, shows the notes, checks that your signing key is listed in
+   RELEASE_SIGNING_KEYS and that the whole variable passes the same key check as the workflow (one
+   bad line stops it before a version is burned), asks before it runs git tag -s (Touch ID if your key lives in an SSH agent
+   such as 1Password), shows git verify-tag, and asks again before git push origin vX.Y.Z. It never
+   forces, moves or deletes a tag.
 
-1. **Private vulnerability reporting**, so reports reach you privately through the Security tab, as
-   [`SECURITY.md`](https://github.com/Qbandev/credsd-app/blob/main/SECURITY.md) asks
-   ([GitHub Docs: configuring private vulnerability reporting](https://docs.github.com/en/code-security/security-advisories/working-with-repository-security-advisories/configuring-private-vulnerability-reporting-for-a-repository)).
-2. **Secret scanning** and **push protection**
-   ([GitHub Docs: enabling push protection](https://docs.github.com/en/code-security/secret-scanning/enabling-secret-scanning-features/enabling-push-protection-for-your-repository)).
-3. **CodeQL default setup** for code scanning. Swift analysis runs on a macOS runner
-   ([GitHub Docs: configuring default setup](https://docs.github.com/en/code-security/code-scanning/enabling-code-scanning/configuring-default-setup-for-code-scanning)).
-4. **Artifact attestations** for the release zip, which become available on a public repository
-   ([GitHub Docs: using artifact attestations](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations/using-artifact-attestations-to-establish-provenance-for-builds)).
-   This needs a workflow change that adds `id-token: write` and `attestations: write` to the build or
-   release job.
-5. **Approval for fork pull request workflows** set to **Require approval for all external
-   contributors**, under Settings → Actions → General.
-6. **Actions policy**: allow only actions created by GitHub, and turn on **Require actions to be
-   pinned to a full-length commit SHA**. Every action in this repository is already pinned by SHA
-   ([GitHub Docs: managing GitHub Actions settings for a repository](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository)).
+3. **The workflow does the rest** when the tag arrives. See below.
 
-## Conventional Commits
+To leave 0.x with a breaking change, run ./scripts/release-tag.sh --allow-major. It writes an
+Allow-Major: yes line into the signed tag message, which is the only way a tag can opt in to 1.0.0.
 
-The released version is derived from the commit messages since the last
-tag, so commits (and merges) must follow [Conventional Commits](https://www.conventionalcommits.org):
-`feat:` → minor, `fix:`/`perf:` → patch, a `!` or `BREAKING CHANGE:` → major, and types like `docs:`,
-`chore:`, `refactor:` trigger no release. `scripts/next-release.sh` derives the version from the commit
-messages the merge brings in, so those commits must follow the convention; a CI check
-(`scripts/check-conventional-commit.sh`, self-tested by a table of cases) also fails any PR whose
-**title** is not a valid Conventional Commits header (GitHub's merge-commit subject is built from it).
+## What the workflow checks
 
-## Landing a change
+[.github/workflows/release.yml](https://github.com/Qbandev/credsd-app/blob/main/.github/workflows/release.yml)
+runs three jobs. Each holds only the permission it needs.
 
-The per-commit gate only accepts commits that are signed by the release owner
-with no `Co-authored-by` trailer, reached through a GitHub merge commit. So land every change the
-same way:
+**version** (read-only)
 
-1. Start a fresh branch from the latest `main` (`git fetch origin main && git switch -c <branch> origin/main`).
-2. Do the work, then **squash it locally into one signed commit** with a Conventional Commits subject
-   (`git reset --soft origin/main && git commit -S -m "feat: …"`). One commit per PR keeps the
-   released version easy to reason about.
-3. Push the branch and open a **new pull request** into `main`; let CI run.
-4. Merge it with GitHub's **"Create a merge commit"** button — never squash- or rebase-merge, which
-   rewrite the commit (unsigned, committer replaced) and the release gate then rejects it.
+- [scripts/verify-release-tag.sh](https://github.com/Qbandev/credsd-app/blob/main/scripts/verify-release-tag.sh):
+  the tag is annotated, its tag object carries the same name, it has an SSH signature, and
+  git verify-tag accepts it against an allowed signers file built from the RELEASE_SIGNING_KEYS
+  variable. The trusted keys never come from the commit being released. The tagged commit must be on
+  main's first-parent history, and the tag name must equal the computed version. It fails closed if
+  the variable is missing or has no valid key.
+- [scripts/gate-release-commits.sh](https://github.com/Qbandev/credsd-app/blob/main/scripts/gate-release-commits.sh):
+  checks every commit since the last release whose tag is signed by a key in RELEASE_SIGNING_KEYS,
+  has a published GitHub release, and whose release zip passes gh attestation verify for this
+  repository's release workflow, that tag and its commit. The zip is downloaded to a temporary
+  folder that is removed afterwards. An unsigned tag, a tag whose release failed or was never
+  published, or a release published by hand without an attested zip is not a starting point, so
+  none of them hides the commits behind it. The attestation shows that the release workflow, and so
+  this gate, ran and passed for that tag. The releases from before signed tags, v0.0.0 and
+  v0.1.0, are listed in the script as the only exceptions. A dry run with no new commits since
+  that release passes as "Nothing to release", while a tag release with no new commits fails.
+  - Each merge on main must be a GitHub-verified "Create a merge commit" merge by GitHub web-flow,
+    linked to a merged pull request into main, with every required status check of main green on
+    the pull request head, and with a tree equal to a clean merge of its parents.
+  - Every commit a pull request brings in must be GitHub-verified. Any signer is fine: you, a
+    contributor or a coding agent. Review of the pull request and your signed tag authorize the
+    change, not who wrote each commit.
+  - A commit pushed straight to main must be verified and authored and committed by the owner, with
+    no Co-authored-by trailer.
+  - It also checks the v0.0.0 baseline: one root commit, empty and owner-signed, with v0.0.0 on it.
 
-## First release = v0.1.0
+**build** (macOS, read-only) builds, tests and packages the app at that version.
 
-`scripts/next-release.sh` always computes the next version from the latest `v*` tag and refuses to
-run without one. (The repository was first released with semantic-release, whose default initial
-version is `1.0.0`, which is why the baseline tag exists.) To stay in the `0.x` line, the fresh repo
-is bootstrapped as **two signed commits**: an **empty root commit** tagged `v0.0.0`, then the first
-`feat:` commit with the whole tree. With `v0.0.0` present, `0.0.0` is the last release, so that first
-`feat:` is a minor bump and the first automated release is **`v0.1.0`** (a `fix:` would instead give
-`v0.0.1`).
+**release** (tag push only, contents write plus attestation)
 
-Run this once on the Mac to create the **fresh** `credsd-app` repository from the reviewed source.
-`CREDSBAR` is your local checkout of this repo and `SHA` is the reviewed commit to ship; the tree is
-copied in with `git archive` so **no prior history** comes across. Your signing key must be available
-(`gpg`/SSH); the commands set git identity and signing **locally** in the new repo.
+- re-checks the zip checksum, that the tag on GitHub still points at the verified commit, and that
+  no release exists yet
+- attests the zip with [actions/attest-build-provenance](https://github.com/actions/attest-build-provenance)
+- creates the release for the existing tag as a draft (gh release create --verify-tag, so it can
+  never create a tag), uploads the zip and its checksum, checks them, then publishes
+- writes the release notes from the gate's starting point, the last release that was really
+  published, so changes behind a burned tag still show up. Burned tags still count when the next
+  version number is picked, so a number is never reused.
 
-```bash
-# 0. Pick the source checkout and the reviewed commit to ship.
-CREDSBAR=~/code/credsbar
-SHA=<reviewed-commit-sha>
+## A failed release burns the version
 
-# 1. Create the fresh repo (main as the initial branch, no commits yet).
-mkdir credsd-app && cd credsd-app
-git init -b main
+The tag ruleset blocks deleting or moving a v* tag, and immutable releases lock a published release.
+If a release fails after you pushed the tag, that version is gone. Fix the cause in a pull request,
+then cut the next patch (for example v0.2.1). The dry run in step 1 and the checks in release-tag.sh
+are there to catch problems before you burn a number.
 
-# 2. Copy the reviewed tree in — tracked files only, no .git, no history.
-git -C "$CREDSBAR" archive "$SHA" | tar -x
+If a draft was left behind, delete the draft (not the tag) and re-run the failed jobs.
 
-# 3. Set identity + signing locally for this repo.
-git config user.name  "<your-name>"
-git config user.email "<an-email-verified-on-your-github-account>"
-git config user.signingkey "<your-signing-key>"
-git config commit.gpgsign true
-git config tag.gpgsign    true
+## Verify a release (users)
 
-# 4. Empty, signed root commit — no files — and a signed annotated v0.0.0 tag on it.
-git commit --allow-empty -S -m "chore: initial empty commit"
-git tag -s v0.0.0 -m "v0.0.0 baseline"
+No GitHub setting can stop an account with write access to this repository, or a tool acting for
+it, from publishing a release. So do not trust a release only because it is on the Releases page.
+Check two things, which only the owner's signing key and this repository's release workflow can
+produce.
 
-# 5. Render the README screenshots into docs/screenshots/ (fit to content; full set goes to an
-#    OUT dir OUTSIDE the repo so its renders are never committed), then the signed feat commit.
-./scripts/render-local.sh "$TMPDIR/credsd-screens" --docs
-git add -A
-git commit -S -m "feat: credsd-app v0.1.0"
+**The trust anchor is the owner's GitHub account, not this repository.** The file
+[.github/release-signers](https://github.com/Qbandev/credsd-app/blob/main/.github/release-signers)
+lists the release keys for convenience, but anyone who can merge to main could change it. It is not
+a trust anchor on its own. Always check keys against the SSH signing keys on the owner's account,
+which GitHub publishes for anyone to read
+([GitHub REST API: SSH signing keys](https://docs.github.com/en/rest/users/ssh-signing-keys)).
 
-# 6. Point at the new remote and push main plus the baseline tag; the release workflow then cuts
-#    v0.1.0 from the feat commit.
-git remote add origin git@github.com:Qbandev/credsd-app.git
-git push -u origin main
-git push origin v0.0.0
-```
+1. **List the owner's signing keys from GitHub** and note their fingerprints. No login is needed.
 
-(Optional) Confirm the next version locally at any time. It reads only local git and needs no token.
-The release workflow's **version** job runs the same command in CI, so running it by hand is not
-required:
+   ~~~sh
+   curl -s https://api.github.com/users/Qbandev/ssh_signing_keys | jq -r '.[].key' | ssh-keygen -lf -
+   ~~~
 
-```bash
-./scripts/next-release.sh version                        # prints the next version, or exits 10: no release due
-GITHUB_REPOSITORY=Qbandev/credsd-app ./scripts/next-release.sh notes 0.1.1   # previews the notes
-```
+   With the GitHub CLI, gh api users/Qbandev/ssh_signing_keys --jq '.[].key' gives the same keys.
 
-The empty root is what lets the `feat:` commit land straight on `main` with **no merge commit** and
-still release `v0.1.0`: the root is the `v0.0.0` baseline and the `feat:` commit is the one new commit
-after it. The release gate verifies the root is parentless, empty, owner-signed, and the one `v0.0.0`
-points at, and verifies the `feat:` commit as an ordinary owner-signed commit, so a first release can
-never silently jump to `1.0.0` and can never be cut from an unsigned, non-empty, or mis-tagged root.
+2. **Check the repository file against them.** Every fingerprint here must be in the list from
+   step 1. If one is not, stop and do not trust the release.
 
-## Breaking changes before 1.0
+   ~~~sh
+   git fetch origin main --tags
+   git show origin/main:.github/release-signers | grep -v '^#' | cut -d' ' -f3,4 | ssh-keygen -lf -
+   ~~~
 
-On a `0.x` version a breaking change (a `!` or a `BREAKING CHANGE:`
-footer) does **not** bump to `0.y+1` — the version jumps straight to **`1.0.0`**, the stable
-line. So before you intend to declare 1.0, avoid breaking-change commits, or make the jump to `1.0.0`
-a deliberate decision rather than an accident of a stray `!` in a commit or PR title. As a guard, the
-workflow **refuses** a jump to a new major version unless it is dispatched manually with the
-`allow_major` input set to true (see below), so a stray `!` on `main` cannot silently publish
-`1.0.0`.
+3. **Verify the tag against the keys from GitHub**, not against the repository file.
 
-## How it runs
+   ~~~sh
+   SIGNERS="$(mktemp)"
+   curl -s https://api.github.com/users/Qbandev/ssh_signing_keys \
+     | jq -r '.[] | "credsd-app-release namespaces=\"git\" " + .key' > "$SIGNERS"
+   git -c gpg.ssh.allowedSignersFile="$SIGNERS" verify-tag vX.Y.Z
+   rm -f "$SIGNERS"
+   ~~~
 
-`.github/workflows/release.yml` runs on every push to `main` (and manual dispatch).
-Every job is gated on `github.ref == 'refs/heads/main'`, so a manual dispatch from another branch
-does nothing. It is split into three jobs with narrowly scoped tokens: **version** (gates the
-commits, then computes the next version), **build** (builds, tests, runs `install-check.sh`, and
-packages the signed app on macOS), and **release** (re-verifies the artifact checksum, checks that
-neither the tag nor a release with that name exists and that the version still matches, writes the
-notes, creates the release as a draft with both assets, checks the assets, then publishes it, which
-creates the tag). Only the **release** job requests `contents: write`; **version** and **build** are
-read-only, and the top of the file declares `permissions: {}` so every job starts with none.
+   mktemp creates a new private file with a random name, so no other user on the machine can
+   prepare or change it.
 
-- **Per-commit signed-owner gate.** Before any version is computed, the workflow runs
-  `scripts/gate-release-commits.sh` (self-tested on Linux CI), which walks **`main`'s first-parent
-  history** over the full fetched history — not a range from the last tag, which would let an unsigned
-  commit slip in below it — and, via the GitHub API, requires: each **non-merge** commit to have a
-  **verified** signature, an author **and** committer that GitHub links to the release owner's account
-  (the API's `author.login` and `committer.login`), and **no** `Co-authored-by` trailer (checked
-  case-insensitively); and each **merge** commit to be **GitHub-verified**, committed by GitHub
-  web-flow (login `web-flow`, email `noreply@github.com`), authored by the release owner, with exactly **two parents** and **every commit it brings in** (`first-parent..second-parent`)
-  passing the non-merge rule. Verification is the GitHub API `verification.verified` field for both,
-  never local gpg, so a **rebase-merge** (unsigned, committer replaced), a merge with a **non-GitHub
-  committer**, or a merge bringing in an **unsigned or non-owner** commit all fail. The feat/fix
-  commits a merge brings in stay in history, so `scripts/next-release.sh` still sees them and computes the
-  right version from the `v0.0.0` baseline. It fails closed on an API error or an empty history. It
-  also verifies the **bootstrap baseline**: `main` has exactly **one root commit**, the `v0.0.0` tag
-  points at it (not merely an ancestor), and that root is **parentless, empty** (the empty git tree),
-  and owner-signed — the shape that makes the first `feat:` commit release as `v0.1.0` and not
-  `1.0.0`, and that the gate's self-test covers (accept the good bootstrap; reject an unsigned root, a
-  non-empty root, a `v0.0.0` on the wrong commit, and a third-party author). The
-  owner is matched by GitHub login, never by email address. GitHub links a commit to an account only
-  through an email address verified on that account, so no address lives in this repository. The
-  workflow passes `github.repository_owner` as `RELEASE_OWNER_LOGIN`, so a fork gates on its own
-  owner with no change.
-- **`allow_major` (manual dispatch).** The workflow exposes a boolean `allow_major` input
-  (default `false`). It only has effect on a manual `workflow_dispatch` run: when the computed
-  version would cross from `0.x` into a new major (`1.0.0`), the run fails unless `allow_major` was
-  set to true. A normal push to `main` can never produce a major bump.
-- **Version stamping.** The app version is taken from the computed tag at build time
-  (`scripts/build-app.sh` stamps both the CLI `--version` and the bundle's
-  `CFBundleShortVersionString` from a strictly validated version string); it is never hard-coded.
+   It must print Good "git" signature for credsd-app-release, and the key fingerprint it shows must
+   be one from step 1 and step 2. "No principal matched" means the tag was signed by a key that is
+   not on the owner's account.
+
+4. **Check that the zip was built from that tag by the release workflow.**
+
+   ~~~sh
+   shasum -a 256 -c credsd-app-vX.Y.Z-macos-arm64.zip.sha256
+   gh attestation verify credsd-app-vX.Y.Z-macos-arm64.zip -R Qbandev/credsd-app \
+     --source-ref refs/tags/vX.Y.Z \
+     --signer-workflow Qbandev/credsd-app/.github/workflows/release.yml
+   ~~~
+
+What is left. These checks are as strong as the owner's GitHub account. GitHub lets a token with the
+write:ssh_signing_key scope, or a GitHub App given the "SSH signing keys" user permission, add a
+signing key to an account. A tool holding such access for the owner could add its own key and then
+sign a tag that passes. The owner should not grant that access to any tool, and a new key on the
+account would show up in step 1. If the owner retires a key, tags signed with it no longer verify this way.
+
+The app itself is only ad-hoc signed, as [install.md](install.md) explains.
+
+## One-time setup
+
+1. **Trusted signing keys.** Add the Actions variable RELEASE_SIGNING_KEYS (Settings, Secrets and
+   variables, Actions, Variables) with your SSH signing public key. Use the same key git signs with:
+
+   ~~~sh
+   git config --get user.signingkey      # a key, or the path of a key file
+   gh variable set RELEASE_SIGNING_KEYS -R Qbandev/credsd-app --body "ssh-ed25519 AAAA... work-mac"
+   ~~~
+
+   It is a variable, not a secret, because a public key is not sensitive. Only repository admins
+   can change it.
+
+   Keep [.github/release-signers](https://github.com/Qbandev/credsd-app/blob/main/.github/release-signers)
+   in step: it lists the same keys in allowed signers format. Every release key must also be an SSH
+   signing key on the owner's GitHub account, because that account is what users verify against.
+   Change all three together, the file through a pull request.
+
+2. **A second key** (another device). Put one public key per line. Blank lines and lines starting
+   with # are ignored, and any other line that is not a plain SSH public key fails the release, so a
+   typo is never silently dropped.
+   - From the other device's 1Password SSH agent: open the key in 1Password and copy its public key,
+     or run ssh-add -L on that device and pick the right line.
+   - Or create a separate signing key on that device (ssh-keygen -t ed25519) and use its .pub file.
+
+   Then set the variable with both keys, for example from a local file outside the repository:
+
+   ~~~sh
+   gh variable set RELEASE_SIGNING_KEYS -R Qbandev/credsd-app < release-signing-keys.txt
+   ~~~
+
+   Add the key to .github/release-signers too, and as an SSH signing key on your GitHub account. That
+   is required: users verify release tags against the signing keys on your account. To retire a
+   device, remove its line from the variable and the file, and its key from your account.
+
+3. **Rulesets and settings** (already in place for this repository):
+   - main: signed commits, no force push, no deletion, pull request required with Merge as the only
+     method, and the required status checks. Do not enable "Require linear history". In repository
+     settings, allow only merge commits.
+   - tag ruleset on v*: blocks updates and deletions.
+   - Optional: restrict creation of v* tags to admins, so fewer accounts can create a release
+     tag at all. It cannot exclude a tool that acts with the owner's own access.
+   - immutable releases on
+     ([GitHub Docs](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/establish-provenance-and-integrity/prevent-release-changes)).
+
+4. **Coding agents.** The owner keeps the Cursor GitHub App installed. It can open and merge pull
+   requests, and those merges look like the owner's on GitHub. It cannot sign a release tag with the
+   owner's key, so any release it could force out would fail the user checks under **Verify a
+   release**. Review agent pull requests before you merge them, since a merged change ships in the
+   next release you tag.
+
+## Versioning rules
+
+scripts/next-release.sh uses the default rules of the semantic-release commit analyzer:
+
+- a type(scope)!: header or a BREAKING CHANGE: footer is major
+- feat is minor
+- fix, perf and revert are patch
+- docs, chore, ci, build, refactor, style and test cut no release
+
+The highest bump since the last tag wins. While on 0.x, a major bump to 1.0.0 needs the explicit
+opt-in described above. The app version is stamped from the tag at build time and never hard-coded.
+
+## History
+
+The repository starts with an empty, owner-signed root commit tagged v0.0.0, then the first feat
+commit, released as v0.1.0. Until then a release ran on every push to main and every commit had to
+be owner-authored. Since signed tags authorize releases, the gate only checks the commits since the
+previous release, and pull requests from contributors or agents can ship once reviewed.
+
+## References
+
+- [git verify-tag](https://git-scm.com/docs/git-verify-tag) and [gpg.ssh.allowedSignersFile](https://git-scm.com/docs/git-config#Documentation/git-config.txt-gpgsshallowedSignersFile)
+- [GitHub Docs: using artifact attestations](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations)
+- [GitHub Docs: about rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets)
+- [SLSA v1.2 source requirements](https://slsa.dev/spec/v1.2/source-requirements)
