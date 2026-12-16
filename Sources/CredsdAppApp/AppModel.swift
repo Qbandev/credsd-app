@@ -253,7 +253,7 @@ final class AppModel: ObservableObject {
 
     func note(_ message: String?, severity: MessageSeverity) {
         guard let message else { return }
-        lastMessage = AccountMasker.maskAccountIDs(in: message)
+        lastMessage = AccountMasker.maskTwelveDigitIDs(in: message)
         lastMessageSeverity = severity
         lastMessageIsError = severity == .error
     }

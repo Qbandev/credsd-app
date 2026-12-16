@@ -43,8 +43,8 @@ public enum DiscoveryError: Error, Equatable, CustomStringConvertible {
         switch self {
         case .notSupported(let m): return m
         case .toolNotFound(let m): return m
-        case .commandFailed(let m): return AccountMasker.maskAccountIDs(in: m)
-        case .invalidOutput(let m): return AccountMasker.maskAccountIDs(in: m)
+        case .commandFailed(let m): return AccountMasker.maskTwelveDigitIDs(in: m)
+        case .invalidOutput(let m): return AccountMasker.maskTwelveDigitIDs(in: m)
         case .noAccessToken(let m): return m
         case .cancelled: return "Update account list was cancelled."
         }

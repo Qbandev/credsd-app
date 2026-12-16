@@ -244,10 +244,10 @@ public enum CredsBoundaryParser {
         }
         if lower.contains("reject") || lower.contains("malformedpolicy") || lower.contains("invalid policy")
             || lower.contains("not authorized") || lower.contains("accessdenied") {
-            return .rejectedByAWS(reason: AccountMasker.maskAccountIDs(in: firstNonEmptyLine(stderr, stdout)))
+            return .rejectedByAWS(reason: AccountMasker.maskTwelveDigitIDs(in: firstNonEmptyLine(stderr, stdout)))
         }
         if exitCode == 0 { return .saved }
-        return .failed(reason: AccountMasker.maskAccountIDs(in: firstNonEmptyLine(stderr, stdout)))
+        return .failed(reason: AccountMasker.maskTwelveDigitIDs(in: firstNonEmptyLine(stderr, stdout)))
     }
 
     private static func firstMatch(_ regex: NSRegularExpression, in text: String) -> String? {

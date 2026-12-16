@@ -86,7 +86,7 @@ public enum LogRedaction {
         result = replace(bearer, in: result, template: "Bearer <redacted>")
         result = replace(awsKey, in: result, template: "<redacted-key>")
         result = replace(base64ish, in: result, template: "<redacted>")
-        return AccountMasker.maskAccountIDs(in: result)
+        return AccountMasker.maskTwelveDigitIDs(in: result)
     }
 
     private static func replace(_ regex: NSRegularExpression, in text: String, template: String) -> String {
@@ -135,7 +135,7 @@ public final class Diagnostics: @unchecked Sendable {
     /// Typed form: `event` plus the allowlisted public `fields` are logged `.public` (so they are
     /// visible in `log show` without a profile); `detail` is dynamic, logged `.private`, and redacted.
     public func event(_ category: LogCategory, _ event: String, fields: [LogField], detail: String? = nil, level: LogLevel = .info) {
-        let publicPart = AccountMasker.maskAccountIDs(in: ([event] + fields.map(\.rendered)).joined(separator: " "))
+        let publicPart = AccountMasker.maskTwelveDigitIDs(in: ([event] + fields.map(\.rendered)).joined(separator: " "))
         let safeDetail = detail.map(LogRedaction.redact)
         #if canImport(os)
         emitOSLog(level: level, category: category, publicPart: publicPart, detail: safeDetail ?? "")

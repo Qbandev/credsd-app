@@ -519,7 +519,7 @@ public enum ConfigDiff {
                 j += 1
             }
         }
-        return AccountMasker.maskAccountIDs(in: result.joined(separator: "\n"))
+        return AccountMasker.maskTwelveDigitIDs(in: result.joined(separator: "\n"))
     }
 
     private static func longestCommonSubsequence(_ a: [String], _ b: [String]) -> [String] {
