@@ -90,6 +90,14 @@ public enum UIText {
         /// missing green option is explained instead of silently absent.
         public static let noAgentProfile = "No Agent"
         public static let noAgentProfileHelp = "Read-only role, so no Agent profile is needed"
+        /// shown when more than one profile of a tier points at the same account and role, so the
+        /// row says which one it shows and that the others are still in ~/.aws/config.
+        public static let duplicateProfiles = "Duplicate"
+        public static func duplicateProfilesHelp(tierLabel: String, names: [String], shown: String) -> String {
+            // profile names can embed an account id, so the tooltip is masked like every other display.
+            AccountMasker.maskTwelveDigitIDs(in: "\(names.count) \(tierLabel) profiles use this role: \(names.joined(separator: ", ")). "
+                + "Showing \(shown). Remove the extra ones from ~/.aws/config if you no longer need them.")
+        }
         // the main window's table header for the Active column (the others reuse Review.column*).
         public static let columnActive = "Active"
         // the table header for the narrow flags column (production / hand-written / no-Agent-twin).
@@ -496,6 +504,8 @@ public enum UIText {
             List.tagYoursHelp,
             List.noAgentProfile,
             List.noAgentProfileHelp,
+            List.duplicateProfiles,
+            List.duplicateProfilesHelp(tierLabel: "Agent", names: ["agent", "agent-\(sampleName)"], shown: "agent-\(sampleName)"),
             List.columnActive,
             List.columnFlags,
             List.doubleClickToActivate,

@@ -186,4 +186,142 @@ final class GroupingAndShellTests: XCTestCase {
         XCTAssertThrowsError(try ShellIntegration.exportLine(for: "bad; rm -rf /"))
         XCTAssertThrowsError(try ShellIntegration.profileFlag(for: "bad name"))
     }
+
+    // A leftover bare "agent" profile and the agent-<personal> twin point at the same role, both
+    // hand-written: the twin is shown even though the bare one comes first, and the row lists both.
+    func testHandWrittenAgentTwinPreferredOverLeftoverForSameRole() {
+        let groups = ProfileGrouping.group(ProfileGrouping.classify([
+            profile("alpha-dev", "operator", "123456789012", "Dev"),
+            profile("agent", "agent", "123456789012", "Dev"),
+            profile("agent-alpha-dev", "agent", "123456789012", "Dev"),
+        ], config: makeConfig()))
+        let role = groups.first?.roles.first
+        XCTAssertEqual(role?.readOnlyProfileName, "agent-alpha-dev")
+        XCTAssertEqual(role?.operatorProfileName, "alpha-dev")
+        XCTAssertEqual(role?.readOnlyDuplicateNames, ["agent", "agent-alpha-dev"])
+        XCTAssertEqual(role?.operatorDuplicateNames, [])
+    }
+
+    // Two hand-written Personal profiles for one role: the one whose Agent twin exists is shown.
+    func testHandWrittenPersonalMatchingTwinPreferred() {
+        let groups = ProfileGrouping.group(ProfileGrouping.classify([
+            profile("legacy-dev", "operator", "123456789012", "Dev"),
+            profile("alpha-dev", "operator", "123456789012", "Dev"),
+            profile("agent-alpha-dev", "agent", "123456789012", "Dev"),
+        ], config: makeConfig()))
+        let role = groups.first?.roles.first
+        XCTAssertEqual(role?.operatorProfileName, "alpha-dev")
+        XCTAssertEqual(role?.operatorDuplicateNames, ["legacy-dev", "alpha-dev"])
+        XCTAssertEqual(role?.readOnlyDuplicateNames, [])
+    }
+
+    // The generated "-ro" naming counts as a twin too.
+    func testRoSuffixTwinPreferred() {
+        let groups = ProfileGrouping.group(ProfileGrouping.classify([
+            profile("old-agent", "agent", "123456789012", "Admin"),
+            profile("alpha-admin-ro", "agent", "123456789012", "Admin"),
+            profile("alpha-admin", "operator", "123456789012", "Admin"),
+        ], config: makeConfig()))
+        XCTAssertEqual(groups.first?.roles.first?.readOnlyProfileName, "alpha-admin-ro")
+    }
+
+    // No twin by name: keep ~/.aws/config order, not alphabetical order.
+    func testDuplicatesWithoutTwinKeepFileOrder() {
+        let groups = ProfileGrouping.group(ProfileGrouping.classify([
+            profile("zeta", "agent", "123456789012", "Admin"),
+            profile("beta", "agent", "123456789012", "Admin"),
+            profile("personal", "operator", "123456789012", "Admin"),
+        ], config: makeConfig()))
+        let role = groups.first?.roles.first
+        XCTAssertEqual(role?.readOnlyProfileName, "zeta")
+        XCTAssertEqual(role?.readOnlyDuplicateNames, ["zeta", "beta"])
+    }
+
+    func testIsAgentTwin() {
+        XCTAssertTrue(ProfileGrouping.isAgentTwin(agent: "agent-alpha-dev", personal: "alpha-dev"))
+        XCTAssertTrue(ProfileGrouping.isAgentTwin(agent: "alpha-dev-ro", personal: "alpha-dev"))
+        XCTAssertFalse(ProfileGrouping.isAgentTwin(agent: "agent", personal: "alpha-dev"))
+    }
+
+    func testDuplicateProfilesHelpText() {
+        XCTAssertEqual(
+            UIText.List.duplicateProfilesHelp(tierLabel: "Agent", names: ["agent", "agent-alpha-dev"], shown: "agent-alpha-dev"),
+            "2 Agent profiles use this role: agent, agent-alpha-dev. Showing agent-alpha-dev. Remove the extra ones from ~/.aws/config if you no longer need them.")
+    }
+
+    // The shown twin's own region is used, not the region of an earlier duplicate in the file.
+    func testShownTwinKeepsItsOwnRegion() {
+        let groups = ProfileGrouping.group(ProfileGrouping.classify([
+            AWSProfile(name: "alpha-dev", credentialName: "operator", accountID: "123456789012", roleName: "Dev", region: "us-east-2"),
+            AWSProfile(name: "agent", credentialName: "agent", accountID: "123456789012", roleName: "Dev", region: "us-east-1"),
+            AWSProfile(name: "agent-alpha-dev", credentialName: "agent", accountID: "123456789012", roleName: "Dev", region: "eu-west-1"),
+        ], config: makeConfig()))
+        let role = groups.first?.roles.first
+        XCTAssertEqual(role?.readOnlyProfileName, "agent-alpha-dev")
+        XCTAssertEqual(role?.readOnlyRegion, "eu-west-1")
+        XCTAssertEqual(role?.operatorRegion, "us-east-2")
+        XCTAssertEqual(role?.region, "eu-west-1")
+    }
+
+    // A shown profile with no region of its own falls back to the role's region.
+    func testTierRegionFallsBackToRoleRegion() {
+        let groups = ProfileGrouping.group(ProfileGrouping.classify([
+            AWSProfile(name: "alpha-dev", credentialName: "operator", accountID: "123456789012", roleName: "Dev", region: "us-east-2"),
+            AWSProfile(name: "agent-alpha-dev", credentialName: "agent", accountID: "123456789012", roleName: "Dev"),
+        ], config: makeConfig()))
+        let role = groups.first?.roles.first
+        XCTAssertEqual(role?.readOnlyRegion, "us-east-2")
+        XCTAssertEqual(role?.operatorRegion, "us-east-2")
+    }
+
+    // The app-owned [default] (active-default block) mirrors the active profile. It is neither shown in
+    // place of that profile nor counted as a duplicate, and it does not land in "Other profiles".
+    func testManagedActiveDefaultIsNotShownOrCountedAsDuplicate() {
+        let text = """
+        [profile alpha-dev]
+        credential_process = /usr/local/bin/creds get --credential operator --account 123456789012 --role Dev
+        region = us-east-2
+
+        [profile agent-alpha-dev]
+        credential_process = /usr/local/bin/creds get --credential agent --account 123456789012 --role Dev
+        region = us-east-2
+
+        \(ActiveDefault.beginMarker())
+        # active: agent-alpha-dev
+        [default]
+        credential_process = /usr/local/bin/creds get --credential agent --account 123456789012 --role Dev
+        region = us-west-2
+        \(ActiveDefault.endMarker())
+        """
+        let listing = ProfileGrouping.listing(AWSConfigParser.parse(text), config: makeConfig(),
+                                              managedProfileNames: ManagedConfigBlock.managedProfileNames(in: text))
+        let role = listing.managed.first?.roles.first
+        XCTAssertEqual(role?.readOnlyProfileName, "agent-alpha-dev")
+        XCTAssertEqual(role?.readOnlyDuplicateNames, [])
+        XCTAssertEqual(role?.readOnlyRegion, "us-east-2")
+        XCTAssertTrue(role?.readOnlyIsHandWritten ?? false)
+        XCTAssertFalse(listing.unmanaged.map(\.name).contains("default"))
+    }
+
+    // A [default] the user wrote outside the markers is their own profile and still counts.
+    func testHandWrittenDefaultStillCountsAsDuplicate() {
+        let text = """
+        [default]
+        credential_process = /usr/local/bin/creds get --credential agent --account 123456789012 --role Dev
+
+        [profile agent-alpha-dev]
+        credential_process = /usr/local/bin/creds get --credential agent --account 123456789012 --role Dev
+        """
+        let listing = ProfileGrouping.listing(AWSConfigParser.parse(text), config: makeConfig(),
+                                              managedProfileNames: ManagedConfigBlock.managedProfileNames(in: text))
+        XCTAssertEqual(listing.managed.first?.roles.first?.readOnlyDuplicateNames, ["default", "agent-alpha-dev"])
+    }
+
+    // Profile names can embed an account id, so the duplicate tooltip masks 12-digit runs.
+    func testDuplicateProfilesHelpMasksAccountIDs() {
+        let help = UIText.List.duplicateProfilesHelp(tierLabel: "Agent", names: ["agent", "agent-123456789012-dev"],
+                                                     shown: "agent-123456789012-dev")
+        XCTAssertFalse(help.contains("123456789012"))
+        XCTAssertTrue(help.contains("agent-<acct>-dev"))
+    }
 }
