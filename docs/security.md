@@ -1,7 +1,7 @@
 # Security model
 
 The deep reference for how credsd-app protects credentials and your config. The main
-[`README.md`](../README.md) gives the short version; this file is the full account.
+[`README.md`](https://github.com/Qbandev/credsd-app#readme) gives the short version; this file is the full account.
 
 - **No lasting secrets.** credsd-app never reads, logs, stores or displays access keys or session
   tokens; credentials reach tools exclusively through credsd's `credential_process`. The one
@@ -105,7 +105,7 @@ exact settings are in [releasing.md](releasing.md).
   `GITHUB_TOKEN`, with no package manager or third-party release tooling.
 - **Secret scanning with push protection**, so a pushed credential is blocked or flagged.
 - **Private vulnerability reporting.** Reports go through the Security tab, as
-  [SECURITY.md](../SECURITY.md) describes.
+  [SECURITY.md](https://github.com/Qbandev/credsd-app/blob/main/SECURITY.md) describes.
 
 ## Shell variables that override the active profile
 

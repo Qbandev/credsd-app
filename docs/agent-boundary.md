@@ -1,7 +1,14 @@
 # Agent boundary (recommended)
 
+**In short:** the Agent tier is only as read-only as the boundary on its credsd credential. This repo
+ships one example boundary,
+[`examples/agent-boundary-readonly.example.json`](https://github.com/Qbandev/credsd-app/blob/main/examples/agent-boundary-readonly.example.json).
+It is a starting point, not a policy for your organization. Review it against your own accounts and
+apply it yourself. The app calls the boundary **Policy** (Settings → Profiles → Policy). Until one
+is set, Settings shows "No policy yet. Agent can do everything its role allows."
+
 This is the deep reference for the **Agent** tier's security boundary. The main
-[`README.md`](../README.md) summarises it; this file explains exactly what the boundary does, what it
+[`README.md`](https://github.com/Qbandev/credsd-app#readme) summarises it; this file explains exactly what the boundary does, what it
 does **not** stop, and how to set it with `creds`.
 
 ## What a boundary is
@@ -51,8 +58,14 @@ secret access) without touching your Personal tier.
 
 ## Setting a boundary
 
-credsd-app **never sets, replaces or removes a boundary** and ships **no org-specific policy**. You
-manage boundaries yourself with credsd 0.3.0:
+credsd-app ships **no org-specific policy** and never sets a boundary on its own. You set it in one of
+two ways, and both run `creds boundary set` under the hood:
+
+- **In the app.** **Settings → Profiles → Policy** has **Save template…** (writes the example policy
+  below so you can edit it), **Load policy JSON…** (checks the file locally, then applies it), and
+  **Remove…** (asks you to confirm first). Agent must be signed in, because creds checks the policy
+  with AWS using that session.
+- **With creds directly**, using credsd 0.3.0:
 
 ```bash
 creds boundary set --credential <agent credential name> --policy file://<path-to-policy.json>
@@ -82,12 +95,12 @@ configured, the boundary is simply not applicable (never amber).
 ## The example policy
 
 A ready-to-adapt example policy (v2.2) lives at
-[`examples/agent-boundary-readonly.example.json`](../examples/agent-boundary-readonly.example.json): an
+[`examples/agent-boundary-readonly.example.json`](https://github.com/Qbandev/credsd-app/blob/main/examples/agent-boundary-readonly.example.json): an
 `Allow` list of control-plane metadata reads, plus an explicit `Deny` list that carves out the
 data-plane and secret reads a broad `Describe*` / `List*` / `Get*` allow would otherwise sweep in.
 On AWS an explicit `Deny` always wins, so the `Deny` block holds no matter how the allow wildcards
-expand. Review it against your own accounts before you use it. It is **applied by you with the
-command above — not applied automatically by credsd-app.** When you run `creds boundary set`, creds
+expand. Review it against your own accounts before you use it. It is **applied by you, in Settings or
+with the command above. credsd-app never applies it automatically.** When you run `creds boundary set`, creds
 checks the policy with AWS before it is stored.
 
 **Allowed by design.** The `Allow` list is read-only reads of control-plane configuration **and**

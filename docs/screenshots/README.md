@@ -1,6 +1,6 @@
 # Screenshots
 
-The images the main `README.md` embeds live here. They are rendered on a Mac and committed by the
+The images the README and the docs embed live here. They are rendered on a Mac and committed by the
 owner — never generated on Linux (the SwiftUI app does not build there), and never committed as
 placeholders.
 
@@ -16,7 +16,7 @@ variants this folder needs into `docs/screenshots/`. Review them, then commit.
 The renders use **fake fixture data only** (fictional account names, example portal URLs, a fake
 device code) — never a real account ID, SSO start URL, or secret.
 
-Files the README references:
+Files the README and docs reference:
 
 | File | Screen |
 |---|---|
