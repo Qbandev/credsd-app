@@ -5,11 +5,13 @@
 # A release is authorized by the owner's signed v* tag (scripts/verify-release-tag.sh). This gate
 # checks the commits that tag would publish. The range is
 #
-#   (highest vX.Y.Z tag reachable from the release commit that has a PUBLISHED GitHub release,
-#    or v0.0.0) .. (release commit)
+#   (highest vX.Y.Z tag reachable from the release commit that has a PUBLISHED GitHub release and
+#    an SSH signature from a key in RELEASE_SIGNING_KEYS, or a listed pre-signing release such as
+#    v0.0.0 or v0.1.0) .. (release commit)
 #
-# A tag whose release failed or was never published does not count as a base, so a burned version
-# never lets later releases skip the commits behind it.
+# An unsigned tag, or a tag whose release failed or was never published, does not count as a base,
+# so neither a burned version nor a release published outside the workflow lets later releases skip
+# the commits behind it.
 #
 # and it walks the first-parent chain of that range. Each first-parent commit must be one of:
 #
@@ -56,6 +58,7 @@
 #                        contents: read, pull-requests: read and checks: read.
 #   RELEASE_COMMIT       the commit to release (default HEAD)
 #   RELEASE_TAG          the tag being released, if any. It is never used as the previous tag.
+#   RELEASE_SIGNING_KEYS the trusted SSH public keys, used to check that an earlier tag is signed
 #
 # Refs (official):
 #   GitHub Docs, About merge methods on GitHub:
@@ -78,6 +81,17 @@ readonly RELEASE_BRANCH="main"
 
 # The well-known empty git tree object (git hash-object -t tree /dev/null on a SHA-1 repo).
 readonly EMPTY_TREE_OID="4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
+# Releases cut before signed release tags existed. They may serve as the gate's base without a
+# signature. Never add a tag here that was created after signed tags were introduced.
+readonly LEGACY_RELEASE_TAGS=" v0.0.0 v0.1.0 "
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+readonly SCRIPT_DIR
+
+is_legacy_release_tag() {
+    [[ "$LEGACY_RELEASE_TAGS" == *" $1 "* ]]
+}
 
 is_valid_release_version() {
     [[ "$1" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
@@ -258,16 +272,33 @@ release_published() {
     [ "$draft" = "false" ]
 }
 
-# previous_tag REL: the base of the release range. It is the highest candidate tag with a published
-# release, or the v0.0.0 bootstrap tag. A tag whose release failed (a burned version) or was never
-# published is skipped, so the commits behind it are still checked.
+# tag_signed_ok TAG: TAG carries an SSH signature from a key in RELEASE_SIGNING_KEYS
+# (scripts/verify-release-tag.sh --signature-only). A missing variable or any error counts as "not
+# signed", which again only moves the base further back.
+tag_signed_ok() {
+    RELEASE_SIGNING_KEYS="${RELEASE_SIGNING_KEYS:-}" "${SCRIPT_DIR}/verify-release-tag.sh" --signature-only "$1" >/dev/null 2>&1
+}
+
+# previous_tag REL: the base of the release range, the highest candidate tag that is either
+#   - one of LEGACY_RELEASE_TAGS: the v0.0.0 bootstrap tag, or a release cut before signed tags existed
+#     (it must still have a published release, except v0.0.0), or
+#   - a tag with a published release AND an SSH signature from a key in RELEASE_SIGNING_KEYS.
+# A published release alone proves nothing: anyone with write access can publish one by API. So an
+# unsigned tag, or a signed tag whose release failed or was never published, is skipped, and the
+# commits behind it are still checked.
 previous_tag() {
     local t
     while IFS= read -r t; do
         [ -n "$t" ] || continue
-        if [ "$t" = "v0.0.0" ] || release_published "$t"; then
-            printf '%s\n' "$t"
-            return 0
+        if [ "$t" = "v0.0.0" ]; then
+            printf '%s\n' "$t"; return 0
+        fi
+        if is_legacy_release_tag "$t"; then
+            if release_published "$t"; then printf '%s\n' "$t"; return 0; fi
+            continue
+        fi
+        if release_published "$t" && tag_signed_ok "$t"; then
+            printf '%s\n' "$t"; return 0
         fi
     done < <(candidate_tags "$1")
 }
@@ -666,8 +697,9 @@ self_test() {
             fi
         }
         # Published releases are a fixture: release_published reads PUBLISHED instead of the API.
-        PUBLISHED=" "
+        PUBLISHED=" "; SIGNED=" "
         release_published() { [[ "$PUBLISHED" == *" $1 "* ]]; }
+        tag_signed_ok() { [[ "$SIGNED" == *" $1 "* ]]; }
         c 'chore: root'
         expect_range "range: no tag at all fails closed" "fail" HEAD
         git tag v0.0.0; root="$(git rev-parse HEAD)"
@@ -683,14 +715,23 @@ self_test() {
         git tag v0.1.2
         RELEASE_TAG=v0.1.2 expect_range "range: a burned tag (no published release) is skipped" "$first" HEAD
         PUBLISHED=" v0.1.0 v0.1.1 "
-        RELEASE_TAG=v0.1.2 expect_range "range: the highest published release is the base" "$second" HEAD
+        RELEASE_TAG=v0.1.2 expect_range "range: an unsigned published tag never becomes the base" "$first" HEAD
+        SIGNED=" v0.1.1 "
+        RELEASE_TAG=v0.1.2 expect_range "range: the highest signed, published release is the base" "$second" HEAD
+        PUBLISHED=" v0.1.0 "
+        RELEASE_TAG=v0.1.2 expect_range "range: a signed tag without a published release is skipped" "$first" HEAD
+        PUBLISHED=" v0.1.0 v0.1.1 "
         git tag v9.9; git tag v5.0.0-rc.1
         RELEASE_TAG=v0.1.2 expect_range "range: malformed tags are ignored" "$second" HEAD
         git checkout -q -b side; c 'fix: side'; git tag v0.1.5; git checkout -q main
         git merge -q --no-ff -m 'Merge pull request #9 from owner/side' side
         c 'fix: after the merge'
-        PUBLISHED=" v0.1.0 v0.1.1 v0.1.5 "
-        expect_range "range: a published tag off the first-parent chain fails closed" "fail" HEAD
+        PUBLISHED=" v0.1.0 v0.1.1 v0.1.5 "; SIGNED=" v0.1.1 v0.1.5 "
+        expect_range "range: a signed, published tag off the first-parent chain fails closed" "fail" HEAD
+        PUBLISHED=" v0.1.1 "
+        expect_range "range: a legacy tag still needs a published release" "$root" "$first"
+        PUBLISHED=" v0.1.0 "
+        expect_range "range: a legacy tag with a published release needs no signature" "$first" "$second"
         [ "$rfail" -eq 0 ]
     ); then :; else fails=1; fi
     rm -rf "$tmp"

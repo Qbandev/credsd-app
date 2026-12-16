@@ -1,4 +1,6 @@
-# Trusted release signing keys for credsd-app, in ssh-keygen allowed signers format.
-# Every v* release tag must be signed by one of these keys. The RELEASE_SIGNING_KEYS Actions variable
-# lists the same keys. Change both together. How to verify a tag: docs/releasing.md
+# Release signing keys for credsd-app, in ssh-keygen allowed signers format.
+# This file is a convenience copy, not a trust anchor: anyone who can merge to main could change it.
+# Every key here must also be an SSH signing key on the owner's GitHub account, which is what users
+# verify against: https://api.github.com/users/Qbandev/ssh_signing_keys
+# The RELEASE_SIGNING_KEYS Actions variable lists the same keys. How to verify a tag: docs/releasing.md
 credsd-app-release namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKJzofyCLa6eskZQiiSvBnMIhrpvmgHZ/KOoBfkgGaRM

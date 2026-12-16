@@ -112,7 +112,7 @@ jobs:
         run: ./scripts/verify-release-tag.sh "$TAG"
 
       - name: Gate the commits since the previous release
-        # Each first-parent commit since the previous v* tag is a GitHub web-flow merge of a merged pull
+        # Each first-parent commit since the last signed, published release is a GitHub web-flow merge of a merged pull
         # request with green required checks, bringing in only GitHub-verified commits (any signer),
         # or a verified owner-authored direct commit. Also checks the v0.0.0 bootstrap baseline.
         env:
@@ -121,6 +121,9 @@ jobs:
           RELEASE_OWNER_LOGIN: ${{ github.repository_owner }}
           RELEASE_COMMIT: ${{ steps.resolve.outputs.commit }}
           RELEASE_TAG: ${{ steps.resolve.outputs.tag }}
+          # An earlier tag counts as the base only if it is signed by one of these keys (or is a listed
+          # pre-signing release).
+          RELEASE_SIGNING_KEYS: ${{ vars.RELEASE_SIGNING_KEYS }}
         run: ./scripts/gate-release-commits.sh
 
       - name: Compute the version

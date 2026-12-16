@@ -23,6 +23,7 @@
 #
 # Usage:
 #   ./scripts/verify-release-tag.sh vX.Y.Z      verify the tag (needs git, ssh-keygen, the tag and MAIN_REF)
+#   ./scripts/verify-release-tag.sh --signature-only vX.Y.Z   only check 1 to 3 (used by the commit gate)
 #   ./scripts/verify-release-tag.sh --self-test run the offline table with throwaway keys (no network)
 #
 # Env:
@@ -65,6 +66,12 @@ allowed_signers_from_keys() {
             echo "FAIL: RELEASE_SIGNING_KEYS has a line that is not an SSH public key (type '${type}'). Use one 'ssh-ed25519 AAAA...' key per line." >&2
             return 1
         fi
+        # The pattern above only checks the shape. ssh-keygen must also parse the key, so a truncated
+        # or corrupt key fails here instead of being skipped by ssh-keygen during verification.
+        if ! printf '%s %s\n' "$type" "$blob" | ssh-keygen -l -f - >/dev/null 2>&1; then
+            echo "FAIL: RELEASE_SIGNING_KEYS has a '${type}' line that ssh-keygen cannot parse. Fix or remove it." >&2
+            return 1
+        fi
         printf '%s namespaces="git" %s %s\n' "$RELEASE_PRINCIPAL" "$type" "$blob"
         n=$((n + 1))
     done
@@ -76,8 +83,11 @@ tag_message() {
     git cat-file tag "$1" | sed '1,/^$/d' | sed '/^-----BEGIN SSH SIGNATURE-----$/,$d'
 }
 
-verify_tag() {
-    local tag="$1" kind name commit head main signers out rc allow_major=0 want got tmpdir
+# verify_tag_signature TAG: TAG is a strict vX.Y.Z annotated tag, its tag object carries the same
+# name, and it has an SSH signature from a key in RELEASE_SIGNING_KEYS. The commit gate also uses this
+# (--signature-only) to decide whether an earlier release tag may serve as its base.
+verify_tag_signature() {
+    local tag="$1" kind name signers out rc want tmpdir
     want="${tag#v}"
     if ! [[ "$tag" == v* ]] || ! is_valid_release_version "$want"; then
         echo "FAIL: '${tag}' is not a strict vMAJOR.MINOR.PATCH release tag." >&2; return 1
@@ -103,6 +113,12 @@ verify_tag() {
         return 1
     fi
     echo "OK: ${tag} is signed by a trusted release key."
+}
+
+verify_tag() {
+    local tag="$1" commit head main out rc allow_major=0 want got
+    want="${tag#v}"
+    verify_tag_signature "$tag" || return 1
 
     commit="$(git rev-parse --verify "refs/tags/${tag}^{commit}")"
     head="$(git rev-parse --verify HEAD)"
@@ -172,6 +188,20 @@ self_test() {
         expect "reject: tag signed by a key that is not trusted" 1 v0.1.0 "$KB"
         expect "reject: a malformed line next to a valid key fails closed" 1 v0.1.0 "$(printf '%s\nnot-a-key AAAA\n' "$KA")"
         expect "reject: allowed_signers options are not accepted in the variable" 1 v0.1.0 "cert-authority $KA"
+        expect "reject: a valid key plus a truncated key of the right shape fails closed" 1 v0.1.0 "$(printf '%s\nssh-ed25519 AAAA\n' "$KA")"
+        expect "reject: a corrupt key of the right shape alone fails closed" 1 v0.1.0 "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBroken"
+        sig() {  # desc expected tag keys: the --signature-only check the commit gate uses
+            local got
+            if ( RELEASE_SIGNING_KEYS="$4" verify_tag_signature "$3" ) >/dev/null 2>&1; then got=0; else got=1; fi
+            if [ "$got" -ne "$2" ]; then
+                echo "SELF-TEST FAIL: $1 -- expected=$2 got=$got [0=accept,1=reject]" >&2; tfail=1
+            else
+                echo "ok: $1"
+            fi
+        }
+        git commit -q --allow-empty -m 'docs: later'
+        sig "accept: signature-only check passes for a trusted tag off HEAD" 0 v0.1.0 "$KA"
+        sig "reject: signature-only check fails for an untrusted signer" 1 v0.1.0 "$KB"
         expect "reject: malformed tag name" 1 v0.1 "$KA"
 
         fresh; git tag -a v0.1.0 -m v0.1.0
@@ -209,7 +239,8 @@ self_test() {
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     case "${1:-}" in
         --self-test) self_test ;;
+        --signature-only) [ -n "${2:-}" ] || { echo "usage: $0 --signature-only vX.Y.Z" >&2; exit 1; }; verify_tag_signature "$2" ;;
         v*) verify_tag "$1" ;;
-        *) echo "usage: $0 vX.Y.Z | --self-test" >&2; exit 1 ;;
+        *) echo "usage: $0 vX.Y.Z | --signature-only vX.Y.Z | --self-test" >&2; exit 1 ;;
     esac
 fi

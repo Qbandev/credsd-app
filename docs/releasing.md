@@ -13,8 +13,9 @@ How releases are cut, what the release workflow checks, and the one-time reposit
 - The release zip gets a build provenance attestation, so anyone can check where it came from.
 - That check runs inside this repository, so it binds the official workflow, not every writer. No
   GitHub setting stops an account with write access, or a tool acting for it, from pushing a tag on
-  another branch whose workflow skips the check and publishes. So users should check the signed tag
-  and the attestation themselves, as described under **Verify a release**.
+  another branch whose workflow skips the check and publishes. So users should check the signed tag,
+  against the signing keys on the owner's GitHub account, and the attestation themselves, as
+  described under **Verify a release**.
 
 ## Cut a release
 
@@ -58,9 +59,11 @@ runs three jobs. Each holds only the permission it needs.
   main's first-parent history, and the tag name must equal the computed version. It fails closed if
   the variable is missing or has no valid key.
 - [scripts/gate-release-commits.sh](https://github.com/Qbandev/credsd-app/blob/main/scripts/gate-release-commits.sh):
-  checks every commit since the last published release. A v* tag whose release failed or was
-  never published is not a starting point, so the commits behind a burned version are still
-  checked. v0.0.0 is the starting point before the first release.
+  checks every commit since the last release whose tag is signed by a key in RELEASE_SIGNING_KEYS
+  and has a published GitHub release. An unsigned tag, or a tag whose release failed or was never
+  published, is not a starting point, so neither a burned version nor a release published outside
+  the workflow hides the commits behind it. The releases from before signed tags, v0.0.0 and
+  v0.1.0, are listed in the script as the only exceptions.
   - Each merge on main must be a GitHub-verified "Create a merge commit" merge by GitHub web-flow,
     linked to a merged pull request into main, with every required status check of main green on
     the pull request head, and with a tree equal to a clean merge of its parents.
@@ -97,22 +100,43 @@ it, from publishing a release. So do not trust a release only because it is on t
 Check two things, which only the owner's signing key and this repository's release workflow can
 produce.
 
-1. **The tag is signed by the owner.** The trusted public key is published in
-   [.github/release-signers](https://github.com/Qbandev/credsd-app/blob/main/.github/release-signers).
-   Read it from main, not from the tag you are checking, and if you want a second source, compare it
-   with the owner's SSH signing keys on GitHub (gh api users/Qbandev/ssh_signing_keys).
+**The trust anchor is the owner's GitHub account, not this repository.** The file
+[.github/release-signers](https://github.com/Qbandev/credsd-app/blob/main/.github/release-signers)
+lists the release keys for convenience, but anyone who can merge to main could change it. It is not
+a trust anchor on its own. Always check keys against the SSH signing keys on the owner's account,
+which GitHub publishes for anyone to read
+([GitHub REST API: SSH signing keys](https://docs.github.com/en/rest/users/ssh-signing-keys)).
+
+1. **List the owner's signing keys from GitHub** and note their fingerprints. No login is needed.
+
+   ~~~sh
+   curl -s https://api.github.com/users/Qbandev/ssh_signing_keys | jq -r '.[].key' | ssh-keygen -lf -
+   ~~~
+
+   With the GitHub CLI, gh api users/Qbandev/ssh_signing_keys --jq '.[].key' gives the same keys.
+
+2. **Check the repository file against them.** Every fingerprint here must be in the list from
+   step 1. If one is not, stop and do not trust the release.
 
    ~~~sh
    git fetch origin main --tags
-   git show origin/main:.github/release-signers > /tmp/credsd-app-release-signers
-   git -c gpg.ssh.allowedSignersFile=/tmp/credsd-app-release-signers verify-tag vX.Y.Z
-   rm /tmp/credsd-app-release-signers
+   git show origin/main:.github/release-signers | grep -v '^#' | cut -d' ' -f3,4 | ssh-keygen -lf -
    ~~~
 
-   It must print Good "git" signature for credsd-app-release. "No principal matched" means the tag
-   was signed by a key that is not trusted.
+3. **Verify the tag against the keys from GitHub**, not against the repository file.
 
-2. **The zip was built from that tag by the release workflow.**
+   ~~~sh
+   curl -s https://api.github.com/users/Qbandev/ssh_signing_keys \
+     | jq -r '.[] | "credsd-app-release namespaces=\"git\" " + .key' > /tmp/credsd-app-signers
+   git -c gpg.ssh.allowedSignersFile=/tmp/credsd-app-signers verify-tag vX.Y.Z
+   rm /tmp/credsd-app-signers
+   ~~~
+
+   It must print Good "git" signature for credsd-app-release, and the key fingerprint it shows must
+   be one from step 1 and step 2. "No principal matched" means the tag was signed by a key that is
+   not on the owner's account.
+
+4. **Check that the zip was built from that tag by the release workflow.**
 
    ~~~sh
    shasum -a 256 -c credsd-app-vX.Y.Z-macos-arm64.zip.sha256
@@ -120,6 +144,12 @@ produce.
      --source-ref refs/tags/vX.Y.Z \
      --signer-workflow Qbandev/credsd-app/.github/workflows/release.yml
    ~~~
+
+What is left. These checks are as strong as the owner's GitHub account. GitHub lets a token with the
+write:ssh_signing_key scope, or a GitHub App given the "SSH signing keys" user permission, add a
+signing key to an account. A tool holding such access for the owner could add its own key and then
+sign a tag that passes. The owner should not grant that access to any tool, and a new key on the
+account would show up in step 1. If the owner retires a key, tags signed with it no longer verify this way.
 
 The app itself is only ad-hoc signed, as [install.md](install.md) explains.
 
@@ -137,8 +167,9 @@ The app itself is only ad-hoc signed, as [install.md](install.md) explains.
    can change it.
 
    Keep [.github/release-signers](https://github.com/Qbandev/credsd-app/blob/main/.github/release-signers)
-   in step: it lists the same keys in allowed signers format, so users can verify tags themselves.
-   Change both together, the file through a pull request.
+   in step: it lists the same keys in allowed signers format. Every release key must also be an SSH
+   signing key on the owner's GitHub account, because that account is what users verify against.
+   Change all three together, the file through a pull request.
 
 2. **A second key** (another device). Put one public key per line. Blank lines and lines starting
    with # are ignored, and any other line that is not a plain SSH public key fails the release, so a
@@ -153,8 +184,9 @@ The app itself is only ad-hoc signed, as [install.md](install.md) explains.
    gh variable set RELEASE_SIGNING_KEYS -R Qbandev/credsd-app < release-signing-keys.txt
    ~~~
 
-   Also add the key as a signing key on your GitHub account, so your commits from that device show
-   as verified. To retire a device, remove its line.
+   Add the key to .github/release-signers too, and as an SSH signing key on your GitHub account. That
+   is required: users verify release tags against the signing keys on your account. To retire a
+   device, remove its line from the variable and the file, and its key from your account.
 
 3. **Rulesets and settings** (already in place for this repository):
    - main: signed commits, no force push, no deletion, pull request required with Merge as the only

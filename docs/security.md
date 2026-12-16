@@ -98,15 +98,22 @@ exact settings are in [releasing.md](releasing.md).
 - **Immutable releases.** Once published, a release's tag and assets cannot be changed or replaced.
 - **Owner-signed release tags.** Merging to `main` publishes nothing. A release runs only for a
   `vX.Y.Z` tag signed with one of the owner's SSH keys listed in the `RELEASE_SIGNING_KEYS` Actions
-  variable, on `main`, and named after the computed version (`scripts/verify-release-tag.sh`). The
-  same public keys are published in `.github/release-signers`. No GitHub setting stops an account
-  with write access from publishing a release some other way, so users should check the signed tag
-  and the attestation as [releasing.md](releasing.md#verify-a-release-users) describes.
+  variable, on `main`, and named after the computed version (`scripts/verify-release-tag.sh`).
+  Each key in that variable is checked with `ssh-keygen`, and any bad line fails the release.
+- **Trust anchor outside the repository.** No GitHub setting stops an account with write access from
+  publishing a release some other way, and anyone who can merge to `main` could change
+  `.github/release-signers`. So that file is not a trust anchor on its own. Users verify the tag
+  against the SSH signing keys on the owner's GitHub account
+  ([GitHub REST API](https://docs.github.com/en/rest/users/ssh-signing-keys)) and check the build
+  attestation, as [releasing.md](releasing.md#verify-a-release-users) describes. What is left: a
+  token or GitHub App allowed to add signing keys to the owner's account could add its own.
 - **Release commit gate.** `scripts/gate-release-commits.sh` checks every commit since the last
-  published release: each merge comes from a merged pull request with green required checks, and every commit
-  it brings in is GitHub-verified.
+  release whose tag is signed by a trusted key and has a published release (or one of the listed
+  releases from before signed tags): each merge comes from a merged pull request with green required
+  checks, and every commit it brings in is GitHub-verified.
 - **Build provenance.** Each release zip has a GitHub artifact attestation. Check it with
-  `gh attestation verify <zip> -R Qbandev/credsd-app`.
+  `gh attestation verify <zip> -R Qbandev/credsd-app --source-ref refs/tags/vX.Y.Z --signer-workflow
+  Qbandev/credsd-app/.github/workflows/release.yml`.
 - **SHA-pinned actions and least-privilege tokens.** Every action is pinned to a full commit SHA, and
   the CI container image to a digest. Workflows start from `permissions: {}`, and only the job that
   publishes a release gets `contents: write`, plus the `id-token` and `attestations` write it needs
