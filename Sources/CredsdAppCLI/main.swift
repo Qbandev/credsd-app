@@ -35,17 +35,6 @@ func emitError(_ text: String) {
     FileHandle.standardError.write(Data((AccountMasker.maskTwelveDigitIDs(in: text) + "\n").utf8))
 }
 
-/// Runs `aws --version` with the vetted aws path and returns its trimmed output (stdout, or stderr
-/// for older AWS CLIs that print the version there), or nil on failure. A short timeout so a wedged
-/// binary cannot hang `doctor`.
-func awsVersionOutput(_ path: String) -> String? {
-    guard let result = try? SystemCommandRunner().run(CommandSpec(executable: path, arguments: ["--version"], timeout: 10)),
-          result.succeeded else { return nil }
-    let stdout = result.standardOutput.trimmingCharacters(in: .whitespacesAndNewlines)
-    let stderr = result.standardError.trimmingCharacters(in: .whitespacesAndNewlines)
-    return stdout.isEmpty ? (stderr.isEmpty ? nil : stderr) : stdout
-}
-
 /// The `admin` group's members other than the current user (multi-admin warning). A Homebrew
 /// prefix is only as trustworthy as the set of people who can write it; when others are in `admin`,
 /// `doctor` warns. Returns an empty list when there is no `admin` group (e.g. on Linux).
@@ -97,8 +86,9 @@ func doctor() throws {
     // prefix). Refresh roles uses the AWS CLI for IAM Identity Center discovery, so a shadowed or
     // rejected aws is as important to diagnose as a missing creds.
     emit("AWS CLI path: \(context.awsPath ?? "none (no safe aws binary found)")")
-    if let awsPath = context.awsPath {
-        emit("AWS CLI version: \(awsVersionOutput(awsPath) ?? "unknown (aws did not respond)")")
+    let awsVersion = context.awsPath.flatMap { AwsCliVersion.read(awsPath: $0, runner: SystemCommandRunner()) }
+    if context.awsPath != nil {
+        emit("AWS CLI version: \(awsVersion ?? "unknown (aws did not respond)")")
     }
     emit("AWS CLI locations checked (in order):")
     let awsLookup = context.awsLookup
@@ -143,7 +133,8 @@ func doctor() throws {
     }
     emit("")
 
-    let report = Preflight.run(config: context.config, health: context.backend.health(), credsVersionOutput: credsVersion)
+    let report = Preflight.run(config: context.config, health: context.backend.health(),
+                               credsVersionOutput: credsVersion, awsVersionOutput: awsVersion)
     for item in report.items {
         emit("[\(item.passed ? "ok  " : "FAIL")] \(item.title): \(item.detail)")
     }

@@ -57,11 +57,15 @@ struct FirstRunView: View {
         // the fixture facts instead of the seeded wizard state.
         let credsFound = state.credsFound || (PanelRenderMode.isSnapshot && model.setupFacts.credsFound)
         let awsFound = state.awsFound || (PanelRenderMode.isSnapshot && model.setupFacts.awsFound)
+        let credsIssue = credsFound ? ToolVersionIssue.creds(state.credsVersionOutput ?? model.setupFacts.credsVersion) : nil
+        let awsIssue = awsFound ? ToolVersionIssue.aws(state.awsVersionOutput ?? model.setupFacts.awsVersion) : nil
         return VStack(alignment: .leading, spacing: 6) {
-            toolRow(found: credsFound, name: UIText.Wizard.Setup.credsName, hint: UIText.Wizard.Setup.credsHint)
-            toolRow(found: awsFound, name: UIText.Wizard.Setup.awsName, hint: UIText.Wizard.Setup.awsHint)
-            if !(credsFound && awsFound) {
-                Text(UIText.Wizard.Setup.installMissing)
+            toolRow(found: credsFound, name: UIText.Wizard.Setup.credsName, hint: UIText.Wizard.Setup.credsHint,
+                    versionIssue: credsIssue)
+            toolRow(found: awsFound, name: UIText.Wizard.Setup.awsName, hint: UIText.Wizard.Setup.awsHint,
+                    versionIssue: awsIssue)
+            if !(credsFound && awsFound) || credsIssue != nil || awsIssue != nil {
+                Text(!(credsFound && awsFound) ? UIText.Wizard.Setup.installMissing : UIText.Wizard.Setup.updateUnsupported)
                     .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if PanelRenderMode.isSnapshot {
                     Text(UIText.Wizard.Setup.recheck).buttonStyleTag(tint: .accentColor)
@@ -72,15 +76,19 @@ struct FirstRunView: View {
         }
     }
 
-    private func toolRow(found: Bool, name: String, hint: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: found ? "checkmark.circle.fill" : "xmark.circle")
-                .foregroundStyle(found ? .green : .secondary)
+    /// One tool line: found and supported (green check), found at an unsupported version (orange,
+    /// with what it reports and what is needed), or not found.
+    private func toolRow(found: Bool, name: String, hint: String, versionIssue: String? = nil) -> some View {
+        let unsupported = found && versionIssue != nil
+        return HStack(spacing: 8) {
+            Image(systemName: unsupported ? "exclamationmark.triangle.fill" : (found ? "checkmark.circle.fill" : "xmark.circle"))
+                .foregroundStyle(unsupported ? .orange : (found ? .green : .secondary))
             Text(name).font(.callout.monospaced())
             Text(hint).font(.caption2).foregroundStyle(.secondary)
             Spacer()
-            Text(found ? UIText.Wizard.Setup.found : UIText.Wizard.Setup.notFound)
-                .font(.caption2).foregroundStyle(.secondary)
+            Text(unsupported ? (versionIssue ?? "") : (found ? UIText.Wizard.Setup.found : UIText.Wizard.Setup.notFound))
+                .font(.caption2).foregroundStyle(unsupported ? .orange : .secondary)
+                .lineLimit(2).multilineTextAlignment(.trailing)
         }
     }
 
@@ -198,6 +206,8 @@ struct FirstRunView: View {
         let facts = model.setupFacts
         model.setupWizard.credsFound = facts.credsFound
         model.setupWizard.awsFound = facts.awsFound
+        model.setupWizard.credsVersionOutput = facts.credsVersion
+        model.setupWizard.awsVersionOutput = facts.awsVersion
         if state.startURL.isEmpty, let url = facts.detectedStartURL { model.setupWizard.startURL = url }
         if state.ssoRegion.isEmpty, let region = facts.detectedSsoRegion { model.setupWizard.ssoRegion = region }
         let suggestion = SetupWizard.suggestedCredentialNames(

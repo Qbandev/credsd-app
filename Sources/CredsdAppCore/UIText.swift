@@ -156,6 +156,10 @@ public enum UIText {
         public static let howToInstall = "How to install"
         public static let awsNotFound = "AWS CLI not found"
         public static let awsNotFoundFix = "Needed only to update your account list."
+        public static let credsVersionUnsupported = "This creds version is not supported"
+        public static let credsVersionUnsupportedFix = "credsd-app needs credsd 0.3.x. Install that version, then try again."
+        public static let awsVersionUnsupported = "AWS CLI is too old"
+        public static let awsVersionUnsupportedFix = "Update to AWS CLI v2.9.0 or later to update your account list."
         public static let showDetails = "Show details"
         public static let couldNotLoadSettings = "Could not load settings"
         /// Shown when a profile rename collides with any section already in ~/.aws/config.
@@ -192,7 +196,12 @@ public enum UIText {
         public static let columnRegion = "Region"
         public static let groupAlreadySetUp = "Already set up"
         public static let groupNotAllowed = "Not allowed by creds"
-        public static let whyNotAllowed = "creds only serves roles allowed for this credential."
+        public static let whyNotAllowed = "Your sign-in can see these roles, but each creds credential serves only the role it was bootstrapped with and the roles added to it with --allow-role. creds would refuse the others, so no profile is written for them. To use one, allow that role on the credential in creds, then update the account list again."
+        /// "Not allowed by creds · 107 (55 Agent, 52 Personal)". The breakdown is left out when empty.
+        public static func notAllowedTitle(count: Int, byTier: [(String, Int)]) -> String {
+            let breakdown = byTier.map { "\($0.1) \($0.0)" }.joined(separator: ", ")
+            return "\(groupNotAllowed) · \(count)" + (breakdown.isEmpty ? "" : " (\(breakdown))")
+        }
         public static let showChanges = "Show changes to ~/.aws/config"
         public static let backupNote = "A backup is saved first. Only the credsd-app block changes."
         public static let firstTimeSignOutNote = "If credsd-app has to sign in for this update, it signs that browser session out afterward. A sign-in you already had in the AWS CLI is left alone."
@@ -310,6 +319,11 @@ public enum UIText {
             public static let recheck = "Re-check"
             public static let found = "found"
             public static let notFound = "not found"
+            public static let updateUnsupported = "Update the tool to a supported version, then re-check."
+            /// "reports 0.2.1, needs credsd 0.3.x (pre-release)".
+            public static func unsupportedVersion(reported: String, needed: String) -> String {
+                "reports \(reported), needs \(needed)"
+            }
 
             public static let integrationPrompt = "Describe your AWS IAM Identity Center sign-in."
             public static let displayName = "Display name"
@@ -548,7 +562,14 @@ public enum UIText {
             Review.columnRegion,
             Review.groupAlreadySetUp,
             Review.groupNotAllowed,
+            Errors.credsVersionUnsupported,
+            Errors.credsVersionUnsupportedFix,
+            Errors.awsVersionUnsupported,
+            Errors.awsVersionUnsupportedFix,
+            Wizard.Setup.updateUnsupported,
+            Wizard.Setup.unsupportedVersion(reported: "aws-cli/2.8.0", needed: "AWS CLI v2.9.0 or later"),
             Review.whyNotAllowed,
+            Review.notAllowedTitle(count: 3, byTier: [(TierLabel.agent, 2), (TierLabel.operator, 1)]),
             Review.showChanges,
             Review.backupNote,
             Review.firstTimeSignOutNote,

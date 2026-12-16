@@ -47,7 +47,7 @@ as you. See [docs/agent-boundary.md](docs/agent-boundary.md).
 ## Install
 
 You need macOS 14 or later, [credsd](https://github.com/aws/credential-daemon) 0.3.x, and the AWS CLI
-v2 (only to read your account list).
+v2.9.0 or later (only to read your account list).
 
 ```bash
 git clone https://github.com/Qbandev/credsd-app.git && cd credsd-app

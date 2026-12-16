@@ -263,6 +263,9 @@ final class AppModel: ObservableObject {
     struct SetupFacts: Sendable, Equatable {
         var credsFound = false
         var awsFound = false
+        /// raw creds --version and aws --version output, when read (nil when missing or silent).
+        var credsVersion: String?
+        var awsVersion: String?
         var detectedStartURL: String?
         var detectedSsoRegion: String?
         var discoveredCredentialNames: [String] = []
@@ -320,8 +323,10 @@ final class AppModel: ObservableObject {
         let agentCredential = context.readOnlyCredential
         let agentReadout = agentCredential.map { context.backend.boundaryReadout(credential: $0) } ?? .unknown
         let credsVersion = context.backend.version()
+        // cached per binary (path, size, modification date), so a refresh does not start Python each time.
+        let awsVersion = context.awsPath.flatMap { AwsCliVersion.cachedRead(awsPath: $0) }
         let preflight = Preflight.run(config: context.config, health: snapshot?.health ?? context.backend.health(),
-                                      credsVersionOutput: credsVersion)
+                                      credsVersionOutput: credsVersion, awsVersionOutput: awsVersion)
         // read each managed tier credential's declared type from credentials.toml (never from
         // `creds list` kind) and flag any that is known and not aws-idc-sso.
         let tierNames = context.config.managedCredentials().map(\.name)
@@ -353,6 +358,8 @@ final class AppModel: ObservableObject {
         let setupFacts = SetupFacts(
             credsFound: context.credsPath != nil,
             awsFound: context.awsPath != nil,
+            credsVersion: credsVersion,
+            awsVersion: awsVersion,
             detectedStartURL: detectedSession?.startURL,
             detectedSsoRegion: detectedSession?.ssoRegion,
             discoveredCredentialNames: discoveredNames,
