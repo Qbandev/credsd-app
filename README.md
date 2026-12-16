@@ -21,7 +21,7 @@ own access. You choose which one a terminal or an agent uses, in one click.
 ## Highlights
 
 - **Two tiers per role.** Agent (read-only) and Personal (your permissions), side by side.
-- **Touch ID on every sign-in.** Accounts you mark as production also ask you to type `prd`.
+- **Touch ID on every sign-in.** Personal sign-ins to accounts you mark as production also ask you to type `prd`.
 - **Works in any shell.** Copy `export AWS_PROFILE=<profile>` or `--profile <profile>`. Your dotfiles
   are never touched.
 - **Never handles your keys.** Credentials reach your tools only through credsd. Account IDs are
