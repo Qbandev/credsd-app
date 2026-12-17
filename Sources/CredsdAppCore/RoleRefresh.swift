@@ -141,7 +141,7 @@ public struct RoleRefreshCoordinator: Sendable {
     private let configURL: URL
     /// the allow-list is injected (by credential names) so tests never read the real credsd
     /// data dir. The default reads the non-secret `credentials.toml` best effort, after confirming
-    /// `creds --version` is the supported 0.3.x line.
+    /// `creds --version` is the supported 0.4.x line.
     private let loadAllowList: @Sendable ([String]) -> CredsAllowList
 
     public init(

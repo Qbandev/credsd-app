@@ -42,14 +42,14 @@ final class ToolVersionsTests: XCTestCase {
     }
 
     func testIssueIsNilForSupportedOrUnknownVersions() {
-        XCTAssertNil(ToolVersionIssue.creds("creds 0.3.0"))
+        XCTAssertNil(ToolVersionIssue.creds("creds 0.4.0"))
         XCTAssertNil(ToolVersionIssue.creds(nil))
         XCTAssertNil(ToolVersionIssue.aws("aws-cli/2.43.7 Python/3.13.1"))
         XCTAssertNil(ToolVersionIssue.aws(nil))
     }
 
     func testIssueSaysWhatIsReportedAndNeeded() {
-        XCTAssertEqual(ToolVersionIssue.creds("creds 0.4.0"), "reports creds 0.4.0, needs credsd 0.3.x (pre-release)")
+        XCTAssertEqual(ToolVersionIssue.creds("creds 0.3.0"), "reports creds 0.3.0, needs credsd 0.4.x (pre-release)")
         XCTAssertEqual(ToolVersionIssue.aws("aws-cli/2.8.13 Python/3.9.11 Darwin/22.1.0"),
                        "reports aws-cli/2.8.13, needs AWS CLI v2.9.0 or later")
     }
@@ -57,7 +57,7 @@ final class ToolVersionsTests: XCTestCase {
     func testWizardToolsStepBlocksOnAnUnsupportedVersion() {
         var state = SetupWizardState(credsFound: true, awsFound: true)
         XCTAssertTrue(state.toolsReady, "unknown versions do not block")
-        state.credsVersionOutput = "creds 0.3.0"
+        state.credsVersionOutput = "creds 0.4.0"
         state.awsVersionOutput = "aws-cli/2.43.7 Python/3.13.1"
         XCTAssertTrue(state.toolsReady)
         state.awsVersionOutput = "aws-cli/2.8.13 Python/3.9.11"
@@ -82,14 +82,14 @@ final class ToolVersionsTests: XCTestCase {
                                        daemonReachable: true, details: "ok")
 
     func testPreflightChecksTheAwsCliVersionOnlyWhenRead() {
-        let none = Preflight.run(config: AppConfig(), health: healthy, credsVersionOutput: "creds 0.3.0")
+        let none = Preflight.run(config: AppConfig(), health: healthy, credsVersionOutput: "creds 0.4.0")
         XCTAssertFalse(none.items.contains { $0.title == "AWS CLI version supported" })
 
-        let good = Preflight.run(config: AppConfig(), health: healthy, credsVersionOutput: "creds 0.3.0",
+        let good = Preflight.run(config: AppConfig(), health: healthy, credsVersionOutput: "creds 0.4.0",
                                  awsVersionOutput: "aws-cli/2.43.7 Python/3.13.1")
         XCTAssertEqual(good.items.first { $0.title == "AWS CLI version supported" }?.passed, true)
 
-        let old = Preflight.run(config: AppConfig(), health: healthy, credsVersionOutput: "creds 0.3.0",
+        let old = Preflight.run(config: AppConfig(), health: healthy, credsVersionOutput: "creds 0.4.0",
                                 awsVersionOutput: "aws-cli/2.8.13 Python/3.9.11")
         let item = old.items.first { $0.title == "AWS CLI version supported" }
         XCTAssertEqual(item?.passed, false)
@@ -101,7 +101,7 @@ final class ToolVersionsTests: XCTestCase {
     func testVersionBanners() {
         let creds = ErrorBanner.make(for: .credsVersionUnsupported)
         XCTAssertFalse(creds.blocksUpdateOnly)
-        XCTAssertTrue(creds.detail?.contains("0.3.x") ?? false)
+        XCTAssertTrue(creds.detail?.contains("0.4.x") ?? false)
         let aws = ErrorBanner.make(for: .awsVersionUnsupported)
         XCTAssertTrue(aws.blocksUpdateOnly)
         XCTAssertTrue(aws.detail?.contains("2.9.0") ?? false)

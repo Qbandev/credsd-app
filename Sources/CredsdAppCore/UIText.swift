@@ -157,7 +157,7 @@ public enum UIText {
         public static let awsNotFound = "AWS CLI not found"
         public static let awsNotFoundFix = "Needed only to update your account list."
         public static let credsVersionUnsupported = "This creds version is not supported"
-        public static let credsVersionUnsupportedFix = "credsd-app needs credsd 0.3.x. Install that version, then try again."
+        public static let credsVersionUnsupportedFix = "credsd-app needs credsd 0.4.x. Install that version, then try again."
         public static let awsVersionUnsupported = "AWS CLI is too old"
         public static let awsVersionUnsupportedFix = "Update to AWS CLI v2.9.0 or later to update your account list."
         public static let showDetails = "Show details"
@@ -320,7 +320,7 @@ public enum UIText {
             public static let found = "found"
             public static let notFound = "not found"
             public static let updateUnsupported = "Update the tool to a supported version, then re-check."
-            /// "reports 0.2.1, needs credsd 0.3.x (pre-release)".
+            /// "reports 0.2.1, needs credsd 0.4.x (pre-release)".
             public static func unsupportedVersion(reported: String, needed: String) -> String {
                 "reports \(reported), needs \(needed)"
             }

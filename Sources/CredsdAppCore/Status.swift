@@ -73,7 +73,7 @@ public enum Preflight {
             passed: health.credsInstalled,
             detail: health.credsInstalled ? "Found at \(health.credsPath ?? "unknown")." : "Not found. Install credsd and set credsBinaryPath in config."
         ))
-        // credsd-app targets credsd 0.3.x; any other version fails clearly. Only checked when a
+        // credsd-app targets credsd 0.4.x; any other version fails clearly. Only checked when a
         // version string was read (the CLI and app pass it; pure Core callers may omit it).
         if let credsVersionOutput {
             let supported = CredsVersion.isSupported(credsVersionOutput)

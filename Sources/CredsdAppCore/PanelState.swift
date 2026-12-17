@@ -5,7 +5,7 @@ import Foundation
 public enum PanelErrorKind: Sendable, Equatable {
     case daemonNotRunning
     case credsNotInstalled
-    /// creds answered with a version this app does not support (it targets credsd 0.3.x).
+    /// creds answered with a version this app does not support (it targets credsd 0.4.x).
     case credsVersionUnsupported
     /// Blocks only "Update account list"; daily Copy/Sign in still work.
     case awsNotFound

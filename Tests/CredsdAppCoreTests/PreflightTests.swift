@@ -33,12 +33,14 @@ final class PreflightTests: XCTestCase {
         }
     }
 
-    // the version check is added only when a version string is read, and passes only for 0.3.x.
+    // the version check is added only when a version string is read, and passes only for 0.4.x.
     func testPreflightVersionCheck() {
         let healthy = DaemonHealth(credsInstalled: true, credsPath: "/usr/local/bin/creds", daemonReachable: true, details: "ok")
         let cases: [(output: String, passed: Bool)] = [
-            ("creds 0.3.0", true),
-            ("creds 0.3.7", true),
+            ("creds 0.4.0", true),
+            ("creds 0.4.7", true),
+            ("creds 0.3.0", false),
+            ("creds 0.5.0", false),
             ("creds 0.2.9", false),
             ("creds 1.0.0", false),
             ("garbage", false),
@@ -52,10 +54,11 @@ final class PreflightTests: XCTestCase {
     }
 
     func testCredsVersionParse() {
-        XCTAssertEqual(CredsVersion.parse("creds 0.3.1")?.minor, 3)
-        XCTAssertEqual(CredsVersion.parse("0.3")?.patch, 0)
+        XCTAssertEqual(CredsVersion.parse("creds 0.4.1")?.minor, 4)
+        XCTAssertEqual(CredsVersion.parse("0.4")?.patch, 0)
         XCTAssertNil(CredsVersion.parse("no digits here"))
-        XCTAssertTrue(CredsVersion.isSupported("creds 0.3.9"))
-        XCTAssertFalse(CredsVersion.isSupported("creds 0.4.0"))
+        XCTAssertTrue(CredsVersion.isSupported("creds 0.4.9"))
+        XCTAssertFalse(CredsVersion.isSupported("creds 0.3.9"))
+        XCTAssertFalse(CredsVersion.isSupported("creds 0.5.0"))
     }
 }
