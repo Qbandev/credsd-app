@@ -116,6 +116,11 @@ final class AppModel: ObservableObject {
     var personalSignOutInFlight = false
     /// True once this failure episode has shown its banner and notification, so retries stay quiet.
     var personalSignOutFailureNotified = false
+    /// The pending sign-out list when saving it to disk failed. `loadConfig` puts it back, so a refresh
+    /// cannot reload the old list and drop the intent. nil while the saved list is current.
+    var unsavedPendingSignOut: [String]?
+    /// credential name -> session status from the last refresh; a name missing from it has no session.
+    var sessionStatuses: [String: CredentialStatus] = [:]
     /// When the exit teardown last ran, so quit and power-off together run it once.
     var lastExitTeardownAt: Date?
     /// Whether the daemon answered the last refresh. An unreachable daemon says nothing about sessions.
@@ -176,6 +181,7 @@ final class AppModel: ObservableObject {
             configLoadError = "\(error)"
         }
         config = loaded.config
+        if let unsavedPendingSignOut { config.pendingPersonalSignOut = unsavedPendingSignOut }
         droppedIntegrations = loaded.dropped
         Diagnostics.shared.configure(
             subsystem: Bundle.main.bundleIdentifier,
@@ -201,6 +207,7 @@ final class AppModel: ObservableObject {
                 self.operatorSignedIn = result.operatorSignedIn
                 self.readOnlyStatus = result.readOnlyStatus
                 self.operatorStatus = result.operatorStatus
+                self.sessionStatuses = result.sessionStatuses
                 self.activeProfileName = result.activeProfileName
                 self.daemonReachable = result.daemonReachable
                 // deactivate automatically when the active profile's session has expired, so
@@ -286,6 +293,9 @@ final class AppModel: ObservableObject {
         /// the most-usable per-tier session status, so the card can show expiring/expired.
         let readOnlyStatus: CredentialStatus
         let operatorStatus: CredentialStatus
+        /// every listed credential's status, to confirm a pending sign-out for a credential that is no
+        /// longer one of the tiers.
+        let sessionStatuses: [String: CredentialStatus]
         /// the profile active as `[default]` in ~/.aws/config, or nil when nothing is active.
         let activeProfileName: String?
         let preflight: PreflightReport?
@@ -311,7 +321,7 @@ final class AppModel: ObservableObject {
             return Collected(groups: [], unmanaged: [], setupFacts: SetupFacts(),
                              readOnlySignedIn: false, operatorSignedIn: false,
                              readOnlyStatus: .noSession, operatorStatus: .noSession,
-                             activeProfileName: nil,
+                             sessionStatuses: [:], activeProfileName: nil,
                              preflight: nil, agentCredentialConfigured: false,
                              agentBoundaryReadout: .unknown, daemonReachable: false, nonSsoTiers: [:],
                              identityTypeMismatches: [:])
@@ -369,6 +379,7 @@ final class AppModel: ObservableObject {
                          operatorSignedIn: status.operatorSignedIn,
                          readOnlyStatus: StatusBuilder.tierStatus(config: context.config, sessions: sessions, tier: .readOnly),
                          operatorStatus: StatusBuilder.tierStatus(config: context.config, sessions: sessions, tier: .operator),
+                         sessionStatuses: Dictionary(sessions.map { ($0.name, $0.status) }, uniquingKeysWith: { first, _ in first }),
                          activeProfileName: activeProfileName,
                          preflight: preflight,
                          agentCredentialConfigured: agentCredential != nil,

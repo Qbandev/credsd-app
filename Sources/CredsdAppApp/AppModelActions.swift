@@ -19,10 +19,22 @@ extension AppModel {
     /// Persists config and refreshes. it does NOT note "Settings saved." itself — the caller
     /// that genuinely saved a setting notes that, so action-specific messages are not overwritten.
     func update(config newConfig: AppConfig) {
+        // the pending sign-out list belongs to the teardown code; a caller's copy may predate a sign-out
+        // that started since, so it never overwrites the live list
+        var newConfig = newConfig
+        newConfig.pendingPersonalSignOut = config.pendingPersonalSignOut
+        // renaming or removing the Personal credential leaves its session behind: sign it out
+        let outgoing = PersonalTeardown.outgoingCredential(
+            old: operatorCredentialName, new: newConfig.integration?.operatorTier.resolvedName,
+            newManaged: newConfig.managedCredentials().map(\.name))
+        if let outgoing, !newConfig.pendingPersonalSignOut.contains(outgoing) {
+            newConfig.pendingPersonalSignOut.append(outgoing)
+        }
         let changedFields = newConfig.changedFieldNames(from: config)
         config = newConfig
         do {
             try AppConfigStore.save(newConfig)
+            unsavedPendingSignOut = nil
             // record which settings changed — field NAMES only, never values — so the save is
             // auditable in the Unified Log without ever publishing a setting's content.
             Diagnostics.shared.event(.config, "settings.save", fields: [
@@ -95,6 +107,13 @@ extension AppModel {
         guard let credsPath = resolvedCredsPath() else {
             note(credsNotFoundMessage(), isError: true); return
         }
+        // a Personal sign-out still running would end the session this sign-in is about to create
+        if credential == operatorCredentialName, personalSignOutInFlight {
+            pendingActivateAfterSignIn = nil
+            note(UIText.ActiveProfile.personalSignOutRunning, isError: true)
+            return
+        }
+        lastExitTeardownAt = nil
         busyMessage = "Signing in \(credential)…"
         deviceCode = nil
         deviceCodeTracker = DeviceCodeTracker()
@@ -147,8 +166,12 @@ extension AppModel {
                 switch result {
                 case .success(let commandResult) where commandResult.succeeded:
                     self.note("\(credential) signed in.")
-                    // a deliberate fresh sign-in supersedes any unconfirmed earlier sign-out.
-                    if signedInTier == .operator { self.clearPendingPersonalSignOut() }
+                    // a deliberate fresh sign-in supersedes any unconfirmed earlier sign-out of this
+                    // credential, and the previous session's time limit: the refresh starts a new one.
+                    if signedInTier == .operator {
+                        self.confirmPersonalSignedOut([credential])
+                        self.clearPersonalTimeBox()
+                    }
                     if pinBoundaryAfter { self.pinAgentBoundary(credential: credential, acceptedChange: acceptedBoundaryChange) }
                     self.refresh()
                     // if this sign-in was started to activate a row, activate it now.

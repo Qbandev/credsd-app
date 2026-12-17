@@ -255,7 +255,12 @@ extension AppModel {
 
     /// Empties `[default]` (restoring the user's preferred region/output) so new terminals have no
     /// AWS access. A no-op when credsd-app does not own `[default]` or nothing is active.
-    func deactivateActiveProfile(reason: String? = nil) {
+    ///
+    /// Personal is signed out whether or not the write succeeds: a failed rewrite of `[default]` must
+    /// not leave the session usable. `automatic` is the session-gone path: the session is already
+    /// gone, so a failed write neither signs out again nor refreshes at once (either would loop);
+    /// the scheduled refresh or a wake retries it.
+    func deactivateActiveProfile(reason: String? = nil, automatic: Bool = false) {
         let read = readConfig()
         guard ActiveDefault.isOwned(configText: read.text),
               ActiveDefault.activeProfileName(in: read.text) != nil else {
@@ -266,12 +271,14 @@ extension AppModel {
         let newText = ActiveDefault.deactivate(configText: read.text, takeover: takeover)
         let base = honestDeactivationMessage()
         let wasPersonal = ActiveDefault.activeTier(in: read.text) == .operator
+        let signOut: (() -> Void)? = wasPersonal ? { [weak self] in
+            self?.signOutPersonalInBackground(reason: .deactivated)
+        } : nil
         writeConfig(newText, expectedHash: read.hash, persist: nil,
                     validation: .notWorseThan(previous: read.text),
                     successNote: reason.map { "\($0) \(base)" } ?? base,
-                    afterSuccess: wasPersonal ? { [weak self] in
-                        self?.signOutPersonalInBackground(reason: .deactivated)
-                    } : nil)
+                    afterSuccess: signOut, afterFailure: automatic ? nil : signOut,
+                    refreshOnFailure: !automatic)
     }
 
     // MARK: Personal time-box
@@ -280,8 +287,8 @@ extension AppModel {
     /// refresh. The box follows the signed-in Personal session, not `[default]`, so a session that was
     /// never activated is limited too. The Agent tier is never time-boxed.
     func updatePersonalTimeBox() {
-        switch PersonalTeardown.timeBoxDecision(personalSignedIn: operatorStatus.isSignedIn,
-                                                pendingSignOut: config.pendingPersonalSignOut,
+        switch PersonalTeardown.timeBoxDecision(personalStatus: operatorStatus,
+                                                pendingSignOut: operatorCredentialName.map(config.pendingPersonalSignOut.contains) ?? false,
                                                 daemonReachable: daemonReachable,
                                                 expiry: personalActivationExpiry, now: Date()) {
         case .clear:
@@ -373,7 +380,7 @@ extension AppModel {
         // Keep it active while usable (active/expiring) or while the status is unknown (don't act on
         // a transient read); otherwise the session is gone, so deactivate.
         if status.isSignedIn || status == .unknown { return }
-        deactivateActiveProfile()
+        deactivateActiveProfile(automatic: true)
     }
 
     /// Used at quit and launch, where there is no refresh cycle to await: empties `[default]` on the
@@ -483,11 +490,15 @@ extension AppModel {
     }
 
     /// Writes new `~/.aws/config` text off the main actor through `safeWrite` (backup + atomic), then
-    /// refreshes and runs `afterSuccess` (only after a successful write). When `persist` is given it is saved first (e.g. the takeover record). The
+    /// refreshes and runs `afterSuccess` (only after a successful write) or `afterFailure` (only after a
+    /// failed one; `refreshOnFailure: false` skips the refresh a failure normally triggers). When `persist` is given it is saved first (e.g. the takeover record). The
     /// `expectedHash` is the TOCTOU guard: the write is refused if the file changed since it was read.
     private func writeConfig(_ newText: String, expectedHash: String, persist: AppConfig?,
                              validation: AWSConfigFile.WriteValidation = .wholeFile, successNote: String,
-                             afterSuccess: (() -> Void)? = nil) {
+                             afterSuccess: (() -> Void)? = nil, afterFailure: (() -> Void)? = nil,
+                             refreshOnFailure: Bool = true) {
+        // the user is changing what the app serves, so a cancelled power-off's exit latch is over
+        lastExitTeardownAt = nil
         let url = AWSConfigFile.configURL()
         busyMessage = "Updating ~/.aws/config…"
         Task.detached(priority: .userInitiated) { [weak self] in
@@ -505,7 +516,8 @@ extension AppModel {
                 await MainActor.run { [weak self] in
                     self?.busyMessage = nil
                     self?.note("Could not update ~/.aws/config: \(error)", isError: true)
-                    self?.refresh()
+                    if refreshOnFailure { self?.refresh() }
+                    afterFailure?()
                 }
             }
         }

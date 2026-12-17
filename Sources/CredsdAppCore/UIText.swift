@@ -409,6 +409,10 @@ public enum UIText {
         public static let personalSignOutFailedTitle = "Personal sign-out failed"
         public static let personalSignOutFailed =
             "credsd-app couldn't sign Personal out of credsd, so the session may still be live. It will retry automatically, or use Sign out on the Personal card."
+        public static let personalSignOutRunning =
+            "Personal is still being signed out. Try signing in again in a moment."
+        public static let pendingSignOutNotSaved =
+            "credsd-app couldn't save that Personal still needs signing out. It will keep retrying while it runs, but a restart would forget it."
         public static func menuBarTooltip(_ profile: String) -> String { "credsd-app — active: \(profile)" }
         public static let menuBarTooltipNothing = "credsd-app — nothing active"
         /// Label for the link next to the shell-override warning. The link target is the sanctioned
@@ -708,6 +712,8 @@ public enum UIText {
             ActiveProfile.personalTimeBoxExpiryWriteFailed,
             ActiveProfile.personalSignOutFailedTitle,
             ActiveProfile.personalSignOutFailed,
+            ActiveProfile.personalSignOutRunning,
+            ActiveProfile.pendingSignOutNotSaved,
             ActiveProfile.signInThenActivateNote("demo-account", "Developer"),
             ActiveProfile.agentBoundaryChangedBlocksActivation,
             OtherDefaultCredentials.deactivationMessageShellUnknown(),
