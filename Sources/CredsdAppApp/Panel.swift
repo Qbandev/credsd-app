@@ -380,14 +380,6 @@ struct ActiveProfileHeaderView: View {
                     }
                 }
             }
-            if let remaining = model.personalActivationRemainingLine {
-                // The Personal time-box remaining time goes on its own line, so the one-line Active
-                // header above can never truncate it with an ellipsis.
-                Text(remaining)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .padding(.leading, 18)
-            }
             if let warning = model.shellProfileOverrideWarning {
                 ShellOverrideWarningView(warning: warning)
             }
@@ -575,7 +567,7 @@ private struct PanelTierCard: View {
             }
             Text(tier == .readOnly ? UIText.Card.agentDescription : UIText.Card.personalDescription)
                 .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Text(card.stateText).font(.caption2).foregroundStyle(.secondary)
+            Text(stateLine(card)).font(.caption2).foregroundStyle(.secondary)
             // with the daemon unreachable the card's real state is unknown, so a Sign in
             // button would be misleading — hide it entirely and leave "Try again" (the banner) as the
             // only action. When the daemon is reachable, show the action and honour busy.
@@ -589,6 +581,12 @@ private struct PanelTierCard: View {
         .padding(8)
         .background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(accent.opacity(0.25)))
+    }
+
+    /// The card's state, plus the Personal session's remaining time while it is signed in.
+    private func stateLine(_ card: TierCardModel) -> String {
+        guard tier == .operator, let remaining = model.personalActivationRemainingLine else { return card.stateText }
+        return "\(card.stateText) · \(remaining)"
     }
 
     private func dotColor(_ dot: TierDotColor, accent: Color) -> Color {

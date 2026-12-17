@@ -210,6 +210,7 @@ final class AppModel: ObservableObject {
                 self.deactivateActiveProfileIfSessionExpired()
                 // start/refresh/expire the Personal time-box from the active state just loaded.
                 self.updatePersonalTimeBox()
+                self.retryPendingPersonalSignOut()
                 // when the daemon is unreachable or no Agent credential is configured the
                 // boundary is not applicable (never amber). Otherwise BoundaryIndicator maps the
                 // live digest against the pinned one.

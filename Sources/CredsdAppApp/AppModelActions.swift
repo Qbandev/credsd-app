@@ -159,6 +159,8 @@ extension AppModel {
                 switch result {
                 case .success(let commandResult) where commandResult.succeeded:
                     self.note("\(credential) signed in.")
+                    // a deliberate fresh sign-in supersedes any unconfirmed earlier sign-out.
+                    if signedInTier == .operator { self.clearPendingPersonalSignOut() }
                     if pinBoundaryAfter { self.pinAgentBoundary(credential: credential, acceptedChange: acceptedBoundaryChange) }
                     self.refresh()
                     // if this sign-in was started to activate a row, activate it now.

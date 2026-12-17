@@ -44,9 +44,8 @@ extension AppModel {
         return UIText.ActiveProfile.header(role: info.role, account: info.account, tier: tierLabel)
     }
 
-    /// the remaining-time line for a time-boxed Personal activation (e.g. "59m left"), shown on
-    /// its OWN line below the Active header so a one-line header can never truncate it. nil when
-    /// nothing is time-boxed (Agent, or no active profile).
+    /// the remaining-time text for the signed-in Personal session (e.g. "59m left"), shown on the
+    /// Personal card. nil when no Personal session is time-boxed.
     var personalActivationRemainingLine: String? {
         guard let expiry = personalActivationExpiry else { return nil }
         return ActivationTimeBox.remainingDescription(expiry: expiry)
@@ -268,25 +267,26 @@ extension AppModel {
 
     // MARK: Personal time-box
 
-    /// start, refresh, or expire the Personal time-box from the active state just loaded. Called
-    /// on every refresh. The Agent tier is never time-boxed. Reading the recorded tier from the block
-    /// means a Personal activation whose row is not yet discovered is still time-boxed.
+    /// start, keep, or expire the Personal time-box from the status just loaded. Called on every
+    /// refresh. The box follows the signed-in Personal session, not `[default]`, so a session that was
+    /// never activated is limited too. The Agent tier is never time-boxed.
     func updatePersonalTimeBox() {
-        guard activeProfileName != nil,
-              ActiveDefault.activeTier(in: readConfig().text) == .operator else {
+        switch PersonalTeardown.timeBoxDecision(personalSignedIn: operatorStatus.isSignedIn,
+                                                pendingSignOut: config.pendingPersonalSignOut,
+                                                expiry: personalActivationExpiry, now: Date()) {
+        case .clear:
             clearPersonalTimeBox()
-            return
+        case .start:
+            let expiry = ActivationTimeBox.expiry(start: Date(), duration: config.personalActivationTimeBox)
+            personalActivationExpiry = expiry
+            scheduleTimeBoxTimer(expiry: expiry)
+        case .expire:
+            // the box stays set until expirePersonalTimeBox succeeds, so a failed deactivating write
+            // is retried on the next refresh rather than leaving Personal live with no time-box.
+            expirePersonalTimeBox()
+        case .keep:
+            break
         }
-        if let expiry = personalActivationExpiry {
-            // an already-expired box is NOT cleared here — expirePersonalTimeBox keeps it set
-            // until the deactivating write succeeds, so a failed write is retried on the next refresh
-            // rather than leaving the Personal session live with no time-box.
-            if ActivationTimeBox.hasExpired(expiry: expiry) { expirePersonalTimeBox() }
-            return
-        }
-        let expiry = ActivationTimeBox.expiry(start: Date(), duration: config.personalActivationTimeBox)
-        personalActivationExpiry = expiry
-        scheduleTimeBoxTimer(expiry: expiry)
     }
 
     private func scheduleTimeBoxTimer(expiry: Date) {
@@ -298,33 +298,30 @@ extension AppModel {
         timeBoxTimer = timer
     }
 
-    /// Auto-deactivates when the Personal time-box has elapsed, and notes it so the user knows why the
-    /// session ended. Fail CLOSED: the time-box is cleared only once the deactivating write has
-    /// actually succeeded. If the write fails, retry once synchronously; if it still fails, keep the
-    /// box set (so each later refresh retries) and raise a persistent error banner plus a system
-    /// notification — the Personal session must never stay live silently.
+    /// Ends a Personal session whose time limit elapsed: deactivates `[default]` when it holds Personal,
+    /// signs Personal out of credsd, and notes it so the user knows why the session ended. Fail CLOSED:
+    /// the time-box is cleared only once the deactivating write has succeeded. If the write fails,
+    /// retry once synchronously; if it still fails, keep the box set (so each later refresh retries)
+    /// and raise a persistent error banner plus a system notification — Personal must never stay live
+    /// silently.
     func expirePersonalTimeBox() {
         guard personalActivationExpiry != nil else { return }
-        // Nothing Personal is active any more: just drop the box.
-        guard activeProfileName != nil,
-              ActiveDefault.activeTier(in: readConfig().text) == .operator else {
-            clearPersonalTimeBox()
-            return
+        var detail = UIText.ActiveProfile.personalTimeBoxSigningOut
+        if activeProfileName != nil, ActiveDefault.activeTier(in: readConfig().text) == .operator {
+            guard deactivateActiveProfileSynchronously() || deactivateActiveProfileSynchronously() else {
+                note(UIText.ActiveProfile.personalTimeBoxExpiryWriteFailed, isError: true)
+                SystemNotifier.post(title: UIText.ActiveProfile.personalTimeBoxExpired,
+                                    body: UIText.ActiveProfile.personalTimeBoxExpiryWriteFailed)
+                return
+            }
+            detail = honestDeactivationMessage() + " " + detail
         }
-        let deactivated = deactivateActiveProfileSynchronously() || deactivateActiveProfileSynchronously()
-        if deactivated {
-            clearPersonalTimeBox()
-            let message = UIText.ActiveProfile.personalTimeBoxExpired + " " + honestDeactivationMessage()
-            note(message)
-            // the time-box usually elapses with the panel closed, so post a system notification
-            // too — otherwise the user never sees that their Personal session ended.
-            SystemNotifier.post(title: UIText.ActiveProfile.personalTimeBoxExpired, body: honestDeactivationMessage())
-            refresh()
-        } else {
-            note(UIText.ActiveProfile.personalTimeBoxExpiryWriteFailed, isError: true)
-            SystemNotifier.post(title: UIText.ActiveProfile.personalTimeBoxExpired,
-                                body: UIText.ActiveProfile.personalTimeBoxExpiryWriteFailed)
-        }
+        clearPersonalTimeBox()
+        note(UIText.ActiveProfile.personalTimeBoxExpired + " " + detail)
+        // the time-box usually elapses with the panel closed, so post a system notification too —
+        // otherwise the user never sees that their Personal session ended.
+        SystemNotifier.post(title: UIText.ActiveProfile.personalTimeBoxExpired, body: detail)
+        signOutPersonalInBackground(reason: .timeBoxExpired)
     }
 
     func clearPersonalTimeBox() {
