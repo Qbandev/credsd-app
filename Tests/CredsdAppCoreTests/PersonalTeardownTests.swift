@@ -75,6 +75,19 @@ final class PersonalTeardownTests: XCTestCase {
         XCTAssertEqual(PersonalTeardown.signOutTargets(pending: [], current: nil, fresh: true), [])
     }
 
+    // changing the Personal credential in Settings must not strand the old session, and must not sign out a
+    // credential the configuration still uses.
+    func testOutgoingCredential() {
+        func out(_ old: String?, _ new: String?, _ managed: [String]) -> String? {
+            PersonalTeardown.outgoingCredential(old: old, new: new, newManaged: managed)
+        }
+        XCTAssertEqual(out("op", "op2", ["agent", "op2"]), "op", "renamed")
+        XCTAssertEqual(out("op", nil, []), "op", "integration removed")
+        XCTAssertNil(out("op", "op", ["agent", "op"]), "unchanged")
+        XCTAssertNil(out(nil, "op", ["agent", "op"]), "first setup")
+        XCTAssertNil(out("op", "op2", ["op", "op2"]), "the old name is now the Agent's: its session is not Personal's to end")
+    }
+
     func testStillPendingIsConfirmedByTheDaemonListingNoSessionForEachCredential() {
         func left(_ pending: [String], reachable: Bool = true, _ statuses: [String: CredentialStatus]) -> [String] {
             PersonalTeardown.stillPending(pending, daemonReachable: reachable, statuses: statuses)

@@ -10,16 +10,18 @@ enum TeardownReason: String {
 /// after the app is done with it. Fail closed: `config.pendingPersonalSignOut` holds each credential
 /// until its sign-out is confirmed, and refresh, wake and launch retry it.
 extension AppModel {
-    /// Sign Personal out off the main actor. A no-op while one is already running. A retry also waits
-    /// while a Personal sign-in runs, so it can never sign out the session being created.
-    func signOutPersonalInBackground(reason: TeardownReason) {
-        guard !personalSignOutInFlight else { return }
+    /// Sign Personal out off the main actor. While one is already running the new targets are only
+    /// recorded, and that run starts them when it finishes. A retry also waits while a Personal sign-in
+    /// runs, so it can never sign out the session being created. `only` limits the run to those names.
+    func signOutPersonalInBackground(reason: TeardownReason, only: [String]? = nil) {
         if reason == .retry, isSigningIn, signingInTier == .operator { return }
-        let targets = PersonalTeardown.signOutTargets(pending: config.pendingPersonalSignOut,
-                                                      current: operatorCredentialName, fresh: reason != .retry)
+        let targets = only ?? PersonalTeardown.signOutTargets(pending: config.pendingPersonalSignOut,
+                                                              current: operatorCredentialName, fresh: reason != .retry)
         guard !targets.isEmpty else { return }
-        // record the intent first: a missing or rejected CLI must not lose it, or the retry never runs
-        setPendingPersonalSignOut(targets)
+        // record the intent first, even while a run is in flight or the CLI is missing: it must never be lost
+        setPendingPersonalSignOut(config.pendingPersonalSignOut + targets.filter { !config.pendingPersonalSignOut.contains($0) })
+        guard !personalSignOutInFlight else { return }
+        let known = Set(config.pendingPersonalSignOut)
         guard let credsPath = resolvedCredsPath() else { reportPersonalSignOutFailure(); return }
         personalSignOutInFlight = true
         Diagnostics.shared.event(.creds, "teardown.personal", fields: [.token("reason", reason.rawValue)], level: .notice)
@@ -32,7 +34,11 @@ extension AppModel {
                 guard let self else { return }
                 self.personalSignOutInFlight = false
                 self.confirmPersonalSignedOut(confirmed)
-                if self.config.pendingPersonalSignOut.isEmpty {
+                // names queued while this run was going start now; the ones that failed here wait for the next retry
+                let queued = self.config.pendingPersonalSignOut.filter { !known.contains($0) }
+                if !queued.isEmpty {
+                    self.signOutPersonalInBackground(reason: .retry, only: queued)
+                } else if self.config.pendingPersonalSignOut.isEmpty {
                     self.refresh()
                 } else {
                     // a failure does NOT refresh: a refresh would retry at once, in a loop. The
@@ -95,8 +101,14 @@ extension AppModel {
         if config.pendingPersonalSignOut.isEmpty { personalSignOutFailureNotified = false }
     }
 
+    /// Adds credentials to the pending list and saves it, for a caller that knows a session must end.
+    func queuePersonalSignOut(_ credentials: [String]) {
+        setPendingPersonalSignOut(config.pendingPersonalSignOut + credentials.filter { !config.pendingPersonalSignOut.contains($0) })
+    }
+
     private func setPendingPersonalSignOut(_ pending: [String]) {
-        guard config.pendingPersonalSignOut != pending else { return }
+        // an unchanged list is still saved again while an earlier save failed, so the intent reaches disk
+        guard config.pendingPersonalSignOut != pending || unsavedPendingSignOut != nil else { return }
         config.pendingPersonalSignOut = pending
         do {
             try AppConfigStore.save(config)

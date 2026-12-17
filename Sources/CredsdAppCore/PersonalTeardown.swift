@@ -36,6 +36,14 @@ public enum PersonalTeardown {
         return [current] + pending.filter { $0 != current }
     }
 
+    /// The Personal credential a Settings change leaves behind: the old name, unless it is gone from the
+    /// configuration or is still used by it (now the Agent's, or still Personal's). It must be signed
+    /// out, because nothing tracks it or its time limit any more.
+    public static func outgoingCredential(old: String?, new: String?, newManaged: [String]) -> String? {
+        guard let old, old != new, !newManaged.contains(old) else { return nil }
+        return old
+    }
+
     /// What stays pending after a refresh. A reachable daemon that lists no session for a credential, or
     /// lists it with no session, needs nothing more for it (this also covers a credential that was
     /// renamed away or removed). An unreachable daemon says nothing, so everything stays.

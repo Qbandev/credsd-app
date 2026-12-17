@@ -23,6 +23,10 @@ extension AppModel {
         // that started since, so it never overwrites the live list
         var newConfig = newConfig
         newConfig.pendingPersonalSignOut = config.pendingPersonalSignOut
+        // renaming or removing the Personal credential leaves its session behind: sign it out
+        let outgoing = PersonalTeardown.outgoingCredential(
+            old: operatorCredentialName, new: newConfig.integration?.operatorTier.resolvedName,
+            newManaged: newConfig.managedCredentials().map(\.name))
         let changedFields = newConfig.changedFieldNames(from: config)
         config = newConfig
         do {
@@ -40,6 +44,7 @@ extension AppModel {
             subsystem: Bundle.main.bundleIdentifier,
             fileLoggingEnabled: newConfig.saveDiagnosticLog
         )
+        if let outgoing { queuePersonalSignOut([outgoing]) }
         refresh()
     }
 
