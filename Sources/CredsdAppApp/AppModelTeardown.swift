@@ -36,9 +36,9 @@ extension AppModel {
                 self.confirmPersonalSignedOut(confirmed)
                 // names queued while this run was going start now; the ones that failed here wait for the next retry
                 let queued = self.config.pendingPersonalSignOut.filter { !known.contains($0) }
-                if !queued.isEmpty {
-                    self.signOutPersonalInBackground(reason: .retry, only: queued)
-                } else if self.config.pendingPersonalSignOut.isEmpty {
+                if !queued.isEmpty { self.signOutPersonalInBackground(reason: .retry, only: queued) }
+                if self.personalSignOutInFlight { return }  // the follow-up run reports and refreshes
+                if self.config.pendingPersonalSignOut.isEmpty {
                     self.refresh()
                 } else {
                     // a failure does NOT refresh: a refresh would retry at once, in a loop. The

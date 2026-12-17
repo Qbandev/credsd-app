@@ -31,6 +31,8 @@ extension AppModel {
         config = newConfig
         do {
             try AppConfigStore.save(newConfig)
+            // only once the change is saved: a rename that did not take effect must not sign anything out
+            if let outgoing { queuePersonalSignOut([outgoing]) }
             // record which settings changed — field NAMES only, never values — so the save is
             // auditable in the Unified Log without ever publishing a setting's content.
             Diagnostics.shared.event(.config, "settings.save", fields: [
@@ -44,7 +46,6 @@ extension AppModel {
             subsystem: Bundle.main.bundleIdentifier,
             fileLoggingEnabled: newConfig.saveDiagnosticLog
         )
-        if let outgoing { queuePersonalSignOut([outgoing]) }
         refresh()
     }
 
