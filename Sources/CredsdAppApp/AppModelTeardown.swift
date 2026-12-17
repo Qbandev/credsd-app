@@ -43,9 +43,7 @@ extension AppModel {
     /// Runs once per exit however many exit paths fire; the launch-time sign-out is the backstop when
     /// this one times out.
     func signOutPersonalAtExit() {
-        // power-off then quit fire back to back: run once. A cancelled power-off leaves the app
-        // running, so the latch expires and a later quit tears down again.
-        if let last = lastExitTeardownAt, Date().timeIntervalSince(last) < 30 { return }
+        guard PersonalTeardown.exitTeardownDue(lastRun: lastExitTeardownAt, now: Date()) else { return }
         lastExitTeardownAt = Date()
         _ = deactivateActiveProfileSynchronously()
         guard let credential = operatorCredentialName else { return }

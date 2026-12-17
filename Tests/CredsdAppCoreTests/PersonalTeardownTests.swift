@@ -49,6 +49,19 @@ final class PersonalTeardownTests: XCTestCase {
         XCTAssertEqual(decide(.noSession, reachable: false, expiry: nil), .keep)
     }
 
+    // power-off then quit run the exit teardown once; a cancelled power-off, an activation or a new
+    // sign-in (each resets the latch to nil) lets the next quit run it again.
+    func testExitTeardownLatch() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        XCTAssertTrue(PersonalTeardown.exitTeardownDue(lastRun: nil, now: now), "never run, or reset: due")
+        XCTAssertFalse(PersonalTeardown.exitTeardownDue(lastRun: now, now: now), "back to back: once")
+        XCTAssertFalse(PersonalTeardown.exitTeardownDue(
+            lastRun: now.addingTimeInterval(-(PersonalTeardown.exitLatchWindow - 1)), now: now))
+        XCTAssertTrue(PersonalTeardown.exitTeardownDue(
+            lastRun: now.addingTimeInterval(-PersonalTeardown.exitLatchWindow), now: now), "window over: due again")
+        XCTAssertEqual(PersonalTeardown.exitLatchWindow, 30)
+    }
+
     func testPendingFlagDefaultsFalseAndRoundTrips() throws {
         let old = Data("{}".utf8)
         XCTAssertFalse(try JSONDecoder().decode(AppConfig.self, from: old).pendingPersonalSignOut)

@@ -8,6 +8,17 @@ public enum PersonalTeardown {
     /// the backstop for a logout that did not finish in time.
     public static let exitCap: TimeInterval = 5
 
+    /// Power-off and quit fire back to back, so the exit teardown runs once inside this window. A
+    /// cancelled power-off leaves the app running; once the window passes, a later quit tears down again.
+    public static let exitLatchWindow: TimeInterval = 30
+
+    /// Whether the exit teardown should run now. `lastRun` is when it last ran, or nil when it has not
+    /// run or the user has since changed what the app serves (a config write or a sign-in resets it).
+    public static func exitTeardownDue(lastRun: Date?, now: Date) -> Bool {
+        guard let lastRun else { return true }
+        return now.timeIntervalSince(lastRun) >= exitLatchWindow
+    }
+
     /// Only leaving Personal for Agent signs Personal out. Personal to Personal is a re-activation,
     /// and an unowned or Agent `[default]` has nothing to leave.
     public static func shouldSignOutOnSwitch(from previous: CredentialTier?, to next: CredentialTier) -> Bool {
