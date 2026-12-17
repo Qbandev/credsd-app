@@ -117,8 +117,8 @@ final class AppModel: ObservableObject {
     var personalSignOutInFlight = false
     /// True once this failure episode has shown its banner and notification, so retries stay quiet.
     var personalSignOutFailureNotified = false
-    /// Set by the first exit path (quit or power-off) so the teardown runs once.
-    var hasRunExitTeardown = false
+    /// When the exit teardown last ran, so quit and power-off together run it once.
+    var lastExitTeardownAt: Date?
     /// Whether the daemon answered the last refresh. An unreachable daemon says nothing about sessions.
     var daemonReachable = false
     /// the device code and verification host streamed from `creds login`, shown with a Cancel

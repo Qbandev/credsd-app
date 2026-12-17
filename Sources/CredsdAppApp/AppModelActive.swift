@@ -260,7 +260,6 @@ extension AppModel {
         guard ActiveDefault.isOwned(configText: read.text),
               ActiveDefault.activeProfileName(in: read.text) != nil else {
             activeProfileName = nil
-            clearPersonalTimeBox()
             return
         }
         let takeover = config.defaultTakeover ?? DefaultTakeover(originalDefaultSection: "")
@@ -283,6 +282,7 @@ extension AppModel {
     func updatePersonalTimeBox() {
         switch PersonalTeardown.timeBoxDecision(personalSignedIn: operatorStatus.isSignedIn,
                                                 pendingSignOut: config.pendingPersonalSignOut,
+                                                daemonReachable: daemonReachable,
                                                 expiry: personalActivationExpiry, now: Date()) {
         case .clear:
             clearPersonalTimeBox()
@@ -322,6 +322,8 @@ extension AppModel {
                 note(UIText.ActiveProfile.personalTimeBoxExpiryWriteFailed, isError: true)
                 SystemNotifier.post(title: UIText.ActiveProfile.personalTimeBoxExpired,
                                     body: UIText.ActiveProfile.personalTimeBoxExpiryWriteFailed)
+                // [default] still points at Personal, but without a credsd session it serves nothing.
+                signOutPersonalInBackground(reason: .timeBoxExpired)
                 return
             }
             detail = honestDeactivationMessage() + " " + detail

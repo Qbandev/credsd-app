@@ -24,24 +24,28 @@ extension AppModel {
                 self.personalSignOutInFlight = false
                 if outcome.isSignedOut {
                     self.clearPendingPersonalSignOut()
-                } else if !self.personalSignOutFailureNotified {
-                    // one banner and one notification per failure episode, not one per retry.
+                    self.refresh()
+                } else if self.config.pendingPersonalSignOut, !self.personalSignOutFailureNotified {
+                    // one banner and one notification per failure episode, not one per retry. A failure
+                    // does NOT refresh: a refresh would retry at once, in a loop. The 5-minute timer
+                    // and wake retry at their own pace.
                     self.personalSignOutFailureNotified = true
                     self.note(UIText.ActiveProfile.personalSignOutFailed, isError: true)
                     SystemNotifier.post(title: UIText.ActiveProfile.personalSignOutFailedTitle,
                                         body: UIText.ActiveProfile.personalSignOutFailed)
                 }
-                self.refresh()
             }
         }
     }
 
     /// Quit and power-off: deactivate `[default]`, then sign Personal out within `PersonalTeardown.exitCap`.
-    /// Runs once however many exit paths fire; the launch-time sign-out is the backstop when this
-    /// one times out.
+    /// Runs once per exit however many exit paths fire; the launch-time sign-out is the backstop when
+    /// this one times out.
     func signOutPersonalAtExit() {
-        guard !hasRunExitTeardown else { return }
-        hasRunExitTeardown = true
+        // power-off then quit fire back to back: run once. A cancelled power-off leaves the app
+        // running, so the latch expires and a later quit tears down again.
+        if let last = lastExitTeardownAt, Date().timeIntervalSince(last) < 30 { return }
+        lastExitTeardownAt = Date()
         _ = deactivateActiveProfileSynchronously()
         guard let credential = operatorCredentialName, let credsPath = resolvedCredsPath() else { return }
         setPendingPersonalSignOut(true)

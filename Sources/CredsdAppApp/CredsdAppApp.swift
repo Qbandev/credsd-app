@@ -108,7 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         // a Timer does not fire while the Mac is asleep, so the Personal time-box can elapse
-        // during sleep without the scheduled auto-deactivate running. On wake, expire it if it is now
+        // during sleep without the scheduled expiry running. On wake, expire it if it is now
         // past, then refresh so the UI reflects the ended session.
         for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
             NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { _ in
@@ -125,7 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Cmd-Q, a logout, or any normal termination must leave nothing active and Personal signed out.
     /// AppKit calls this on the main thread; both steps are synchronous so they finish before the
-    /// process exits (the sign-out is capped, see `PersonalTeardown.exitCap`).
+    /// process exits (the sign-out is time-capped, see `PersonalTeardown.exitCap`).
     func applicationWillTerminate(_ notification: Notification) {
         MainActor.assumeIsolated { AppModel.current?.signOutPersonalAtExit() }
     }

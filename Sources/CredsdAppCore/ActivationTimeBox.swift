@@ -34,7 +34,7 @@ public enum ActivationTimeBox {
         }
     }
 
-    /// The moment a Personal activation started at `start` expires.
+    /// The moment a Personal session first seen signed in at `start` expires.
     public static func expiry(start: Date, duration: Duration) -> Date {
         start.addingTimeInterval(duration.seconds)
     }

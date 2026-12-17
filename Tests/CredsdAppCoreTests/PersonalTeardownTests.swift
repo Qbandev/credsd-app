@@ -15,8 +15,10 @@ final class PersonalTeardownTests: XCTestCase {
         let now = Date(timeIntervalSince1970: 1_000_000)
         let future = now.addingTimeInterval(60)
         let past = now.addingTimeInterval(-60)
-        func decide(signedIn: Bool, pending: Bool = false, expiry: Date?) -> PersonalTeardown.TimeBoxDecision {
-            PersonalTeardown.timeBoxDecision(personalSignedIn: signedIn, pendingSignOut: pending, expiry: expiry, now: now)
+        func decide(signedIn: Bool, pending: Bool = false, reachable: Bool = true,
+                    expiry: Date?) -> PersonalTeardown.TimeBoxDecision {
+            PersonalTeardown.timeBoxDecision(personalSignedIn: signedIn, pendingSignOut: pending,
+                                             daemonReachable: reachable, expiry: expiry, now: now)
         }
         // not signed in: the box is cleared whatever else is true
         XCTAssertEqual(decide(signedIn: false, expiry: nil), .clear)
@@ -28,6 +30,10 @@ final class PersonalTeardownTests: XCTestCase {
         XCTAssertEqual(decide(signedIn: true, pending: true, expiry: nil), .keep)
         XCTAssertEqual(decide(signedIn: true, expiry: future), .keep)
         XCTAssertEqual(decide(signedIn: true, expiry: past), .expire)
+        // an unreachable daemon reports no sessions, which says nothing about Personal: the box is
+        // neither cleared (a blip must not restart the countdown) nor started.
+        XCTAssertEqual(decide(signedIn: false, reachable: false, expiry: future), .keep)
+        XCTAssertEqual(decide(signedIn: false, reachable: false, expiry: nil), .keep)
         XCTAssertEqual(decide(signedIn: true, expiry: now), .expire)
     }
 
