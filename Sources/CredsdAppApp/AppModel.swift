@@ -113,6 +113,14 @@ final class AppModel: ObservableObject {
     @Published var personalActivationExpiry: Date?
     /// The one-shot timer that fires at `personalActivationExpiry` to auto-deactivate Personal.
     var timeBoxTimer: Timer?
+    /// True while a Personal `creds logout` runs off the main actor, so a second trigger does not start another.
+    var personalSignOutInFlight = false
+    /// True once this failure episode has shown its banner and notification, so retries stay quiet.
+    var personalSignOutFailureNotified = false
+    /// Set by the first exit path (quit or power-off) so the teardown runs once.
+    var hasRunExitTeardown = false
+    /// Whether the daemon answered the last refresh. An unreachable daemon says nothing about sessions.
+    var daemonReachable = false
     /// the device code and verification host streamed from `creds login`, shown with a Cancel
     /// button while a sign-in runs. Never logged.
     @Published var deviceCode: DeviceCodeDisplay?
@@ -195,6 +203,7 @@ final class AppModel: ObservableObject {
                 self.readOnlyStatus = result.readOnlyStatus
                 self.operatorStatus = result.operatorStatus
                 self.activeProfileName = result.activeProfileName
+                self.daemonReachable = result.daemonReachable
                 // deactivate automatically when the active profile's session has expired, so
                 // new terminals never run a credential_process whose session is gone. The write is the
                 // one sanctioned config path (backup + atomic); a no-op when nothing is active.

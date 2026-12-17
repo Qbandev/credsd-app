@@ -408,6 +408,11 @@ public enum UIText {
         /// deactivation to ~/.aws/config, so the session may still be live. A persistent error.
         public static let personalTimeBoxExpiryWriteFailed =
             "Personal activation timed out, but credsd-app couldn't update ~/.aws/config to deactivate it. The session may still be active — deactivate it manually or check the file's permissions."
+        /// A Personal sign-out from credsd did not complete, so the session may still be live. Shown
+        /// once per failure episode as a banner and a system notification; credsd-app keeps retrying.
+        public static let personalSignOutFailedTitle = "Personal sign-out failed"
+        public static let personalSignOutFailed =
+            "credsd-app couldn't sign Personal out of credsd, so the session may still be live. It will retry automatically, or use Sign out on the Personal card."
         public static func menuBarTooltip(_ profile: String) -> String { "credsd-app — active: \(profile)" }
         public static let menuBarTooltipNothing = "credsd-app — nothing active"
         /// Label for the link next to the shell-override warning. The link target is the sanctioned
@@ -710,6 +715,8 @@ public enum UIText {
             ActiveProfile.shellOverrideHelpLabel,
             ActiveProfile.personalTimeBoxExpired,
             ActiveProfile.personalTimeBoxExpiryWriteFailed,
+            ActiveProfile.personalSignOutFailedTitle,
+            ActiveProfile.personalSignOutFailed,
             ActiveProfile.signInThenActivateNote("demo-account", "Developer"),
             ActiveProfile.agentBoundaryChangedBlocksActivation,
             OtherDefaultCredentials.deactivationMessageShellUnknown(),
