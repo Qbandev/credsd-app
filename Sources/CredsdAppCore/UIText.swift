@@ -48,6 +48,8 @@ public enum UIText {
     public enum DeviceCode {
         public static let label = "Code"
         public static let checkBrowser = "Check that your browser shows the same code."
+        /// Shown with the sign-in link when `creds login` prints a URL instead of a code.
+        public static let openLink = "Open this link in your browser to finish signing in."
         public static let copy = "Copy"
     }
 
@@ -142,7 +144,7 @@ public enum UIText {
     // MARK: Empty state
     public enum Empty {
         public static let title = "No accounts yet"
-        public static let body = "Find the AWS accounts and roles you can use. Your browser opens to sign in."
+        public static let body = "Sign in to Agent or Personal, then find the AWS accounts and roles you can use."
         public static let findMyAccounts = "Find my accounts"
     }
 
@@ -336,7 +338,7 @@ public enum UIText {
             public static let reviewReady = "Ready to finish."
             public static let integrationRow = "Integration"
             // plain language that matches the panel's "Find my accounts".
-            public static let saveSummary = "Save writes the sign-in settings to ~/.aws/config, then opens your browser to find your accounts."
+            public static let saveSummary = "Save keeps these settings on this Mac, then reads your accounts from credsd. Sign in to Agent or Personal first."
 
             public static let back = "Back"
             public static let next = "Next"
@@ -486,6 +488,7 @@ public enum UIText {
             A11y.dismissStatus,
             DeviceCode.label,
             DeviceCode.checkBrowser,
+            DeviceCode.openLink,
             DeviceCode.copy,
             Policy.changedOutside,
             Policy.statusUnavailable,

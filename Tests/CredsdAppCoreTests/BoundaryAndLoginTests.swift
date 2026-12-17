@@ -119,6 +119,28 @@ final class BoundaryAndLoginTests: XCTestCase {
         XCTAssertEqual(DeviceCodePrompt.redactLoginURL(in: other), other)
     }
 
+    // credsd 0.4.x: the default sign-in prints a URL and no code (nothing is opened); a `--remote`
+    // sign-in prints a device code and no sign-in URL marker. The app shows whichever one it gets.
+    func testDefaultAndRemoteSignInsAreToldApart() {
+        let defaultFlow = "\nOpen this URL in a browser to complete login:\nhttps://example.awsapps.com/authorize?x=1\n"
+        var tracker = DeviceCodeTracker()
+        for line in defaultFlow.components(separatedBy: "\n") { tracker.consume(line) }
+        XCTAssertNil(tracker.display, "the default flow prints no code")
+        XCTAssertEqual(DeviceCodePrompt.loginURL(inOutput: defaultFlow), "https://example.awsapps.com/authorize?x=1")
+
+        let remoteFlow = """
+
+        Opening browser for SSO authentication...
+        If the browser doesn't open, visit: https://device.sso.us-east-1.amazonaws.com/
+        Enter this code when prompted: ABCD-1234
+
+        """
+        var remoteTracker = DeviceCodeTracker()
+        for line in remoteFlow.components(separatedBy: "\n") { remoteTracker.consume(line) }
+        XCTAssertEqual(remoteTracker.display?.code, "ABCD-1234")
+        XCTAssertNil(DeviceCodePrompt.loginURL(inOutput: remoteFlow), "the device-code flow has no sign-in URL to copy")
+    }
+
     // Streaming: the script prints the real two-line order to stderr and exits 0. The tracker sees
     // the code and the host; the RESULT text has <code>, never the code (never logged).
     func testCredsLoginStreamsDeviceCodeAndRedactsResult() throws {

@@ -1214,7 +1214,8 @@ private struct PanelToast: View {
     }
 }
 
-/// The device code shown while a sign-in is running, with Cancel and the aws-login sign-in URL copy.
+/// What a running sign-in shows: the device code (a `--remote` credential), or the sign-in link with
+/// Copy (the default flow, where `creds` prints a URL and opens nothing).
 private struct PanelDeviceCodeBanner: View {
     @EnvironmentObject var model: AppModel
     var body: some View {
@@ -1228,7 +1229,8 @@ private struct PanelDeviceCodeBanner: View {
                     Text(host).font(.caption2).foregroundStyle(.secondary)
                 }
             } else {
-                Text(UIText.Card.signingIn).font(.caption2).foregroundStyle(.secondary)
+                Text(model.loginURL == nil ? UIText.Card.signingIn : UIText.DeviceCode.openLink)
+                    .font(.caption2).foregroundStyle(.secondary)
             }
             if let url = model.loginURL {
                 HStack(spacing: 6) {

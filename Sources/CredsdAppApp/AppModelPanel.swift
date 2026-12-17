@@ -104,7 +104,7 @@ extension AppModel {
     }
 
     /// Dismisses the review window's state: clears a finished write's Done and, if a discovery is
-    /// still running, cancels it (which writes nothing and signs the SSO session out).
+    /// still running, cancels it (which writes nothing).
     func dismissReview() {
         lastWriteAddedCount = nil
         if isDiscoveringRoles { cancelDiscovery() }

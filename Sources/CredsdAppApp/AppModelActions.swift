@@ -115,9 +115,10 @@ extension AppModel {
             Task { @MainActor in
                 guard let self else { return }
                 if let display = self.deviceCodeTracker.consume(line) { self.deviceCode = display }
-                // an aws-login credential prints "Open this URL in a browser…" then the URL.
-                // Detect it across the two-line prompt and surface it for a Copy button; it is never
-                // opened, passed on, or logged (the result's stderr is redacted by CredsLogin).
+                // the default sign-in prints "Open this URL in a browser…" then the URL (a `--remote`
+                // credential prints a device code instead). Detect it across the two-line prompt and
+                // surface it for a Copy button; it is never opened, passed on, or logged (the
+                // result's stderr is redacted by CredsLogin).
                 self.loginOutputBuffer += line + "\n"
                 if let url = DeviceCodePrompt.loginURL(inOutput: self.loginOutputBuffer) { self.loginURL = url }
             }

@@ -1,9 +1,12 @@
 import Foundation
 
-/// Parses the device-code prompt `creds login` prints to stderr during an `aws-idc-sso`
-/// re-authentication. The browser opens the verification page WITHOUT the code, so credsd-app must
-/// surface the code it prints: `Enter this code when prompted: XXXX-XXXX`. The code is never logged.
-/// Ref: https://github.com/aws/credential-daemon/blob/v0.3.0 (device-code handler, main.rs)
+/// Parses what `creds login` prints to stderr during an `aws-idc-sso` sign-in. credsd 0.4.x has two
+/// flows. The default one prints "Open this URL in a browser to complete login:" and the URL, and
+/// opens nothing (`loginURL`). A credential bootstrapped with `--remote` uses the device-code flow:
+/// `creds` itself opens the verification page WITHOUT the code, so credsd-app must surface the code
+/// it prints: `Enter this code when prompted: XXXX-XXXX` (`userCode`). Neither is ever logged.
+/// credsd-app does not pass `--no-browser`.
+/// Ref: https://github.com/aws/credential-daemon (`StdinBootstrapHandler`, crates/credsd/src/main.rs)
 public enum DeviceCodePrompt {
     private static let codeRegex = try! NSRegularExpression(pattern: #"Enter this code when prompted:\s*([A-Z0-9-]{4,12})"#)
 
@@ -28,12 +31,12 @@ public enum DeviceCodePrompt {
         return codeRegex.stringByReplacingMatches(in: text, range: range, withTemplate: "Enter this code when prompted: <code>")
     }
 
-    /// an `aws-login` credential (not `aws-idc-sso`) prints
+    /// The default (non-`--remote`) sign-in prints
     /// "Open this URL in a browser to complete login:" and then the sign-in URL on the following
-    /// line (upstream `crates/credsd/src/main.rs:1352-1356`). Returns the first https URL at or after
+    /// line (upstream `StdinBootstrapHandler::authorize_url`). Returns the first https URL at or after
     /// that marker, for the panel to show as selectable text with a Copy button. credsd-app NEVER
     /// opens it or passes it to another process: upstream prints it precisely because an opener's
-    /// argv is readable by other local users (main.rs:1350-1351).
+    /// argv is readable by other local users.
     public static func loginURL(inOutput output: String) -> String? {
         let lines = output.components(separatedBy: "\n")
         guard let marker = lines.firstIndex(where: {
@@ -47,7 +50,7 @@ public enum DeviceCodePrompt {
         return nil
     }
 
-    /// Redacts the `aws-login` sign-in URL in captured text, so a logged or surfaced copy never
+    /// Redacts the sign-in URL in captured text, so a logged or surfaced copy never
     /// records it. The panel obtains the URL for display via `loginURL(inOutput:)` from the live
     /// stream instead of from the logged, redacted copy.
     public static func redactLoginURL(in text: String) -> String {
