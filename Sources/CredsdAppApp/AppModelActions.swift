@@ -275,21 +275,18 @@ extension AppModel {
             let backend = CredsdBackend(runner: SystemCommandRunner(), credsPath: credsPath)
             let text: String
             let severity: AppModel.MessageSeverity
-            do {
-                let result = try backend.logout(credential: credential)
-                let reason = result.sanitizedCombined.trimmingCharacters(in: .whitespacesAndNewlines)
-                if result.succeeded {
-                    text = success; severity = .info
-                } else if result.exitCode == 1 {
-                    // credsd deleted the local session but the IAM Identity Center logout failed
-                    // (exit 1). The credential IS signed out locally, so this is amber, not red.
-                    text = "\(success) The IAM Identity Center sign-out did not complete (exit 1). \(reason)"
-                    severity = .warning
-                } else {
-                    text = "\(failure) (exit \(result.exitCode)). \(reason)"; severity = .error
-                }
-            } catch {
-                text = "\(failure): \(error)"; severity = .error
+            switch backend.signOut(credential: credential) {
+            case .signedOut:
+                text = success; severity = .info
+            case .signedOutLocalOnly(let reason):
+                // credsd deleted the local session but the IAM Identity Center logout failed. The
+                // credential IS signed out locally, so this is amber, not red.
+                text = "\(success) The IAM Identity Center sign-out did not complete. \(reason)"
+                severity = .warning
+            case .failed(let reason):
+                // exit 1 is every creds error (daemon unreachable, drift, lock timeout), so it is a
+                // failure: the session may still be live.
+                text = "\(failure). \(reason)"; severity = .error
             }
             await MainActor.run { [weak self] in
                 guard let self else { return }
