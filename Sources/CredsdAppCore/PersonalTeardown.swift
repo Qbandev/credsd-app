@@ -18,11 +18,16 @@ public enum PersonalTeardown {
 
     /// What the Personal time limit should do on this refresh. The limit follows the signed-in
     /// session, not `[default]`: a Personal session that was never activated is limited too. An
-    /// unreachable daemon reports no sessions, so it changes nothing.
-    public static func timeBoxDecision(personalSignedIn: Bool, pendingSignOut: Bool, daemonReachable: Bool,
+    /// unreachable daemon reports no sessions, so it changes nothing. The limit is cleared only when
+    /// the session is confirmed gone (`noSession`, `signInRequired`): `expired`, `unknown` and the
+    /// unreadable states do not confirm that, so an existing deadline stays and a recovery cannot
+    /// grant a fresh full limit.
+    public static func timeBoxDecision(personalStatus: CredentialStatus, pendingSignOut: Bool, daemonReachable: Bool,
                                        expiry: Date?, now: Date) -> TimeBoxDecision {
         guard daemonReachable else { return .keep }
-        guard personalSignedIn else { return .clear }
+        guard personalStatus.isSignedIn else {
+            return personalStatus == .noSession || personalStatus == .signInRequired ? .clear : .keep
+        }
         guard let expiry else { return pendingSignOut ? .keep : .start }
         return expiry <= now ? .expire : .keep
     }

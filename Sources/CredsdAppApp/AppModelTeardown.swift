@@ -13,9 +13,10 @@ extension AppModel {
     /// Sign Personal out off the main actor. A no-op while one is already running.
     func signOutPersonalInBackground(reason: TeardownReason) {
         guard let credential = operatorCredentialName, !personalSignOutInFlight else { return }
+        // record the intent first: a missing or rejected CLI must not lose it, or the retry never runs
+        setPendingPersonalSignOut(true)
         guard let credsPath = resolvedCredsPath() else { note("creds CLI not found.", isError: true); return }
         personalSignOutInFlight = true
-        setPendingPersonalSignOut(true)
         Diagnostics.shared.event(.creds, "teardown.personal", fields: [.token("reason", reason.rawValue)], level: .notice)
         Task.detached(priority: .userInitiated) { [weak self] in
             let outcome = CredsdBackend(runner: SystemCommandRunner(), credsPath: credsPath).signOut(credential: credential)
@@ -47,8 +48,9 @@ extension AppModel {
         if let last = lastExitTeardownAt, Date().timeIntervalSince(last) < 30 { return }
         lastExitTeardownAt = Date()
         _ = deactivateActiveProfileSynchronously()
-        guard let credential = operatorCredentialName, let credsPath = resolvedCredsPath() else { return }
+        guard let credential = operatorCredentialName else { return }
         setPendingPersonalSignOut(true)
+        guard let credsPath = resolvedCredsPath() else { return }
         let outcome = CredsdBackend(runner: SystemCommandRunner(), credsPath: credsPath)
             .signOut(credential: credential, timeout: PersonalTeardown.exitCap)
         if outcome.isSignedOut { setPendingPersonalSignOut(false) }

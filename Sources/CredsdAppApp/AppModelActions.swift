@@ -108,6 +108,7 @@ extension AppModel {
         guard let credsPath = resolvedCredsPath() else {
             note(credsNotFoundMessage(), isError: true); return
         }
+        lastExitTeardownAt = nil
         busyMessage = "Signing in \(credential)…"
         deviceCode = nil
         deviceCodeTracker = DeviceCodeTracker()
