@@ -121,8 +121,8 @@ extension AppModel {
 
     /// Signs out both tiers (footer "Sign out all"). This is UNGATED — signing out can only
     /// reduce access, so it needs no Touch ID, exactly like the tier cards' own Sign out. A remote
-    /// Identity Center logout that fails (exit 1) still signed the local session out, so it is not an
-    /// error.
+    /// Identity Center logout that fails still signed the local session out (`.signedOutLocalOnly`), so
+    /// it is not an error; any other failure is, because the session may still be live.
     func signOutAll() {
         let credentials = [readOnlyCredentialName, operatorCredentialName].compactMap { $0 }
         guard !credentials.isEmpty else { return }
@@ -131,13 +131,9 @@ extension AppModel {
         Diagnostics.shared.event(.creds, "signout.all", fields: [.count("credentials", credentials.count)], level: .notice)
         Task.detached(priority: .userInitiated) { [weak self] in
             let backend = CredsdBackend(runner: SystemCommandRunner(), credsPath: credsPath)
-            var hardFailure = false
-            for credential in credentials {
-                if let result = try? backend.logout(credential: credential),
-                   !result.succeeded, result.exitCode != 1 {
-                    hardFailure = true
-                }
-            }
+            // sign out every credential even when an earlier one fails, then judge them together.
+            let outcomes = credentials.map { backend.signOut(credential: $0) }
+            let hardFailure = outcomes.contains { !$0.isSignedOut }
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.busyMessage = nil

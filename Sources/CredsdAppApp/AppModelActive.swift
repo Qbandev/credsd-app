@@ -44,9 +44,8 @@ extension AppModel {
         return UIText.ActiveProfile.header(role: info.role, account: info.account, tier: tierLabel)
     }
 
-    /// the remaining-time line for a time-boxed Personal activation (e.g. "59m left"), shown on
-    /// its OWN line below the Active header so a one-line header can never truncate it. nil when
-    /// nothing is time-boxed (Agent, or no active profile).
+    /// the remaining-time text for the signed-in Personal session (e.g. "59m left"), shown on the
+    /// Personal card. nil when no Personal session is time-boxed.
     var personalActivationRemainingLine: String? {
         guard let expiry = personalActivationExpiry else { return nil }
         return ActivationTimeBox.remainingDescription(expiry: expiry)
@@ -239,8 +238,14 @@ extension AppModel {
             let newText = try ActiveDefault.activate(configText: baseConfigText, profileName: profileName,
                                                      credentialProcessValue: value, region: region,
                                                      takeover: takeover, tier: derivedTier)
+            // leaving Personal for Agent must not leave the Personal session signed in.
+            let signOutPersonal = PersonalTeardown.shouldSignOutOnSwitch(
+                from: ActiveDefault.activeTier(in: baseConfigText), to: derivedTier)
             writeConfig(newText, expectedHash: expectedHash, persist: nil,
-                        successNote: UIText.ActiveProfile.activated(profileName))
+                        successNote: UIText.ActiveProfile.activated(profileName),
+                        afterSuccess: signOutPersonal ? { [weak self] in
+                            self?.signOutPersonalInBackground(reason: .switchedToAgent)
+                        } : nil)
         } catch {
             note(UIText.ActiveProfile.activationFailed(profileName, reason: "\(error)"), isError: true)
         }
@@ -250,43 +255,55 @@ extension AppModel {
 
     /// Empties `[default]` (restoring the user's preferred region/output) so new terminals have no
     /// AWS access. A no-op when credsd-app does not own `[default]` or nothing is active.
-    func deactivateActiveProfile(reason: String? = nil) {
+    ///
+    /// Personal is signed out whether or not the write succeeds: a failed rewrite of `[default]` must
+    /// not leave the session usable. `automatic` is the session-gone path: the session is already
+    /// gone, so a failed write neither signs out again nor refreshes at once (either would loop);
+    /// the scheduled refresh or a wake retries it.
+    func deactivateActiveProfile(reason: String? = nil, automatic: Bool = false) {
         let read = readConfig()
         guard ActiveDefault.isOwned(configText: read.text),
               ActiveDefault.activeProfileName(in: read.text) != nil else {
             activeProfileName = nil
-            clearPersonalTimeBox()
             return
         }
         let takeover = config.defaultTakeover ?? DefaultTakeover(originalDefaultSection: "")
         let newText = ActiveDefault.deactivate(configText: read.text, takeover: takeover)
         let base = honestDeactivationMessage()
+        let wasPersonal = ActiveDefault.activeTier(in: read.text) == .operator
+        let signOut: (() -> Void)? = wasPersonal ? { [weak self] in
+            self?.signOutPersonalInBackground(reason: .deactivated)
+        } : nil
         writeConfig(newText, expectedHash: read.hash, persist: nil,
                     validation: .notWorseThan(previous: read.text),
-                    successNote: reason.map { "\($0) \(base)" } ?? base)
+                    successNote: reason.map { "\($0) \(base)" } ?? base,
+                    afterSuccess: signOut, afterFailure: automatic ? nil : signOut,
+                    refreshOnFailure: !automatic)
     }
 
     // MARK: Personal time-box
 
-    /// start, refresh, or expire the Personal time-box from the active state just loaded. Called
-    /// on every refresh. The Agent tier is never time-boxed. Reading the recorded tier from the block
-    /// means a Personal activation whose row is not yet discovered is still time-boxed.
+    /// start, keep, or expire the Personal time-box from the status just loaded. Called on every
+    /// refresh. The box follows the signed-in Personal session, not `[default]`, so a session that was
+    /// never activated is limited too. The Agent tier is never time-boxed.
     func updatePersonalTimeBox() {
-        guard activeProfileName != nil,
-              ActiveDefault.activeTier(in: readConfig().text) == .operator else {
+        switch PersonalTeardown.timeBoxDecision(personalStatus: operatorStatus,
+                                                pendingSignOut: operatorCredentialName.map(config.pendingPersonalSignOut.contains) ?? false,
+                                                daemonReachable: daemonReachable,
+                                                expiry: personalActivationExpiry, now: Date()) {
+        case .clear:
             clearPersonalTimeBox()
-            return
+        case .start:
+            let expiry = ActivationTimeBox.expiry(start: Date(), duration: config.personalActivationTimeBox)
+            personalActivationExpiry = expiry
+            scheduleTimeBoxTimer(expiry: expiry)
+        case .expire:
+            // the box stays set until expirePersonalTimeBox succeeds, so a failed deactivating write
+            // is retried on the next refresh rather than leaving Personal live with no time-box.
+            expirePersonalTimeBox()
+        case .keep:
+            break
         }
-        if let expiry = personalActivationExpiry {
-            // an already-expired box is NOT cleared here — expirePersonalTimeBox keeps it set
-            // until the deactivating write succeeds, so a failed write is retried on the next refresh
-            // rather than leaving the Personal session live with no time-box.
-            if ActivationTimeBox.hasExpired(expiry: expiry) { expirePersonalTimeBox() }
-            return
-        }
-        let expiry = ActivationTimeBox.expiry(start: Date(), duration: config.personalActivationTimeBox)
-        personalActivationExpiry = expiry
-        scheduleTimeBoxTimer(expiry: expiry)
     }
 
     private func scheduleTimeBoxTimer(expiry: Date) {
@@ -298,33 +315,32 @@ extension AppModel {
         timeBoxTimer = timer
     }
 
-    /// Auto-deactivates when the Personal time-box has elapsed, and notes it so the user knows why the
-    /// session ended. Fail CLOSED: the time-box is cleared only once the deactivating write has
-    /// actually succeeded. If the write fails, retry once synchronously; if it still fails, keep the
-    /// box set (so each later refresh retries) and raise a persistent error banner plus a system
-    /// notification — the Personal session must never stay live silently.
+    /// Ends a Personal session whose time limit elapsed: deactivates `[default]` when it holds Personal,
+    /// signs Personal out of credsd, and notes it so the user knows why the session ended. Fail CLOSED:
+    /// the time-box is cleared only once the deactivating write has succeeded. If the write fails,
+    /// retry once synchronously; if it still fails, keep the box set (so each later refresh retries)
+    /// and raise a persistent error banner plus a system notification — Personal must never stay live
+    /// silently.
     func expirePersonalTimeBox() {
         guard personalActivationExpiry != nil else { return }
-        // Nothing Personal is active any more: just drop the box.
-        guard activeProfileName != nil,
-              ActiveDefault.activeTier(in: readConfig().text) == .operator else {
-            clearPersonalTimeBox()
-            return
+        var detail = UIText.ActiveProfile.personalTimeBoxSigningOut
+        if activeProfileName != nil, ActiveDefault.activeTier(in: readConfig().text) == .operator {
+            guard deactivateActiveProfileSynchronously() || deactivateActiveProfileSynchronously() else {
+                note(UIText.ActiveProfile.personalTimeBoxExpiryWriteFailed, isError: true)
+                SystemNotifier.post(title: UIText.ActiveProfile.personalTimeBoxExpired,
+                                    body: UIText.ActiveProfile.personalTimeBoxExpiryWriteFailed)
+                // [default] still points at Personal, but without a credsd session it serves nothing.
+                signOutPersonalInBackground(reason: .timeBoxExpired)
+                return
+            }
+            detail = honestDeactivationMessage() + " " + detail
         }
-        let deactivated = deactivateActiveProfileSynchronously() || deactivateActiveProfileSynchronously()
-        if deactivated {
-            clearPersonalTimeBox()
-            let message = UIText.ActiveProfile.personalTimeBoxExpired + " " + honestDeactivationMessage()
-            note(message)
-            // the time-box usually elapses with the panel closed, so post a system notification
-            // too — otherwise the user never sees that their Personal session ended.
-            SystemNotifier.post(title: UIText.ActiveProfile.personalTimeBoxExpired, body: honestDeactivationMessage())
-            refresh()
-        } else {
-            note(UIText.ActiveProfile.personalTimeBoxExpiryWriteFailed, isError: true)
-            SystemNotifier.post(title: UIText.ActiveProfile.personalTimeBoxExpired,
-                                body: UIText.ActiveProfile.personalTimeBoxExpiryWriteFailed)
-        }
+        clearPersonalTimeBox()
+        note(UIText.ActiveProfile.personalTimeBoxExpired + " " + detail)
+        // the time-box usually elapses with the panel closed, so post a system notification too —
+        // otherwise the user never sees that their Personal session ended.
+        SystemNotifier.post(title: UIText.ActiveProfile.personalTimeBoxExpired, body: detail)
+        signOutPersonalInBackground(reason: .timeBoxExpired)
     }
 
     func clearPersonalTimeBox() {
@@ -364,7 +380,7 @@ extension AppModel {
         // Keep it active while usable (active/expiring) or while the status is unknown (don't act on
         // a transient read); otherwise the session is gone, so deactivate.
         if status.isSignedIn || status == .unknown { return }
-        deactivateActiveProfile()
+        deactivateActiveProfile(automatic: true)
     }
 
     /// Used at quit and launch, where there is no refresh cycle to await: empties `[default]` on the
@@ -456,10 +472,15 @@ extension AppModel {
     }
 
     /// Writes new `~/.aws/config` text off the main actor through `safeWrite` (backup + atomic), then
-    /// refreshes. When `persist` is given it is saved first (e.g. the takeover record). The
+    /// refreshes and runs `afterSuccess` (only after a successful write) or `afterFailure` (only after a
+    /// failed one; `refreshOnFailure: false` skips the refresh a failure normally triggers). When `persist` is given it is saved first (e.g. the takeover record). The
     /// `expectedHash` is the TOCTOU guard: the write is refused if the file changed since it was read.
     private func writeConfig(_ newText: String, expectedHash: String, persist: AppConfig?,
-                             validation: AWSConfigFile.WriteValidation = .wholeFile, successNote: String) {
+                             validation: AWSConfigFile.WriteValidation = .wholeFile, successNote: String,
+                             afterSuccess: (() -> Void)? = nil, afterFailure: (() -> Void)? = nil,
+                             refreshOnFailure: Bool = true) {
+        // the user is changing what the app serves, so a cancelled power-off's exit latch is over
+        lastExitTeardownAt = nil
         let url = AWSConfigFile.configURL()
         busyMessage = "Updating ~/.aws/config…"
         Task.detached(priority: .userInitiated) { [weak self] in
@@ -471,12 +492,14 @@ extension AppModel {
                     self.busyMessage = nil
                     if let persist { self.update(config: persist) } else { self.refresh() }
                     self.note(successNote + (outcome.backupPath.map { " Backup: \($0)." } ?? ""))
+                    afterSuccess?()
                 }
             } catch {
                 await MainActor.run { [weak self] in
                     self?.busyMessage = nil
                     self?.note("Could not update ~/.aws/config: \(error)", isError: true)
-                    self?.refresh()
+                    if refreshOnFailure { self?.refresh() }
+                    afterFailure?()
                 }
             }
         }

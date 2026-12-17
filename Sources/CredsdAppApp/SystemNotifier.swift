@@ -2,8 +2,8 @@ import Foundation
 import UserNotifications
 
 /// Posts a local system notification for events the user must see even when the menu-bar panel is
-/// closed: a Personal time-box that elapsed, and a deactivation write that failed and left a
-/// session live. Authorization is requested lazily on first use; if the user declined, or there
+/// closed: a Personal time-box that elapsed, a deactivation write that failed and left a
+/// session live, and a Personal sign-out that failed. Authorization is requested lazily on first use; if the user declined, or there
 /// is no notification center (e.g. running outside an app bundle), posting is a silent no-op.
 enum SystemNotifier {
     static func post(title: String, body: String) {

@@ -169,6 +169,10 @@ credsd is **not a sandbox** and does not isolate one process from another of the
 explicit in the upstream threat model (credsd v0.3.0). The Agent boundary and Touch ID raise the bar
 for a *click* in credsd-app; they do not stop other local code acting as you.
 
+credsd-app narrows the window for Personal: it signs Personal out of credsd when the time limit runs
+out, when you deactivate it or switch to Agent, on quit, log out and power-off, and at launch. While
+Personal is signed in, that does not help. Agent is never signed out by the app.
+
 If you need an agent that genuinely cannot reach your Personal permissions, isolate it: run it under
 a **separate OS user** (its own credsd, its own sessions), or use a per-agent sandbox such as
 [Strands Box](https://github.com/strands-agents/box). Treat credsd-app as a convenience over credsd,

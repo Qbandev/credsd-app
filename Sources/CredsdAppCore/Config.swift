@@ -20,13 +20,18 @@ public struct AppConfig: Codable, Sendable, Equatable {
     /// query GitHub for a newer release at launch. Off by default — the app never phones home
     /// unless the user opts in, and even then it only reads the latest release and never downloads.
     public var checkForUpdatesAtLaunch: Bool
-    /// how long a Personal activation stays active before credsd-app auto-deactivates it. Default
+    /// how long a Personal sign-in lasts before credsd-app deactivates and signs it out. Default
     /// one hour; the Agent tier is never time-boxed.
     public var personalActivationTimeBox: ActivationTimeBox.Duration
     /// set once credsd-app has taken over `[default]` in ~/.aws/config (click-to-activate).
     /// Holds the user's original `[default]` for "Give [default] back" and the region/output to keep
     /// while nothing is active. nil means the app does not own `[default]`.
     public var defaultTakeover: DefaultTakeover?
+    /// the credentials that must be signed out of credsd but have not been confirmed yet (a logout in
+    /// flight or one that failed). Each name is the credential the sign-out was started for, so
+    /// renaming the Personal credential in Settings cannot strand the old session. Removed on a
+    /// confirmed sign-out; retried on refresh, wake and launch so a failed sign-out is never dropped.
+    public var pendingPersonalSignOut: [String]
 
     public init(
         integration: Integration? = nil,
@@ -37,7 +42,8 @@ public struct AppConfig: Codable, Sendable, Equatable {
         recentProfiles: [String] = [],
         checkForUpdatesAtLaunch: Bool = false,
         personalActivationTimeBox: ActivationTimeBox.Duration = .default,
-        defaultTakeover: DefaultTakeover? = nil
+        defaultTakeover: DefaultTakeover? = nil,
+        pendingPersonalSignOut: [String] = []
     ) {
         self.integration = integration
         self.credsBinaryPath = credsBinaryPath
@@ -48,6 +54,7 @@ public struct AppConfig: Codable, Sendable, Equatable {
         self.checkForUpdatesAtLaunch = checkForUpdatesAtLaunch
         self.personalActivationTimeBox = personalActivationTimeBox
         self.defaultTakeover = defaultTakeover
+        self.pendingPersonalSignOut = pendingPersonalSignOut
     }
 
     public init(from decoder: Decoder) throws {
@@ -61,6 +68,8 @@ public struct AppConfig: Codable, Sendable, Equatable {
         checkForUpdatesAtLaunch = try c.decodeIfPresent(Bool.self, forKey: .checkForUpdatesAtLaunch) ?? false
         personalActivationTimeBox = try c.decodeIfPresent(ActivationTimeBox.Duration.self, forKey: .personalActivationTimeBox) ?? .default
         defaultTakeover = try c.decodeIfPresent(DefaultTakeover.self, forKey: .defaultTakeover)
+        // an unreadable value (this key was a Bool in unreleased builds) means nothing is pending
+        pendingPersonalSignOut = (try? c.decodeIfPresent([String].self, forKey: .pendingPersonalSignOut)) ?? []
     }
 
     /// The names of the top-level fields that differ from `old`. Used to log which settings
@@ -77,6 +86,7 @@ public struct AppConfig: Codable, Sendable, Equatable {
         if checkForUpdatesAtLaunch != old.checkForUpdatesAtLaunch { changed.append("checkForUpdatesAtLaunch") }
         if personalActivationTimeBox != old.personalActivationTimeBox { changed.append("personalActivationTimeBox") }
         if defaultTakeover != old.defaultTakeover { changed.append("defaultTakeover") }
+        if pendingPersonalSignOut != old.pendingPersonalSignOut { changed.append("pendingPersonalSignOut") }
         return changed
     }
 

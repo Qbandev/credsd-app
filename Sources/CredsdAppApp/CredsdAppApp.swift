@@ -61,6 +61,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // nothing is active at launch — empty any [default] a previous run left active,
                 // so a fresh session starts with no AWS access until the user clicks a profile.
                 AppModel.current?.deactivateActiveProfileSynchronously()
+                // and sign Personal out of credsd, whether or not this app activated it: a session
+                // left over from a quit that timed out, a crash or another tool is signed out too.
+                AppModel.current?.signOutPersonalInBackground(reason: .launch)
                 // the ONE shell probe — run once at launch, in its own task (it spawns
                 // the user's login+interactive shell, re-running their rc files). It reads the
                 // variables that override the active [default] in new terminals, so the panel can warn.
@@ -95,16 +98,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async { DockPolicy.refresh() }
         }
 
-        // deactivate when the Mac is about to shut down or log out. willPowerOff is delivered on
-        // the main queue before termination, so the synchronous write (tiny file) completes first and
-        // no session is left active for the next login.
+        // deactivate and sign Personal out when the Mac is about to shut down or log out.
+        // willPowerOff is delivered on the main queue before termination, so the synchronous write
+        // (tiny file) and the capped sign-out complete first; launch is the backstop for a sign-out
+        // that did not finish.
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.willPowerOffNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { _ = AppModel.current?.deactivateActiveProfileSynchronously() }
+            MainActor.assumeIsolated { AppModel.current?.signOutPersonalAtExit() }
         }
 
         // a Timer does not fire while the Mac is asleep, so the Personal time-box can elapse
-        // during sleep without the scheduled auto-deactivate running. On wake, expire it if it is now
+        // during sleep without the scheduled expiry running. On wake, expire it if it is now
         // past, then refresh so the UI reflects the ended session.
         for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
             NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { _ in
@@ -119,10 +123,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Cmd-Q, a logout, or any normal termination must leave nothing active. AppKit calls this on
-    /// the main thread; the write is synchronous so it finishes before the process exits.
+    /// Cmd-Q, a logout, or any normal termination must leave nothing active and Personal signed out.
+    /// AppKit calls this on the main thread; both steps are synchronous so they finish before the
+    /// process exits (the sign-out is time-capped, see `PersonalTeardown.exitCap`).
     func applicationWillTerminate(_ notification: Notification) {
-        MainActor.assumeIsolated { _ = AppModel.current?.deactivateActiveProfileSynchronously() }
+        MainActor.assumeIsolated { AppModel.current?.signOutPersonalAtExit() }
     }
 
     // reopening the app (Finder/Spotlight/Dock icon) must bring the user back to

@@ -287,9 +287,9 @@ public enum UIText {
             public static let openReleasePage = "Open release page"
             public static let updateCheckFailed = "Could not check for updates. Try again later."
             // the Personal time-box setting.
-            public static let personalTimeBoxTitle = "Personal activation"
+            public static let personalTimeBoxTitle = "Personal session"
             public static let personalTimeBoxLabel = "Time limit"
-            public static let personalTimeBoxNote = "A Personal activation auto-deactivates after this. Agent has no time limit. Switching between Personal profiles keeps the first activation's countdown rather than restarting it."
+            public static let personalTimeBoxNote = "A signed-in Personal session ends after this: credsd-app deactivates Personal and signs it out of credsd, so you sign in again to use it. Agent has no time limit. Switching between Personal profiles doesn't restart the countdown."
         }
     }
 
@@ -395,19 +395,29 @@ public enum UIText {
         public static let activeBadge = "Active"
         public static let deactivate = "Deactivate"
         public static func activated(_ profile: String) -> String { "Activated \(profile). New terminals use it." }
-        /// prefixed to the deactivation note when the Personal time-box elapsed, so the user knows
-        /// why the session ended on its own.
         /// appended to the per-tier SIGN-IN gate when a row was clicked to ACTIVATE while signed
         /// out, so the consent says the sign-in will also make the profile the default — the sign-in
         /// gate's own text only speaks of signing in.
         public static func signInThenActivateNote(_ account: String, _ role: String) -> String {
             "After signing in, \(account) / \(role) becomes the default for new terminals."
         }
-        public static let personalTimeBoxExpired = "Personal activation timed out."
+        /// prefixed to the note when the Personal time-box elapsed, so the user knows why the session
+        /// ended on its own.
+        public static let personalTimeBoxExpired = "Personal session timed out."
+        public static let personalTimeBoxSigningOut = "Signing Personal out of credsd. Sign in again to use it."
         /// shown when the Personal time-box elapsed but credsd-app could NOT write the
         /// deactivation to ~/.aws/config, so the session may still be live. A persistent error.
         public static let personalTimeBoxExpiryWriteFailed =
-            "Personal activation timed out, but credsd-app couldn't update ~/.aws/config to deactivate it. The session may still be active — deactivate it manually or check the file's permissions."
+            "Personal session timed out, but credsd-app couldn't update ~/.aws/config to deactivate it. The session may still be active — deactivate it manually or check the file's permissions."
+        /// A Personal sign-out from credsd did not complete, so the session may still be live. Shown
+        /// once per failure episode as a banner and a system notification; credsd-app keeps retrying.
+        public static let personalSignOutFailedTitle = "Personal sign-out failed"
+        public static let personalSignOutFailed =
+            "credsd-app couldn't sign Personal out of credsd, so the session may still be live. It will retry automatically, or use Sign out on the Personal card."
+        public static let personalSignOutRunning =
+            "Personal is still being signed out. Try signing in again in a moment."
+        public static let pendingSignOutNotSaved =
+            "credsd-app couldn't save that Personal still needs signing out. It will keep retrying while it runs, but a restart would forget it."
         public static func menuBarTooltip(_ profile: String) -> String { "credsd-app — active: \(profile)" }
         public static let menuBarTooltipNothing = "credsd-app — nothing active"
         /// Label for the link next to the shell-override warning. The link target is the sanctioned
@@ -709,7 +719,12 @@ public enum UIText {
             ActiveProfile.repairedManagedDefault,
             ActiveProfile.shellOverrideHelpLabel,
             ActiveProfile.personalTimeBoxExpired,
+            ActiveProfile.personalTimeBoxSigningOut,
             ActiveProfile.personalTimeBoxExpiryWriteFailed,
+            ActiveProfile.personalSignOutFailedTitle,
+            ActiveProfile.personalSignOutFailed,
+            ActiveProfile.personalSignOutRunning,
+            ActiveProfile.pendingSignOutNotSaved,
             ActiveProfile.signInThenActivateNote("demo-account", "Developer"),
             ActiveProfile.agentBoundaryChangedBlocksActivation,
             OtherDefaultCredentials.deactivationMessageShellUnknown(),

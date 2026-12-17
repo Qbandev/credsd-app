@@ -92,8 +92,8 @@ Qbandev/credsd-app/.github/workflows/release.yml`). The exact commands are in
    export AWS_PROFILE=<profile>
    ```
 
-Double-click a role to make it the default for new terminals. A Personal default turns itself off
-after 1 hour (you can change that in Settings).
+Double-click a role to make it the default for new terminals. A Personal sign-in ends after
+1 hour (you can change that in Settings): the app deactivates it and signs Personal out of credsd.
 
 <table>
   <tr>
