@@ -27,6 +27,10 @@ public struct AppConfig: Codable, Sendable, Equatable {
     /// Holds the user's original `[default]` for "Give [default] back" and the region/output to keep
     /// while nothing is active. nil means the app does not own `[default]`.
     public var defaultTakeover: DefaultTakeover?
+    /// set while Personal must be signed out of credsd but that has not been confirmed yet (a
+    /// logout in flight or one that failed). Cleared on confirmed sign-out. Retried on refresh,
+    /// wake and launch so a failed sign-out is never silently dropped.
+    public var pendingPersonalSignOut: Bool
 
     public init(
         integration: Integration? = nil,
@@ -37,7 +41,8 @@ public struct AppConfig: Codable, Sendable, Equatable {
         recentProfiles: [String] = [],
         checkForUpdatesAtLaunch: Bool = false,
         personalActivationTimeBox: ActivationTimeBox.Duration = .default,
-        defaultTakeover: DefaultTakeover? = nil
+        defaultTakeover: DefaultTakeover? = nil,
+        pendingPersonalSignOut: Bool = false
     ) {
         self.integration = integration
         self.credsBinaryPath = credsBinaryPath
@@ -48,6 +53,7 @@ public struct AppConfig: Codable, Sendable, Equatable {
         self.checkForUpdatesAtLaunch = checkForUpdatesAtLaunch
         self.personalActivationTimeBox = personalActivationTimeBox
         self.defaultTakeover = defaultTakeover
+        self.pendingPersonalSignOut = pendingPersonalSignOut
     }
 
     public init(from decoder: Decoder) throws {
@@ -61,6 +67,7 @@ public struct AppConfig: Codable, Sendable, Equatable {
         checkForUpdatesAtLaunch = try c.decodeIfPresent(Bool.self, forKey: .checkForUpdatesAtLaunch) ?? false
         personalActivationTimeBox = try c.decodeIfPresent(ActivationTimeBox.Duration.self, forKey: .personalActivationTimeBox) ?? .default
         defaultTakeover = try c.decodeIfPresent(DefaultTakeover.self, forKey: .defaultTakeover)
+        pendingPersonalSignOut = try c.decodeIfPresent(Bool.self, forKey: .pendingPersonalSignOut) ?? false
     }
 
     /// The names of the top-level fields that differ from `old`. Used to log which settings
@@ -77,6 +84,7 @@ public struct AppConfig: Codable, Sendable, Equatable {
         if checkForUpdatesAtLaunch != old.checkForUpdatesAtLaunch { changed.append("checkForUpdatesAtLaunch") }
         if personalActivationTimeBox != old.personalActivationTimeBox { changed.append("personalActivationTimeBox") }
         if defaultTakeover != old.defaultTakeover { changed.append("defaultTakeover") }
+        if pendingPersonalSignOut != old.pendingPersonalSignOut { changed.append("pendingPersonalSignOut") }
         return changed
     }
 
