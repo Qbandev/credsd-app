@@ -101,11 +101,6 @@ extension AppModel {
         if config.pendingPersonalSignOut.isEmpty { personalSignOutFailureNotified = false }
     }
 
-    /// Adds credentials to the pending list and saves it, for a caller that knows a session must end.
-    func queuePersonalSignOut(_ credentials: [String]) {
-        setPendingPersonalSignOut(config.pendingPersonalSignOut + credentials.filter { !config.pendingPersonalSignOut.contains($0) })
-    }
-
     private func setPendingPersonalSignOut(_ pending: [String]) {
         // an unchanged list is still saved again while an earlier save failed, so the intent reaches disk
         guard config.pendingPersonalSignOut != pending || unsavedPendingSignOut != nil else { return }
