@@ -6,7 +6,6 @@ public struct AppConfig: Codable, Sendable, Equatable {
     /// The user's single AWS IAM Identity Center integration, or nil before first setup.
     public var integration: Integration?
     public var credsBinaryPath: String?
-    public var awsBinaryPath: String?
     /// Also write diagnostic events to ~/Library/Logs/credsd-app/credsd-app.log (default off).
     public var saveDiagnosticLog: Bool
     /// When the roles were last refreshed (a successful discovery read). Shown as a relative time in
@@ -35,7 +34,6 @@ public struct AppConfig: Codable, Sendable, Equatable {
     public init(
         integration: Integration? = nil,
         credsBinaryPath: String? = nil,
-        awsBinaryPath: String? = nil,
         saveDiagnosticLog: Bool = false,
         lastRoleRefreshAt: Date? = nil,
         recentProfiles: [String] = [],
@@ -46,7 +44,6 @@ public struct AppConfig: Codable, Sendable, Equatable {
     ) {
         self.integration = integration
         self.credsBinaryPath = credsBinaryPath
-        self.awsBinaryPath = awsBinaryPath
         self.saveDiagnosticLog = saveDiagnosticLog
         self.lastRoleRefreshAt = lastRoleRefreshAt
         self.recentProfiles = recentProfiles
@@ -60,7 +57,6 @@ public struct AppConfig: Codable, Sendable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         integration = try c.decodeIfPresent(Integration.self, forKey: .integration)
         credsBinaryPath = try c.decodeIfPresent(String.self, forKey: .credsBinaryPath)
-        awsBinaryPath = try c.decodeIfPresent(String.self, forKey: .awsBinaryPath)
         saveDiagnosticLog = try c.decodeIfPresent(Bool.self, forKey: .saveDiagnosticLog) ?? false
         lastRoleRefreshAt = try c.decodeIfPresent(Date.self, forKey: .lastRoleRefreshAt)
         recentProfiles = try c.decodeIfPresent([String].self, forKey: .recentProfiles) ?? []
@@ -77,7 +73,6 @@ public struct AppConfig: Codable, Sendable, Equatable {
         var changed: [String] = []
         if integration != old.integration { changed.append("integration") }
         if credsBinaryPath != old.credsBinaryPath { changed.append("credsBinaryPath") }
-        if awsBinaryPath != old.awsBinaryPath { changed.append("awsBinaryPath") }
         if saveDiagnosticLog != old.saveDiagnosticLog { changed.append("saveDiagnosticLog") }
         if lastRoleRefreshAt != old.lastRoleRefreshAt { changed.append("lastRoleRefreshAt") }
         if recentProfiles != old.recentProfiles { changed.append("recentProfiles") }

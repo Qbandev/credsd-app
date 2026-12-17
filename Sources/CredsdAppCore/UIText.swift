@@ -154,13 +154,8 @@ public enum UIText {
         public static let credsNotInstalled = "creds is not installed"
         public static let credsNotInstalledFix = "Install credsd to sign in."
         public static let howToInstall = "How to install"
-        public static let awsNotFound = "AWS CLI not found"
-        public static let awsNotFoundFix = "Needed only to update your account list."
         public static let credsVersionUnsupported = "This creds version is not supported"
         public static let credsVersionUnsupportedFix = "credsd-app needs credsd 0.4.x. Install that version, then try again."
-        public static let awsVersionUnsupported = "AWS CLI is too old"
-        public static let awsVersionUnsupportedFix = "Update to AWS CLI v2.9.0 or later to update your account list."
-        public static let showDetails = "Show details"
         public static let couldNotLoadSettings = "Could not load settings"
         /// Shown when a profile rename collides with any section already in ~/.aws/config.
         public static let nameAlreadyUsedInConfig = "That name is already used in ~/.aws/config."
@@ -318,8 +313,6 @@ public enum UIText {
             public static let title = "Set up credsd-app"
             public static let credsName = "creds"
             public static let credsHint = "the credsd client"
-            public static let awsName = "aws"
-            public static let awsHint = "the AWS CLI"
             public static let installMissing = "Install the missing tool, then re-check. Run `credsd-app doctor` in Terminal to see exactly where credsd-app looked and why a candidate was rejected."
             public static let recheck = "Re-check"
             public static let found = "found"
@@ -547,9 +540,6 @@ public enum UIText {
             Errors.credsNotInstalled,
             Errors.credsNotInstalledFix,
             Errors.howToInstall,
-            Errors.awsNotFound,
-            Errors.awsNotFoundFix,
-            Errors.showDetails,
             Errors.couldNotLoadSettings,
             Errors.nameAlreadyUsedInConfig,
             Errors.identityMismatch(name: "agent-ro"),
@@ -577,10 +567,8 @@ public enum UIText {
             Review.groupNotAllowed,
             Errors.credsVersionUnsupported,
             Errors.credsVersionUnsupportedFix,
-            Errors.awsVersionUnsupported,
-            Errors.awsVersionUnsupportedFix,
             Wizard.Setup.updateUnsupported,
-            Wizard.Setup.unsupportedVersion(reported: "aws-cli/2.8.0", needed: "AWS CLI v2.9.0 or later"),
+            Wizard.Setup.unsupportedVersion(reported: "0.3.0", needed: "credsd 0.4.x (pre-release)"),
             Review.whyNotAllowed,
             Review.notAllowedTitle(count: 3, byTier: [(TierLabel.agent, 2), (TierLabel.operator, 1)]),
             Review.showChanges,
@@ -656,8 +644,6 @@ public enum UIText {
             Wizard.Setup.title,
             Wizard.Setup.credsName,
             Wizard.Setup.credsHint,
-            Wizard.Setup.awsName,
-            Wizard.Setup.awsHint,
             Wizard.Setup.installMissing,
             Wizard.Setup.recheck,
             Wizard.Setup.found,

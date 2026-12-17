@@ -39,15 +39,6 @@ extension AppModel {
             let credsInstalled = preflight.items.first { $0.title.contains("installed") }?.passed ?? true
             return credsInstalled ? .daemonNotRunning : .credsNotInstalled
         }
-        // once a refresh has run (preflight present), surface a missing AWS CLI. It blocks only
-        // "Update account list"; daily Copy/Sign in still work, so the banner is non-fatal.
-        if config.integration != nil, preflight != nil, !setupFacts.awsFound {
-            return .awsNotFound
-        }
-        // an AWS CLI older than 2.9.0 cannot sign in with an sso-session, so discovery would fail.
-        if config.integration != nil, preflight != nil, ToolVersionIssue.aws(setupFacts.awsVersion) != nil {
-            return .awsVersionUnsupported
-        }
         return nil
     }
 

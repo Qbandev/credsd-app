@@ -133,8 +133,4 @@ final class RedesignViewModelTests: XCTestCase {
         XCTAssertEqual([group, group].profileRowCount, 6)
     }
 
-    func testAwsNotFoundBlocksOnlyUpdate() {
-        XCTAssertTrue(ErrorBanner.make(for: .awsNotFound).blocksUpdateOnly)
-        XCTAssertFalse(ErrorBanner.make(for: .daemonNotRunning).blocksUpdateOnly)
-    }
 }

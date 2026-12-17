@@ -76,19 +76,6 @@ extension AppModel {
         "creds CLI not found. Set \"credsBinaryPath\" to its full path in \(AppConfigStore.defaultConfigURL().path)."
     }
 
-    /// The message shown when no safe AWS CLI is found for Refresh-roles discovery. It names
-    /// which candidates were rejected and why, points to `credsd-app doctor` for the full report, and
-    /// — since there is no Settings field for the aws path — names `awsBinaryPath` and the real
-    /// `config.json` path to edit.
-    func awsNotFoundMessage() -> String {
-        let lookup = ExecutableLocator.lookupAws(
-            configuredPath: config.awsBinaryPath,
-            loginShellPATH: LoginShellPATH.cachedOrDefault())
-        let lines = lookup.rejectionSummaryLines
-        let detail = lines.isEmpty ? "" : "\nRejected: " + lines.joined(separator: "; ")
-        return "AWS CLI not found at a safe path. Run `credsd-app doctor` for the full report, or set \"awsBinaryPath\" to its full path in \(AppConfigStore.defaultConfigURL().path).\(detail)"
-    }
-
     // MARK: - sign-in (streaming device code + Cancel, 300s timeout)
 
     /// Runs `creds login` for one credential, surfacing the device code as credsd prints it and

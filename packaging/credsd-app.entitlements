@@ -4,9 +4,10 @@
 <dict>
     <!--
       Minimal entitlements for the hardened runtime (principle of least privilege).
-      The app is NOT sandboxed: it runs the creds binary and the AWS CLI, each resolved through the
-      safe executable locator (an absolute configured path, then the standard install dirs, then the
-      login-shell PATH), and writes ~/.aws/config under the user's account. It takes no extra entitlements: no JIT, no executable
+      The app is NOT sandboxed: it runs the creds binary, resolved through the safe executable
+      locator (an absolute configured path, then the standard install dirs, then the login-shell
+      PATH), talks to the credsd daemon over its local Unix socket, and writes ~/.aws/config under
+      the user's account. It takes no extra entitlements: no JIT, no executable
       memory, no network server, no device access, and no Apple Events automation (credsd-app never
       launches or scripts a terminal — it only hands you a profile name to use in any shell).
       Docs: https://developer.apple.com/documentation/security/hardened_runtime

@@ -25,7 +25,6 @@ final class SetupWizardTests: XCTestCase {
         XCTAssertFalse(state.canGoBack, "first step")
 
         state.credsFound = true
-        state.awsFound = true
         XCTAssertTrue(state.canAdvance)
         state.advance()
         XCTAssertEqual(state.step, .integration)
@@ -51,13 +50,13 @@ final class SetupWizardTests: XCTestCase {
     }
 
     func testInvalidEntriesBlockAdvance() {
-        var state = SetupWizardState(step: .integration, credsFound: true, awsFound: true,
+        var state = SetupWizardState(step: .integration, credsFound: true,
                                      displayName: "Org", startURL: "not-a-url", ssoRegion: "nope")
         XCTAssertFalse(state.integrationReady)
         state.advance()
         XCTAssertEqual(state.step, .integration, "invalid integration does not advance")
 
-        var creds = SetupWizardState(step: .credentials, credsFound: true, awsFound: true,
+        var creds = SetupWizardState(step: .credentials, credsFound: true,
                                      agentCredentialName: "bad name!")
         XCTAssertFalse(creds.credentialsReady, "invalid credential name is rejected")
         creds.advance()

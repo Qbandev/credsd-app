@@ -135,8 +135,6 @@ enum ScreenSnapshots {
                  view: AnyView(MainPanelView().environmentObject(Fixtures.emptyAccounts()))),
             Shot(name: "panel-error", size: CGSize(width: 380, height: 720),
                  view: AnyView(MainPanelView().environmentObject(Fixtures.daemonDown()))),
-            Shot(name: "panel-cli-missing", size: CGSize(width: 380, height: 1040),
-                 view: AnyView(MainPanelView().environmentObject(Fixtures.cliMissing()))),
             Shot(name: "panel-signing-in", size: CGSize(width: 380, height: 780),
                  view: AnyView(MainPanelView().environmentObject(Fixtures.signingIn()))),
             Shot(name: "review-results", size: CGSize(width: 620, height: 700),
@@ -481,7 +479,7 @@ enum Fixtures {
     /// and a Personal session that has expired. Fake account names, no real ids or URLs.
     static func realistic() -> AppModel {
         let model = signedUp()
-        model.setupFacts = AppModel.SetupFacts(credsFound: true, awsFound: true)
+        model.setupFacts = AppModel.SetupFacts(credsFound: true)
         model.readOnlyStatus = .active
         model.readOnlySignedIn = true
         model.operatorStatus = .expired
@@ -549,26 +547,15 @@ enum Fixtures {
         return model
     }
 
-    /// the realistic estate with the AWS CLI missing — a non-fatal banner over the list ("AWS CLI
-    /// not found", blocks only Update account list). The daemon is reachable, so Copy/Sign in work.
-    static func cliMissing() -> AppModel {
-        let model = realistic()
-        model.setupFacts.awsFound = false
-        let health = DaemonHealth(credsInstalled: true, credsPath: "/opt/homebrew/bin/creds",
-                                  daemonReachable: true, details: "Daemon is answering.")
-        model.preflight = Preflight.run(config: model.config, health: health)
-        return model
-    }
-
     /// the first-run wizard parked on a chosen step, fully prefilled, so each step renders as a
     /// new user would walk it. Snapshot mode reads `setupWizard` directly (onAppear does not run).
     static func wizardStep(_ step: SetupWizard.Step) -> AppModel {
         let model = AppModel()
         model.config = AppConfig()
-        model.setupFacts = AppModel.SetupFacts(credsFound: true, awsFound: true,
+        model.setupFacts = AppModel.SetupFacts(credsFound: true,
                                                discoveredCredentialNames: ["agent", "operator"])
         model.setupWizard = SetupWizardState(
-            step: step, credsFound: true, awsFound: true,
+            step: step, credsFound: true,
             displayName: "Acme SSO",
             startURL: "https://example.awsapps.com/start",
             ssoRegion: "eu-west-1",

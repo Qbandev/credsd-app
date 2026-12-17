@@ -64,7 +64,7 @@ public enum CommandRunnerError: Error, Equatable, CustomStringConvertible {
 
 /// Runs commands with Foundation.Process. Never passes secrets on argv. Both pipes are drained
 /// concurrently (so a large stderr cannot deadlock), a minimal environment is passed, and a
-/// default timeout stops a hung child (e.g. `aws sso login` waiting on a browser).
+/// default timeout stops a hung child (e.g. `creds login` waiting on a browser).
 public struct SystemCommandRunner: CommandRunner {
     public let defaultTimeout: TimeInterval
 
@@ -204,8 +204,6 @@ public enum PathRejection: Sendable, Equatable {
     case directoryOwner(String)
     case directoryWorldWritable(String)
     case directoryGroupWritableNotAdmin(String)
-    case notAHomebrewPrefix(String)
-    case interpreterRejected(String)
 
     /// A short human reason for `doctor`/the panel to print after "rejected: ".
     public var reason: String {
@@ -217,8 +215,6 @@ public enum PathRejection: Sendable, Equatable {
         case .directoryOwner(let dir): return "directory \(dir) is owned by neither you nor root"
         case .directoryWorldWritable(let dir): return "world-writable directory \(dir)"
         case .directoryGroupWritableNotAdmin(let dir): return "directory \(dir) is group-writable but not root-owned with group admin"
-        case .notAHomebrewPrefix(let dir): return "directory \(dir) is group-writable but not inside a verified Homebrew prefix"
-        case .interpreterRejected(let detail): return "script interpreter rejected: \(detail)"
         }
     }
 }
@@ -234,97 +230,6 @@ public enum PathAcceptance: Sendable, Equatable {
 
 /// Resolves an executable path, honoring a configured override then common install locations.
 public enum ExecutableLocator {
-    /// Where an `aws` candidate came from, in search order: the configured path, the official
-    /// pkg / Homebrew-Intel `/usr/local/bin`, Homebrew Apple Silicon `/opt/homebrew/bin`, the system
-    /// `/usr/bin`, and finally the login-shell PATH. The official AWS CLI pkg installs
-    /// `/usr/local/aws-cli` (root-owned) with a `/usr/local/bin/aws` symlink; Homebrew installs under
-    /// its prefix.
-    /// Refs: AWS CLI macOS install (https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html#install-macos);
-    /// Homebrew default prefix (https://docs.brew.sh/Installation).
-    public enum AwsSource: String, Sendable, Equatable, CaseIterable {
-        case configured
-        case officialPkgOrHomebrewIntel
-        case homebrewAppleSilicon
-        case system
-        case loginShellPATH
-
-        public var label: String {
-            switch self {
-            case .configured: return "configured path (awsBinaryPath in config.json)"
-            case .officialPkgOrHomebrewIntel: return "official pkg or Homebrew Intel (/usr/local/bin)"
-            case .homebrewAppleSilicon: return "Homebrew Apple Silicon (/opt/homebrew/bin)"
-            case .system: return "system (/usr/bin)"
-            case .loginShellPATH: return "login-shell PATH"
-            }
-        }
-    }
-
-    /// One `aws` candidate location and whether it is safe to run, with the exact rejection reason
-    /// when it is not — so `doctor` and the panel can show every candidate checked.
-    public struct AwsCandidate: Sendable, Equatable {
-        public let source: AwsSource
-        public let path: String
-        public let resolvedPath: String?
-        public let rejection: PathRejection?
-        public var acceptable: Bool { resolvedPath != nil }
-
-        public init(source: AwsSource, path: String, resolvedPath: String?, rejection: PathRejection? = nil) {
-            self.source = source
-            self.path = path
-            self.resolvedPath = resolvedPath
-            self.rejection = rejection
-        }
-    }
-
-    /// The full result of looking for `aws`: every candidate considered, in order, and the index of
-    /// the first acceptable one (the one that is used). `path` is the resolved target to run.
-    public struct AwsLookup: Sendable, Equatable {
-        public let candidates: [AwsCandidate]
-        public let pickedIndex: Int?
-        public var picked: AwsCandidate? { pickedIndex.map { candidates[$0] } }
-        public var path: String? { picked?.resolvedPath }
-        /// The rejected candidates (for a panel error that says which were rejected and why).
-        public var rejected: [AwsCandidate] { candidates.filter { !$0.acceptable } }
-        /// One "<source label>: <reason>" line per rejected candidate, for a panel error or `doctor`
-        /// summary. Empty when every candidate was acceptable.
-        public var rejectionSummaryLines: [String] {
-            rejected.map { "\($0.source.label): \($0.rejection?.reason ?? "not acceptable")" }
-        }
-
-        public init(candidates: [AwsCandidate], pickedIndex: Int?) {
-            self.candidates = candidates
-            self.pickedIndex = pickedIndex
-        }
-    }
-
-    /// look for `aws` in search order — the configured `awsBinaryPath`, then `/usr/local/bin`,
-    /// `/opt/homebrew/bin`, `/usr/bin`, then the login-shell PATH — vetting each through the `aws`
-    /// rule (`acceptableAwsPath`). The first acceptable candidate's resolved target wins; the whole
-    /// ordered list (with per-candidate reasons) is returned so `doctor`/the panel can show it.
-    public static func lookupAws(
-        configuredPath: String?,
-        loginShellPATH: [String],
-        inspector: CredsFileInspector = SystemFileInspector(),
-        adminGID: UInt32 = adminGroupGID,
-        uid: UInt32 = getuid()
-    ) -> AwsLookup {
-        var entries: [(AwsSource, String)] = []
-        if let configuredPath, configuredPath.hasPrefix("/") { entries.append((.configured, configuredPath)) }
-        let fixed = ["/usr/local/bin", "/opt/homebrew/bin", "/usr/bin"]
-        entries.append((.officialPkgOrHomebrewIntel, "/usr/local/bin/aws"))
-        entries.append((.homebrewAppleSilicon, "/opt/homebrew/bin/aws"))
-        entries.append((.system, "/usr/bin/aws"))
-        // Login-shell PATH last; drop relative entries and the fixed dirs already covered above.
-        entries += loginShellPATH
-            .filter { $0.hasPrefix("/") && !fixed.contains($0) }
-            .map { (.loginShellPATH, $0 + "/aws") }
-        let candidates = entries.map { entry -> AwsCandidate in
-            let outcome = acceptableAwsPath(entry.1, inspector: inspector, adminGID: adminGID, uid: uid)
-            return AwsCandidate(source: entry.0, path: entry.1, resolvedPath: outcome.resolvedPath, rejection: outcome.rejection)
-        }
-        return AwsLookup(candidates: candidates, pickedIndex: candidates.firstIndex { $0.acceptable })
-    }
-
     /// Where a `creds` candidate came from, each a location upstream credsd v0.3.0 documents for the
     /// `creds` client (plus the user's own override and the login-shell PATH).
     /// Ref: https://github.com/aws/credential-daemon tag v0.3.0 — `docs/install.md`
@@ -399,9 +304,7 @@ public enum ExecutableLocator {
     /// `doctor` can show what was checked.
     /// Not searched: a Homebrew prefix (`/opt/homebrew/bin`, Intel `/usr/local/bin`) is not a path
     /// upstream documents at v0.3.0 (there is no formula or cask), but a login shell that has
-    /// Homebrew on PATH still surfaces it via `loginShellPATH`. There is no documented
-    /// "AWS CLI installs credsd" path in v0.3.0 either (only a pre-announced, not-yet-shipped move
-    /// of `aws sso login` into credsd), so none is guessed.
+    /// Homebrew on PATH still surfaces it via `loginShellPATH`.
     public static func lookupCreds(
         configuredPath: String?,
         loginShellPATH: [String],
@@ -422,7 +325,7 @@ public enum ExecutableLocator {
         entries.append((.perUserAppBundle, home + "/Applications/Credsd.app/Contents/Resources/creds"))
         entries.append((.systemAppBundle, "/Applications/Credsd.app/Contents/Resources/creds"))
         let candidates = entries.map { entry -> CredsCandidate in
-            let outcome = evaluate(entry.1, allowHomebrew: false, checkInterpreter: false, inspector: inspector, adminGID: adminGID)
+            let outcome = evaluate(entry.1, inspector: inspector, adminGID: adminGID)
             return CredsCandidate(source: entry.0, path: entry.1, resolvedPath: outcome.resolvedPath, rejection: outcome.rejection)
         }
         return CredsLookup(candidates: candidates, pickedIndex: candidates.firstIndex { $0.acceptable })
@@ -452,7 +355,7 @@ public enum ExecutableLocator {
         return group.pointee.gr_gid
     }
 
-    /// The resolved target path to run as an executable (`creds` or `aws`) if `path` is safe, else
+    /// The resolved target path to run as the `creds` executable if `path` is safe, else
     /// nil — mirroring upstream's own install checks (`install.rs` `ancestor_trusted`,
     /// `docs/install.md`). Symlinks are followed to the final target (the upstream per-user pkg
     /// installs `creds` as a symlink into the bundle); that resolved target must be a regular,
@@ -468,40 +371,15 @@ public enum ExecutableLocator {
         adminGID: UInt32 = adminGroupGID,
         uid: UInt32 = getuid()
     ) -> String? {
-        // The `creds` rule: no Homebrew exception, no interpreter follow (it mirrors upstream exactly,
-        // and credsd v0.3.0 ships no Homebrew formula).
-        evaluate(path, allowHomebrew: false, checkInterpreter: false, inspector: inspector, adminGID: adminGID, uid: uid).resolvedPath
+        evaluate(path, inspector: inspector, adminGID: adminGID, uid: uid).resolvedPath
     }
 
-    /// the `aws` rule — the `creds` rule plus a Homebrew exception and a script-interpreter check.
-    /// A group-writable ancestor is accepted, beyond the root-owned-admin case, when it is owned by
-    /// the current user, has group `admin`, is not world-writable, sits inside a known Homebrew prefix
-    /// (`/opt/homebrew`, or on Intel a Homebrew-managed subdir of `/usr/local`), and that prefix is
-    /// really Homebrew (`<prefix>/bin/brew` exists and passes the same rule). If the resolved target
-    /// is a script, its `#!` interpreter must be an absolute path (never `/usr/bin/env`, which defers
-    /// to an unvetted PATH) and must itself pass the `aws` rule. Returns the resolved target or the
-    /// exact reason it was rejected.
-    public static func acceptableAwsPath(
-        _ path: String,
-        inspector: CredsFileInspector = SystemFileInspector(),
-        adminGID: UInt32 = adminGroupGID,
-        uid: UInt32 = getuid()
-    ) -> PathAcceptance {
-        evaluate(path, allowHomebrew: true, checkInterpreter: true, inspector: inspector, adminGID: adminGID, uid: uid)
-    }
-
-    /// The single vetting routine behind both rules. `allowHomebrew` enables the group-writable
-    /// Homebrew-prefix exception; `checkInterpreter` follows a script's shebang. `trustedHomebrewPrefix`
-    /// is set only while verifying `<prefix>/bin/brew`, so that brew's own Homebrew-owned ancestors are
-    /// accepted without recursing back into the brew check.
+    /// Vets one candidate against the `creds` rule (see `acceptableExecutablePath`).
     static func evaluate(
         _ path: String,
-        allowHomebrew: Bool,
-        checkInterpreter: Bool,
         inspector: CredsFileInspector,
         adminGID: UInt32,
-        uid: UInt32 = getuid(),
-        trustedHomebrewPrefix: String? = nil
+        uid: UInt32 = getuid()
     ) -> PathAcceptance {
         guard let resolved = inspector.resolvedPath(path) else { return .rejected(.missing) }
         guard inspector.isRegularExecutable(resolved) else { return .rejected(.notExecutable) }
@@ -514,60 +392,14 @@ public enum ExecutableLocator {
             guard meta.owner == uid || meta.owner == 0 else { return .rejected(.directoryOwner(directory)) }
             if meta.permissions & 0o002 != 0 { return .rejected(.directoryWorldWritable(directory)) }
             if meta.permissions & 0o020 != 0 {
-                // Group-writable. The one shared exception is a root-owned directory whose group is
+                // Group-writable. The one exception is a root-owned directory whose group is
                 // admin (upstream `install.rs` `ancestor_trusted`).
                 if meta.owner == 0, meta.group == adminGID { continue }
-                // Otherwise only the `aws` rule may still accept it, and only via Homebrew.
-                guard allowHomebrew else { return .rejected(.directoryGroupWritableNotAdmin(directory)) }
-                guard meta.group == adminGID else { return .rejected(.directoryGroupWritableNotAdmin(directory)) }
-                // Owner here is the current user (owner==0 with group admin was accepted above).
-                guard let prefix = homebrewPrefix(for: directory) else { return .rejected(.notAHomebrewPrefix(directory)) }
-                if trustedHomebrewPrefix != prefix,
-                   !isVerifiedHomebrewPrefix(prefix, inspector: inspector, adminGID: adminGID, uid: uid) {
-                    return .rejected(.notAHomebrewPrefix(directory))
-                }
-            }
-        }
-
-        if checkInterpreter, let interpreter = inspector.shebangInterpreter(resolved) {
-            let base = (interpreter as NSString).lastPathComponent
-            guard interpreter.hasPrefix("/"), base != "env" else {
-                return .rejected(.interpreterRejected("shebang '\(interpreter)' is not an absolute interpreter path (an /usr/bin/env-style shebang defers to an unvetted PATH)"))
-            }
-            // The interpreter must itself pass the aws rule; do not follow a second-level shebang.
-            if case .rejected(let r) = evaluate(interpreter, allowHomebrew: allowHomebrew, checkInterpreter: false, inspector: inspector, adminGID: adminGID, uid: uid, trustedHomebrewPrefix: trustedHomebrewPrefix) {
-                return .rejected(.interpreterRejected("\(interpreter): \(r.reason)"))
+                return .rejected(.directoryGroupWritableNotAdmin(directory))
             }
         }
 
         return .accepted(resolvedPath: resolved)
-    }
-
-    /// The Homebrew prefix a group-writable directory belongs to, or nil. `/opt/homebrew` and anything
-    /// under it map to `/opt/homebrew`; on Intel, only the Homebrew-managed subdirs of `/usr/local`
-    /// (bin, Cellar, opt, …) map to `/usr/local` — `/usr/local` itself and its parents must still pass
-    /// the normal root rule, so they are deliberately not mapped here.
-    static let homebrewManagedUsrLocalSubdirectories = [
-        "bin", "sbin", "Cellar", "opt", "Homebrew", "lib", "libexec", "share", "etc", "var", "include", "Frameworks"
-    ]
-
-    static func homebrewPrefix(for directory: String) -> String? {
-        if directory == "/opt/homebrew" || directory.hasPrefix("/opt/homebrew/") { return "/opt/homebrew" }
-        for name in homebrewManagedUsrLocalSubdirectories {
-            if directory == "/usr/local/\(name)" || directory.hasPrefix("/usr/local/\(name)/") { return "/usr/local" }
-        }
-        return nil
-    }
-
-    /// Whether `<prefix>/bin/brew` exists and passes the aws rule — proof the prefix is really a
-    /// Homebrew install, not just a user-created group-writable directory under a Homebrew-shaped path.
-    /// Verified with `trustedHomebrewPrefix: prefix` so brew's own Homebrew-owned ancestors do not
-    /// recurse back here, and without following brew's interpreter.
-    static func isVerifiedHomebrewPrefix(_ prefix: String, inspector: CredsFileInspector, adminGID: UInt32, uid: UInt32 = getuid()) -> Bool {
-        if case .accepted = evaluate(prefix + "/bin/brew", allowHomebrew: true, checkInterpreter: false, inspector: inspector, adminGID: adminGID, uid: uid, trustedHomebrewPrefix: prefix) {
-            return true
-        }
-        return false
     }
 
     /// The ancestor directories of `path`, from its immediate parent up to and including `/`.
@@ -596,16 +428,6 @@ public protocol CredsFileInspector: Sendable {
     /// The owner uid, group gid and posix permission bits of the (already resolved) path, or nil if
     /// any of them is unavailable (treated as unsafe).
     func metadata(_ path: String) -> (owner: UInt32, group: UInt32, permissions: Int)?
-    /// If the (resolved) file begins with a `#!` shebang, the first whitespace-delimited token after
-    /// `#!` (the interpreter as written — which may be relative or `/usr/bin/env`); nil when the file
-    /// has no shebang (a native binary). Homebrew's `awscli` installs `aws` as a Python script whose
-    /// shebang is an absolute Homebrew `python` path, so vetting that interpreter matters.
-    func shebangInterpreter(_ path: String) -> String?
-}
-
-public extension CredsFileInspector {
-    /// Default: treat the file as a native binary (no shebang). Real and test inspectors override it.
-    func shebangInterpreter(_ path: String) -> String? { nil }
 }
 
 /// `CredsFileInspector` backed by the real filesystem via `FileManager`.
@@ -635,17 +457,6 @@ public struct SystemFileInspector: CredsFileInspector {
               let group = (attributes[.groupOwnerAccountID] as? NSNumber)?.uint32Value,
               let permissions = (attributes[.posixPermissions] as? NSNumber)?.intValue else { return nil }
         return (owner, group, permissions)
-    }
-
-    public func shebangInterpreter(_ path: String) -> String? {
-        // Read only the first line's worth of bytes; a shebang must be the first two bytes.
-        guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
-        defer { try? handle.close() }
-        guard let head = try? handle.read(upToCount: 256), head.count >= 2,
-              head[head.startIndex] == 0x23, head[head.startIndex + 1] == 0x21 else { return nil }  // "#!"
-        let firstLine = String(decoding: head, as: UTF8.self).split(whereSeparator: { $0 == "\n" || $0 == "\r" }).first ?? ""
-        let afterBang = firstLine.dropFirst(2)
-        return afterBang.split(whereSeparator: { $0 == " " || $0 == "\t" }).first.map(String.init)
     }
 }
 

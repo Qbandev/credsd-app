@@ -85,8 +85,8 @@ final class ConfigAndRoleRefreshTests: XCTestCase {
         XCTAssertEqual(base.changedFieldNames(from: base), [], "no changes → no field names")
         var changed = base
         changed.saveDiagnosticLog = true
-        changed.awsBinaryPath = "/opt/homebrew/bin/aws"
-        XCTAssertEqual(changed.changedFieldNames(from: base), ["awsBinaryPath", "saveDiagnosticLog"])
+        changed.credsBinaryPath = "/opt/homebrew/bin/creds"
+        XCTAssertEqual(changed.changedFieldNames(from: base), ["credsBinaryPath", "saveDiagnosticLog"])
     }
 
     func testConfigRoundTrip() throws {

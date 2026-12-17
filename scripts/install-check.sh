@@ -155,7 +155,7 @@ MODE="$(stat -f '%Lp' "$CFG")"
 python3 - "$CFG" <<'PY' || fail "(d) config.json contains unexpected or secret-looking fields."
 import json, sys
 cfg = json.load(open(sys.argv[1]))
-allowed_top = {"integration","credsBinaryPath","awsBinaryPath","saveDiagnosticLog","lastRoleRefreshAt"}
+allowed_top = {"integration","credsBinaryPath","saveDiagnosticLog","lastRoleRefreshAt"}
 allowed_integ = {"id","displayName","startURL","ssoRegion","defaultRegion","ssoSessionName","readOnlyTier","operatorTier","productionAccountIDs","accountNames","agentBoundaryDigest"}
 assert set(cfg) <= allowed_top, f"unexpected top-level keys: {set(cfg)-allowed_top}"
 assert set(cfg.get("integration", {})) <= allowed_integ, "unexpected integration keys"

@@ -188,15 +188,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .path("path", creds.path ?? "none"),
             .count("rejected", creds.candidates.filter { !$0.acceptable }.count),
         ], level: .notice)
-        let aws = ExecutableLocator.lookupAws(
-            configuredPath: config.awsBinaryPath,
-            loginShellPATH: LoginShellPATH.cachedOrDefault()
-        )
-        Diagnostics.shared.event(.app, "aws.lookup.result", fields: [
-            .token("picked", aws.picked?.source.rawValue ?? "none"),
-            .path("path", aws.path ?? "none"),
-            .count("rejected", aws.rejected.count),
-        ], level: .notice)
     }
 }
 #endif

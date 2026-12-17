@@ -52,39 +52,3 @@ To point credsd-app at a `creds` client outside the searched locations, add a to
 `"credsBinaryPath"` key whose value is the **absolute** path to the binary (there is no Settings field
 for it — a relative value is ignored). The path still has to pass the safety checks above (regular
 executable owned by you or root, no world- or unsafe group-writable component) before it is used.
-
-## Where credsd-app looks for the AWS CLI
-
-The **AWS CLI** (used only by **Update account list**) is resolved with the **same rule as `creds` plus two
-narrow additions**, because the AWS CLI is commonly installed with Homebrew, which `creds`'s rule
-deliberately does not accept (credsd ships no Homebrew formula). It is searched in this order — the
-configured `awsBinaryPath`, then `/usr/local/bin`, `/opt/homebrew/bin`, `/usr/bin`, then the
-login-shell PATH — and works out of the box with the official AWS CLI pkg (`/usr/local/aws-cli`,
-root-owned, symlinked from `/usr/local/bin/aws`), Homebrew on Apple Silicon (`/opt/homebrew`), and
-Homebrew on Intel (`/usr/local`). The two additions over the `creds` rule are:
-
-- **Homebrew prefixes.** A group-writable ancestor directory is accepted — beyond the root-owned
-  `admin`-group case — only when it is owned by **you**, has group **admin**, is **not**
-  world-writable, sits inside a known Homebrew prefix (`/opt/homebrew`, or on Intel a Homebrew-managed
-  subdirectory of `/usr/local` such as `bin`, `Cellar`, `opt`, `lib`, …; `/usr/local` itself and its
-  parents must still pass the plain root rule), and that prefix is **really Homebrew** —
-  `<prefix>/bin/brew` exists and passes the same rule. A world-writable directory, a group-writable
-  directory with a non-`admin` group, and a group-writable directory owned by another user are **never**
-  accepted. These defaults match Homebrew's own ([default prefix](https://docs.brew.sh/Installation);
-  [default ownership/permissions and the `admin` group](https://docs.brew.sh/FAQ#what-are-the-default-ownership-and-permissions-used-by-homebrew)).
-- **Script interpreters.** Homebrew's `awscli` installs `aws` as a Python **script**. If the resolved
-  target is a script, its `#!` interpreter must be an **absolute** path (never an `/usr/bin/env`-style
-  shebang, which defers to an unvetted PATH) and must itself pass the AWS CLI rule. Homebrew's `aws`
-  uses an absolute Homebrew `python` path, so it passes.
-
-The `creds` rule is unchanged — it mirrors upstream credsd's installer exactly
-([`docs/install.md`](https://github.com/aws/credential-daemon/blob/v0.3.0/docs/install.md),
-`crates/credsd-daemon/src/install.rs` `ancestor_trusted`) — and still rejects a Homebrew chain. The
-AWS CLI can be pinned with a top-level `"awsBinaryPath"` key — an **absolute** path (a relative value
-is ignored) that passes the AWS CLI rule. `credsd-app doctor` prints an **AWS CLI** section listing
-every candidate it checked (source, path, resolved target, and picked or the exact rejection reason),
-runs `aws --version` for the picked one, and warns when the `admin` group has members other than you
-(Homebrew makes no security promise when others can write its prefix). If no safe `aws` is found,
-Update account list stops with a message naming which candidates were rejected and why, pointing to
-`credsd-app doctor` and this `config.json` path; the AWS CLI is not needed for day-to-day sign-in.
-(AWS CLI macOS install: [AWS Docs](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html#install-macos).)
