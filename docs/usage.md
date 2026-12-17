@@ -13,8 +13,9 @@ How the app works day to day. For a one-minute overview, see the [README](https:
 - **Copy and use.** Clicking a tier signs that credential in if needed, then shows the profile name
   with copy buttons for `export AWS_PROFILE=<profile>` and `--profile <profile>` (shell-quoted and
   validated). Nothing is written to any shell file.
-- **Sign-in link or device code.** The default credsd sign-in prints a link: the app shows it as
-  selectable text with a **Copy** button, never opens it and never passes it to another program. A
+- **Sign-in link or device code.** The default credsd sign-in prints a link: the app opens it in
+  your browser when it is an AWS `https` link, and shows it as selectable text with a **Copy**
+  button in case it did not open. It never passes the link to another program. A
   credential set up with `--remote` uses a device code instead: `creds` opens the verification page
   and the app shows the code and host so you can check that the browser shows the same code. Neither
   the link nor the code is logged.

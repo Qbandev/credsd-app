@@ -1215,7 +1215,7 @@ private struct PanelToast: View {
 }
 
 /// What a running sign-in shows: the device code (a `--remote` credential), or the sign-in link with
-/// Copy (the default flow, where `creds` prints a URL and opens nothing).
+/// Copy (the default flow, where `creds` prints a URL and opens nothing; the app opens it itself).
 private struct PanelDeviceCodeBanner: View {
     @EnvironmentObject var model: AppModel
     var body: some View {

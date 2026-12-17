@@ -141,6 +141,27 @@ final class BoundaryAndLoginTests: XCTestCase {
         XCTAssertNil(DeviceCodePrompt.loginURL(inOutput: remoteFlow), "the device-code flow has no sign-in URL to copy")
     }
 
+    // The app opens the printed sign-in URL itself, so it must be an https AWS partition host with
+    // no user info or port; anything else is shown with Copy only.
+    func testOnlyAnAwsHttpsSignInUrlIsOpenedByTheApp() {
+        let real = "https://oidc.us-east-1.amazonaws.com/authorize?response_type=code&state=abc&scope=sso%3Aaccount%3Aaccess"
+        XCTAssertEqual(DeviceCodePrompt.openableLoginURL(real)?.absoluteString, real)
+        XCTAssertNotNil(DeviceCodePrompt.openableLoginURL("https://oidc.cn-north-1.amazonaws.com.cn/authorize?x=1"))
+        for refused in [
+            "http://oidc.us-east-1.amazonaws.com/authorize",            // not https
+            "https://oidc.us-east-1.amazonaws.com.evil.example/a",      // suffix lookalike
+            "https://evil.example/oidc.amazonaws.com",                  // AWS name only in the path
+            "https://amazonaws.com/authorize",                          // the bare domain, no subdomain
+            "https://user@oidc.us-east-1.amazonaws.com/authorize",      // user info
+            "https://oidc.us-east-1.amazonaws.com:8443/authorize",      // explicit port
+            "https://evil.example%2f.amazonaws.com/authorize",          // percent-encoded host
+            "https://oidc.us-east-1.amazonaws.com./authorize",          // trailing dot
+            "file:///etc/hosts", "not a url", "",
+        ] {
+            XCTAssertNil(DeviceCodePrompt.openableLoginURL(refused), refused)
+        }
+    }
+
     // Streaming: the script prints the real two-line order to stderr and exits 0. The tracker sees
     // the code and the host; the RESULT text has <code>, never the code (never logged).
     func testCredsLoginStreamsDeviceCodeAndRedactsResult() throws {

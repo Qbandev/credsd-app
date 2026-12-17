@@ -142,8 +142,9 @@ final class AppModel: ObservableObject {
     /// tier credential name → notice, for credentials whose declared identity_type
     /// contradicts their configured tier. The sign-in path refuses these (fail closed).
     @Published var identityTypeMismatches: [String: String] = [:]
-    /// the aws-login sign-in URL (for an aws-login credential), shown as selectable text
-    /// with a Copy button. Never opened, never passed to another process, never logged.
+    /// the sign-in URL `creds login` prints for the default flow, shown as selectable text with a
+    /// Copy button. The app opens it once through NSWorkspace when it is an AWS https URL; it is
+    /// never passed to another process and never logged.
     @Published var loginURL: String?
     /// Accumulates streamed sign-in stderr so the two-line aws-login URL prompt can be detected.
     var loginOutputBuffer = ""

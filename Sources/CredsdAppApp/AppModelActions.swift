@@ -135,11 +135,19 @@ extension AppModel {
                 guard let self else { return }
                 if let display = self.deviceCodeTracker.consume(line) { self.deviceCode = display }
                 // the default sign-in prints "Open this URL in a browser…" then the URL (a `--remote`
-                // credential prints a device code instead). Detect it across the two-line prompt and
-                // surface it for a Copy button; it is never opened, passed on, or logged (the
-                // result's stderr is redacted by CredsLogin).
+                // credential prints a device code instead). Detect it across the two-line prompt, open
+                // it once through NSWorkspace (no argv, unlike an `open` child) when it is an AWS https
+                // URL, and keep it for a Copy button. It is never passed to another process or logged
+                // (the result's stderr is redacted by CredsLogin).
                 self.loginOutputBuffer += line + "\n"
-                if let url = DeviceCodePrompt.loginURL(inOutput: self.loginOutputBuffer) { self.loginURL = url }
+                // only while the sign-in is live: a line queued before Cancel must not reopen the browser
+                if self.isSigningIn, self.loginURL == nil,
+                   let url = DeviceCodePrompt.loginURL(inOutput: self.loginOutputBuffer) {
+                    self.loginURL = url
+                    #if canImport(AppKit)
+                    if let openable = DeviceCodePrompt.openableLoginURL(url) { NSWorkspace.shared.open(openable) }
+                    #endif
+                }
             }
         }
 

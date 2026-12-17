@@ -48,8 +48,9 @@ public enum UIText {
     public enum DeviceCode {
         public static let label = "Code"
         public static let checkBrowser = "Check that your browser shows the same code."
-        /// Shown with the sign-in link when `creds login` prints a URL instead of a code.
-        public static let openLink = "Open this link in your browser to finish signing in."
+        /// Shown with the sign-in link when `creds login` prints a URL instead of a code. The app
+        /// opens the link itself, so this only matters when the browser did not open.
+        public static let openLink = "Finish signing in in your browser. If it did not open, copy this link."
         public static let copy = "Copy"
     }
 
