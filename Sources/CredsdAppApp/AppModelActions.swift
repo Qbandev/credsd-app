@@ -27,12 +27,14 @@ extension AppModel {
         let outgoing = PersonalTeardown.outgoingCredential(
             old: operatorCredentialName, new: newConfig.integration?.operatorTier.resolvedName,
             newManaged: newConfig.managedCredentials().map(\.name))
+        if let outgoing, !newConfig.pendingPersonalSignOut.contains(outgoing) {
+            newConfig.pendingPersonalSignOut.append(outgoing)
+        }
         let changedFields = newConfig.changedFieldNames(from: config)
         config = newConfig
         do {
             try AppConfigStore.save(newConfig)
-            // only once the change is saved: a rename that did not take effect must not sign anything out
-            if let outgoing { queuePersonalSignOut([outgoing]) }
+            unsavedPendingSignOut = nil
             // record which settings changed — field NAMES only, never values — so the save is
             // auditable in the Unified Log without ever publishing a setting's content.
             Diagnostics.shared.event(.config, "settings.save", fields: [
