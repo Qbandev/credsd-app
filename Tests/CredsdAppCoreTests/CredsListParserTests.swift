@@ -50,8 +50,7 @@ final class CredsListParserTests: XCTestCase {
 
         // StatusBuilder maps a managed credential's session to its tier's signed-in flag.
         let integration = Integration(
-            displayName: "Org", startURL: "https://example.awsapps.com/start",
-            ssoRegion: "us-east-1", defaultRegion: "us-east-1",
+            displayName: "Org", defaultRegion: "us-east-1",
             readOnlyTier: CredentialTierConfig(credentialName: "agent"),
             operatorTier: CredentialTierConfig(credentialName: "operator"))
         let snapshot = StatusBuilder.build(config: AppConfig(integration: integration),

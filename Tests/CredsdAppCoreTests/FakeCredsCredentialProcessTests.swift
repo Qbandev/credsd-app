@@ -52,8 +52,7 @@ final class FakeCredsCredentialProcessTests: XCTestCase {
     func testRoleRefreshRenderedLineProducesVersion1Credentials() throws {
         let fakePath = writeFakeCreds()
         let integration = Integration(
-            displayName: "Org", startURL: "https://example.awsapps.com/start",
-            ssoRegion: "us-east-1", defaultRegion: "us-east-1",
+            displayName: "Org", defaultRegion: "us-east-1",
             operatorTier: CredentialTierConfig(credentialName: "operator")
         )
         let accounts = [DiscoveredAccount(accountID: "123456789012", accountName: "Alpha", roles: ["Admin"])]

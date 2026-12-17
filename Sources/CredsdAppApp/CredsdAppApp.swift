@@ -58,6 +58,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // [default] (e.g. a line missing the credential_process key), rewrite it deactivated
                 // so the AWS CLI parses the file again, with a one-line notice.
                 AppModel.current?.repairManagedDefaultIfInvalid()
+                // and drop the sso-session block an earlier version wrote for the AWS CLI sign-in.
+                AppModel.current?.removeLegacySsoSessionBlocks()
                 // nothing is active at launch — empty any [default] a previous run left active,
                 // so a fresh session starts with no AWS access until the user clicks a profile.
                 AppModel.current?.deactivateActiveProfileSynchronously()

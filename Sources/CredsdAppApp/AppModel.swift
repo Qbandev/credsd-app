@@ -89,8 +89,7 @@ final class AppModel: ObservableObject {
     /// The hand-written ~/.aws/config profiles credsd-app does not manage, shown read-only and
     /// clearly labeled. Both the panel and Settings render this same list.
     @Published var unmanagedProfiles: [UnmanagedProfile] = []
-    /// Facts the first-run wizard seeds itself from: whether the two CLIs were found, a
-    /// prefill from an existing sso-session, and the credsd credentials `creds list` reported with
+    /// Facts the first-run wizard seeds itself from: whether creds was found and the credsd credentials `creds list` reported with
     /// their declared identity types (for the Agent/Personal suggestion).
     @Published var setupFacts = SetupFacts()
     /// the first-run wizard's state lives on the model, not in the view, so it survives the
@@ -274,8 +273,6 @@ final class AppModel: ObservableObject {
         var credsFound = false
         /// raw creds --version output, when read (nil when missing or silent).
         var credsVersion: String?
-        var detectedStartURL: String?
-        var detectedSsoRegion: String?
         var discoveredCredentialNames: [String] = []
         var identityTypes: [String: String] = [:]
     }
@@ -349,8 +346,7 @@ final class AppModel: ObservableObject {
         }
         // facts the first-run wizard seeds from. Identity types come from the SAME
         // credentials.toml read rule the tier checks use, but for every credential `creds list`
-        // reported, so the wizard can suggest which name is the Agent tier. The sso-session prefill
-        // reads any session already in ~/.aws/config.
+        // reported, so the wizard can suggest which name is the Agent tier.
         let discoveredNames = sessions.map(\.name)
         let discoveryAllowList = CredsAllowList.load(credentialNames: discoveredNames, credsVersionOutput: credsVersion)
         var identityTypes: [String: String] = [:]
@@ -360,12 +356,9 @@ final class AppModel: ObservableObject {
         // the active profile is read back from credsd-app's managed active-default block, so it
         // reflects the file on disk (nil when credsd-app does not own `[default]` or nothing is active).
         let activeProfileName = ActiveDefault.activeProfileName(in: configText)
-        let detectedSession = SsoSessionReader.firstUsable(in: configText)
         let setupFacts = SetupFacts(
             credsFound: context.credsPath != nil,
             credsVersion: credsVersion,
-            detectedStartURL: detectedSession?.startURL,
-            detectedSsoRegion: detectedSession?.ssoRegion,
             discoveredCredentialNames: discoveredNames,
             identityTypes: identityTypes)
 

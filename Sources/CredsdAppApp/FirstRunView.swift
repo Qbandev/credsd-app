@@ -93,14 +93,8 @@ struct FirstRunView: View {
             Text(UIText.Wizard.Setup.integrationPrompt).font(.caption).foregroundStyle(.secondary)
             labeledField(UIText.Wizard.Setup.displayName, text: $model.setupWizard.displayName,
                          prompt: UIText.Wizard.Setup.displayNamePrompt)
-            labeledField(UIText.Wizard.Setup.startURL, text: $model.setupWizard.startURL,
-                         prompt: UIText.Wizard.Setup.startURLPrompt)
-            labeledField(UIText.Wizard.Setup.ssoRegion, text: $model.setupWizard.ssoRegion,
-                         prompt: UIText.Wizard.Setup.ssoRegionPrompt)
-            if prefilledFromExistingSession {
-                Text(UIText.Wizard.Setup.prefilled)
-                    .font(.caption2).foregroundStyle(.secondary)
-            }
+            labeledField(UIText.Wizard.Setup.defaultRegion, text: $model.setupWizard.defaultRegion,
+                         prompt: UIText.Wizard.Setup.defaultRegionPrompt)
         }
     }
 
@@ -191,19 +185,12 @@ struct FirstRunView: View {
 
     // MARK: - seeding from discovered facts
 
-    private var prefilledFromExistingSession: Bool {
-        guard let detected = model.setupFacts.detectedStartURL else { return false }
-        return state.startURL == detected
-    }
-
     /// Copies the latest discovered facts into the wizard without clobbering anything the user typed:
     /// tool presence always tracks reality, but a text field is only prefilled while still empty.
     private func applyFacts() {
         let facts = model.setupFacts
         model.setupWizard.credsFound = facts.credsFound
         model.setupWizard.credsVersionOutput = facts.credsVersion
-        if state.startURL.isEmpty, let url = facts.detectedStartURL { model.setupWizard.startURL = url }
-        if state.ssoRegion.isEmpty, let region = facts.detectedSsoRegion { model.setupWizard.ssoRegion = region }
         let suggestion = SetupWizard.suggestedCredentialNames(
             discovered: facts.discoveredCredentialNames,
             identityType: { facts.identityTypes[$0] })

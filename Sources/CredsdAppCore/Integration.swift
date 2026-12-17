@@ -41,11 +41,7 @@ public struct ProfileOverride: Codable, Sendable, Equatable {
 public struct Integration: Codable, Sendable, Equatable, Identifiable {
     public var id: String
     public var displayName: String
-    public var startURL: String
-    public var ssoRegion: String
     public var defaultRegion: String
-    /// Name of the `sso-session` block in ~/.aws/config used by Refresh roles.
-    public var ssoSessionName: String?
     public var readOnlyTier: CredentialTierConfig
     public var operatorTier: CredentialTierConfig
     /// Account ids treated as production. An account is production iff its id is in this list. The
@@ -73,10 +69,7 @@ public struct Integration: Codable, Sendable, Equatable, Identifiable {
     public init(
         id: String = UUID().uuidString,
         displayName: String,
-        startURL: String,
-        ssoRegion: String,
         defaultRegion: String,
-        ssoSessionName: String? = nil,
         readOnlyTier: CredentialTierConfig = CredentialTierConfig(),
         operatorTier: CredentialTierConfig = CredentialTierConfig(),
         productionAccountIDs: [String] = [],
@@ -86,10 +79,7 @@ public struct Integration: Codable, Sendable, Equatable, Identifiable {
     ) {
         self.id = id
         self.displayName = displayName
-        self.startURL = startURL
-        self.ssoRegion = ssoRegion
         self.defaultRegion = defaultRegion
-        self.ssoSessionName = ssoSessionName
         self.readOnlyTier = readOnlyTier
         self.operatorTier = operatorTier
         self.productionAccountIDs = productionAccountIDs
@@ -102,10 +92,12 @@ public struct Integration: Codable, Sendable, Equatable, Identifiable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
         displayName = try c.decodeIfPresent(String.self, forKey: .displayName) ?? ""
-        startURL = try c.decodeIfPresent(String.self, forKey: .startURL) ?? ""
-        ssoRegion = try c.decodeIfPresent(String.self, forKey: .ssoRegion) ?? ""
-        defaultRegion = try c.decodeIfPresent(String.self, forKey: .defaultRegion) ?? ""
-        ssoSessionName = try c.decodeIfPresent(String.self, forKey: .ssoSessionName)
+        // A config saved before the SSO fields were removed may have no default region (it was
+        // filled from the SSO region on save); fall back to that stored value so no profile renders
+        // with an empty region. The other old SSO keys (start URL, sso-session name) are ignored.
+        let legacy = try decoder.container(keyedBy: LegacyKeys.self)
+        let storedDefault = try c.decodeIfPresent(String.self, forKey: .defaultRegion) ?? ""
+        defaultRegion = storedDefault.isEmpty ? ((try? legacy.decodeIfPresent(String.self, forKey: .ssoRegion)) ?? "") : storedDefault
         readOnlyTier = try c.decodeIfPresent(CredentialTierConfig.self, forKey: .readOnlyTier) ?? CredentialTierConfig()
         operatorTier = try c.decodeIfPresent(CredentialTierConfig.self, forKey: .operatorTier) ?? CredentialTierConfig()
         productionAccountIDs = try c.decodeIfPresent([String].self, forKey: .productionAccountIDs) ?? []
@@ -116,6 +108,8 @@ public struct Integration: Codable, Sendable, Equatable, Identifiable {
         // ActiveDefault engine via AppConfig.defaultTakeover.
         profileOverrides = try c.decodeIfPresent([String: ProfileOverride].self, forKey: .profileOverrides) ?? [:]
     }
+
+    private enum LegacyKeys: String, CodingKey { case ssoRegion }
 
     public func credentialName(for tier: CredentialTier) -> String? {
         switch tier {

@@ -5,8 +5,6 @@ final class DiscoveryParsingTests: XCTestCase {
     private func integration() -> Integration {
         Integration(
             displayName: "Org",
-            startURL: "https://example.awsapps.com/start",
-            ssoRegion: "us-east-1",
             defaultRegion: "us-east-2",
             readOnlyTier: CredentialTierConfig(credentialName: "agent"),
             operatorTier: CredentialTierConfig(credentialName: "operator")

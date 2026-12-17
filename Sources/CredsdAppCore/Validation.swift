@@ -97,27 +97,19 @@ public enum IntegrationValidation {
     public enum FieldError: Error, Equatable, CustomStringConvertible {
         case emptyDisplayName
         case invalidID
-        case invalidStartURL
-        case invalidSSORegion
         case invalidDefaultRegion
         case invalidCredentialName(String)
         case duplicateCredentialName(String)
-        case invalidSsoSessionName
         case noTierConfigured
 
         public var description: String {
             switch self {
             case .emptyDisplayName: return "Display name is required."
             case .invalidID: return "Integration id has characters outside [A-Za-z0-9._-]."
-            case .invalidStartURL:
-                return "Start URL must be https and an AWS IAM Identity Center URL "
-                    + "(https://<name>.awsapps.com/start or https://start.<region>.signin.aws/...)."
-            case .invalidSSORegion: return "SSO region is not a valid AWS region (e.g. us-east-1)."
             case .invalidDefaultRegion: return "Default region is not a valid AWS region (e.g. us-east-1)."
             case .invalidCredentialName(let name): return "Credential name '\(name)' is not a valid credsd name."
             case .duplicateCredentialName(let name):
                 return "Credential name '\(name)' is used by both tiers; each tier needs a distinct name."
-            case .invalidSsoSessionName: return "SSO session name has characters outside [A-Za-z0-9._-]."
             case .noTierConfigured: return "Configure at least one credential tier (Agent or Personal)."
             }
         }
@@ -132,23 +124,6 @@ public enum IntegrationValidation {
         region.range(of: regionPattern, options: .regularExpression) != nil
     }
 
-    /// The two accepted start-URL shapes. Both are anchored and lowercase-only, so an uppercase
-    /// host, a stray newline, space, `;` or `$(` is rejected by shape alone.
-    /// Refs: https://docs.aws.amazon.com/singlesignon/latest/userguide/howtochangeURL.html
-    ///       https://docs.aws.amazon.com/signin/latest/userguide/iam-id-center-sign-in-tutorial.html
-    public static let startURLPatterns = [
-        #"\Ahttps://[a-z0-9][a-z0-9-]{0,62}\.awsapps\.com/start/?\z"#,
-        #"\Ahttps://start\.[a-z0-9-]+\.signin\.aws/[A-Za-z0-9/_.-]*\z"#
-    ]
-
-    public static func isValidStartURL(_ urlString: String) -> Bool {
-        let matchesShape = startURLPatterns.contains { urlString.range(of: $0, options: .regularExpression) != nil }
-        guard matchesShape else { return false }
-        // Must also parse WITHOUT lenient percent-encoding, so an invalid character is a hard
-        // failure instead of being silently encoded away.
-        return URL(string: urlString, encodingInvalidCharacters: false) != nil
-    }
-
     public static func validate(_ integration: Integration) -> [FieldError] {
         var errors: [FieldError] = []
         if integration.displayName.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -156,8 +131,6 @@ public enum IntegrationValidation {
         }
         // The id is written into the managed-block marker, so it must be launch-safe.
         if !ProfileNameValidator.isValid(integration.id) { errors.append(.invalidID) }
-        if !isValidStartURL(integration.startURL) { errors.append(.invalidStartURL) }
-        if !isValidRegion(integration.ssoRegion) { errors.append(.invalidSSORegion) }
         if !isValidRegion(integration.defaultRegion) { errors.append(.invalidDefaultRegion) }
         let tierNames = [integration.readOnlyTier, integration.operatorTier].compactMap(\.resolvedName)
         for name in tierNames where !ConfigValueValidator.isValidCredentialName(name) {
@@ -167,9 +140,6 @@ public enum IntegrationValidation {
         var seen = Set<String>()
         for name in tierNames where !seen.insert(name).inserted {
             errors.append(.duplicateCredentialName(name))
-        }
-        if let session = integration.ssoSessionName, !session.isEmpty, !ConfigValueValidator.isValidProfileName(session) {
-            errors.append(.invalidSsoSessionName)
         }
         if !integration.readOnlyTier.isUsed && !integration.operatorTier.isUsed {
             errors.append(.noTierConfigured)
@@ -185,7 +155,7 @@ public enum IntegrationValidation {
     /// editable defaults are applied by `applyDefaults` on save, never from the first
     /// keystroke, so a value the user typed is kept and an untouched field is filled in on save.
     public static func blankDraft() -> Integration {
-        Integration(displayName: "", startURL: "", ssoRegion: "", defaultRegion: "")
+        Integration(displayName: "", defaultRegion: "")
     }
 
     /// The default credsd credential names shown as placeholders and filled in on save. They are the
@@ -193,18 +163,11 @@ public enum IntegrationValidation {
     public static let defaultAgentCredentialName = "agent"
     public static let defaultOperatorCredentialName = "operator"
 
-    /// fills the editable defaults for any field the user left blank, on save. An empty
-    /// default region copies the SSO region; an empty sso-session name becomes a slug of the display
-    /// name; each empty tier name becomes its default. Anything the user typed is preserved.
+    /// fills the editable defaults for any field the user left blank, on save: each empty tier
+    /// name becomes its default. Anything the user typed is preserved. The default region has no
+    /// default; it is required.
     public static func applyDefaults(_ integration: Integration) -> Integration {
         var result = integration
-        if result.defaultRegion.trimmingCharacters(in: .whitespaces).isEmpty {
-            result.defaultRegion = result.ssoRegion
-        }
-        if (result.ssoSessionName ?? "").trimmingCharacters(in: .whitespaces).isEmpty {
-            // `slug` never returns "" (it falls back to "account"), so no empty check is needed.
-            result.ssoSessionName = ManagedProfileGenerator.slug(accountName: result.displayName, role: "")
-        }
         if result.readOnlyTier.resolvedName == nil {
             result.readOnlyTier = CredentialTierConfig(credentialName: defaultAgentCredentialName)
         }

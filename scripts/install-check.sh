@@ -134,10 +134,7 @@ cat > "$CFG" <<JSON
   "integration" : {
     "id" : "example-org",
     "displayName" : "Example Org",
-    "startURL" : "https://example.awsapps.com/start",
-    "ssoRegion" : "us-east-1",
     "defaultRegion" : "us-east-1",
-    "ssoSessionName" : "example-org",
     "readOnlyTier" : { "credentialName" : "agent" },
     "operatorTier" : { "credentialName" : "operator" },
     "productionAccountIDs" : [],
@@ -156,7 +153,7 @@ python3 - "$CFG" <<'PY' || fail "(d) config.json contains unexpected or secret-l
 import json, sys
 cfg = json.load(open(sys.argv[1]))
 allowed_top = {"integration","credsBinaryPath","saveDiagnosticLog","lastRoleRefreshAt"}
-allowed_integ = {"id","displayName","startURL","ssoRegion","defaultRegion","ssoSessionName","readOnlyTier","operatorTier","productionAccountIDs","accountNames","agentBoundaryDigest"}
+allowed_integ = {"id","displayName","defaultRegion","readOnlyTier","operatorTier","productionAccountIDs","accountNames","agentBoundaryDigest"}
 assert set(cfg) <= allowed_top, f"unexpected top-level keys: {set(cfg)-allowed_top}"
 assert set(cfg.get("integration", {})) <= allowed_integ, "unexpected integration keys"
 blob = json.dumps(cfg).lower()

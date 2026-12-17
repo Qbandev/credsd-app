@@ -152,9 +152,7 @@ struct SettingsProfilesPane: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(integration.displayName).font(.callout.weight(.medium))
                         Text(UIText.Settings.Profiles.identityCenter).font(.caption2).foregroundStyle(.secondary)
-                        // only the sso-session name and SSO region — never the start URL or its host.
-                        Text(UIText.Settings.Profiles.ssoSessionDetail(
-                            name: integration.ssoSessionName ?? integration.displayName, region: integration.ssoRegion))
+                        Text(UIText.Settings.Profiles.defaultRegionDetail(region: integration.defaultRegion))
                             .font(.caption2).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -528,7 +526,7 @@ enum LoginItem {
     }
 }
 
-/// Add/edit the integration. First run asks only for the name, start URL and SSO region; everything
+/// Add/edit the integration. First run asks only for the name and default region; everything
 /// else has a sensible default and lives under Advanced. Validation runs before saving.
 struct IntegrationEditorView: View {
     @Environment(\.dismiss) private var dismiss
@@ -549,19 +547,14 @@ struct IntegrationEditorView: View {
             Text(isNew ? "Add integration" : "Edit integration").font(.headline).padding(.bottom, 8)
             ScrollView {
                 Form {
-                    Section("Identity Center") {
+                    Section("Integration") {
                         TextField("Display name", text: $draft.displayName)
-                        TextField("Start URL (https://…/start)", text: $draft.startURL)
-                        TextField("SSO region", text: $draft.ssoRegion)
+                        TextField("Default region", text: $draft.defaultRegion, prompt: Text("us-east-1"))
                     }
                     // the defaults are shown as placeholders and filled in on save (never
                     // from the first keystroke), so a value the user types is kept and an untouched
                     // field is completed only when they save.
                     DisclosureGroup("Advanced", isExpanded: $showAdvanced) {
-                        TextField("Default region", text: $draft.defaultRegion,
-                                  prompt: Text(draft.ssoRegion.isEmpty ? "filled in from the SSO region when you save" : draft.ssoRegion))
-                        TextField("SSO session name (for Update account list)", text: sessionBinding,
-                                  prompt: Text(sessionPlaceholder))
                         TextField("\(TierLabel.agent) credential name", text: tierBinding(\.readOnlyTier),
                                   prompt: Text(IntegrationValidation.defaultAgentCredentialName))
                         TextField("\(TierLabel.operator) credential name", text: tierBinding(\.operatorTier),
@@ -586,22 +579,12 @@ struct IntegrationEditorView: View {
         .frame(width: 520, height: 460)
     }
 
-    private var sessionBinding: Binding<String> {
-        Binding(get: { draft.ssoSessionName ?? "" }, set: { draft.ssoSessionName = $0.isEmpty ? nil : $0 })
-    }
-
-    /// The sso-session default shown as a placeholder: the slug of the display name (`slug` never
-    /// returns "", so there is no empty-string fallback).
-    private var sessionPlaceholder: String {
-        ManagedProfileGenerator.slug(accountName: draft.displayName, role: "")
-    }
-
     private func tierBinding(_ keyPath: WritableKeyPath<Integration, CredentialTierConfig>) -> Binding<String> {
         Binding(get: { draft[keyPath: keyPath].credentialName ?? "" }, set: { draft[keyPath: keyPath].credentialName = $0.isEmpty ? nil : $0 })
     }
 
     private func save() {
-        // fill any blank editable default (default region, sso-session, tier names) here,
+        // fill any blank editable default (tier names) here,
         // then validate the completed draft.
         draft = IntegrationValidation.applyDefaults(draft)
         errors = IntegrationValidation.validate(draft)

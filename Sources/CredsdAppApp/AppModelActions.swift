@@ -6,7 +6,7 @@ import AppKit
 #endif
 
 /// The outcome of a background action: a message and whether it is an error (— so a failed
-/// sso-session create or write is shown in red, not as success text).
+/// write is shown in red, not as success text).
 struct BackgroundOutcome: Sendable {
     let text: String
     let isError: Bool
@@ -376,35 +376,13 @@ extension AppModel {
         return []
     }
 
-    // MARK: - sso-session
-
-    /// Creates the managed sso-session block in ~/.aws/config so Refresh roles works without hand-editing.
-    func createSsoSessionBlock(for integration: Integration) {
-        guard let session = integration.ssoSessionName, !session.isEmpty else { return }
-        runOnBackground("Creating sso-session \(session)…") {
-            do {
-                let outcome = try SsoSessionCoordinator.ensureSession(
-                    sessionName: session, startURL: integration.startURL, ssoRegion: integration.ssoRegion,
-                    configURL: AWSConfigFile.configURL())
-                return BackgroundOutcome(
-                    text: "Created the sso-session block in ~/.aws/config." + (outcome.backupPath.map { " Backup: \($0)." } ?? ""),
-                    isError: false)
-            } catch {
-                return BackgroundOutcome(text: "Could not create the sso-session block: \(error)", isError: true)
-            }
-        }
-    }
-
-    /// M-D: on Edit, create the sso-session block when a name is set and no such block exists yet.
-    /// Persists an integration and ensures its sso-session block exists. The single path both the
-    /// Settings Add/Edit form and the first-run wizard save through (DRY), so they behave identically.
+    /// Persists an integration. The single path both the Settings Add/Edit form and the first-run
+    /// wizard save through (DRY), so they behave identically.
     func applyIntegration(_ saved: Integration) {
         var updated = config
         updated.integration = saved
         update(config: updated)
         note("Settings saved.") // the saving caller notes, not update(config:).
-        // Add and Edit both reuse an existing user-owned [sso-session <name>] rather than error.
-        ensureSsoSessionIfMissing(for: saved)
     }
 
     /// finish the first-run wizard. Build the integration from the collected entries (filling
@@ -415,8 +393,7 @@ extension AppModel {
     func completeSetup(from state: SetupWizardState) -> [IntegrationValidation.FieldError] {
         var draft = IntegrationValidation.blankDraft()
         draft.displayName = state.displayName
-        draft.startURL = state.startURL
-        draft.ssoRegion = state.ssoRegion
+        draft.defaultRegion = state.defaultRegion
         if !state.agentCredentialName.isEmpty {
             draft.readOnlyTier = CredentialTierConfig(credentialName: state.agentCredentialName)
         }
@@ -432,13 +409,6 @@ extension AppModel {
         // opens the review window to show progress.
         runRoleRefresh(integration: draft)
         return []
-    }
-
-    func ensureSsoSessionIfMissing(for integration: Integration) {
-        guard let session = integration.ssoSessionName, !session.isEmpty else { return }
-        let existing = (try? String(contentsOf: AWSConfigFile.configURL(), encoding: .utf8)) ?? ""
-        if ManagedConfigBlock.containsSsoSession(sessionName: session, in: existing) { return }
-        createSsoSessionBlock(for: integration)
     }
 
     // MARK: - role refresh
@@ -633,7 +603,7 @@ extension AppModel {
     func managedBlockRemovalPreview(for integration: Integration) -> ManagedBlockRemovalPreview {
         let configURL = AWSConfigFile.configURL()
         let originalData = (try? Data(contentsOf: configURL)) ?? Data()
-        // The removal logic (UTF-8 decode, own block + sso-session block, masked diff, hasBlocks,
+        // The removal logic (UTF-8 decode, own block, masked diff, hasBlocks,
         // refusal) lives in Core's RemovalPlan so it is tested there; the view only renders this.
         let plan = RemovalPlan.make(configData: originalData, integration: integration, label: configURL.lastPathComponent)
         // a non-UTF-8 config is refused — nothing is written and the integration is NOT

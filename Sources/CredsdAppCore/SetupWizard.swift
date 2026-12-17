@@ -6,8 +6,8 @@ import Foundation
 /// the same rules the rest of the app uses (`IntegrationValidation`, `Validation`), so the wizard can
 /// never accept a value Save would later reject.
 public enum SetupWizard {
-    /// The ordered steps. `tools` confirms `creds` is present; `integration` collects the start
-    /// URL and SSO region (prefilled from any sso-session already in ~/.aws/config); `credentials`
+    /// The ordered steps. `tools` confirms `creds` is present; `integration` collects the display
+    /// name and default region; `credentials`
     /// picks the Agent and Personal credsd credential names (suggested from `creds list`); `review`
     /// saves and runs the first Refresh roles.
     public enum Step: Int, CaseIterable, Sendable, Equatable {
@@ -81,8 +81,7 @@ public struct SetupWizardState: Sendable, Equatable {
     public var step: SetupWizard.Step
     public var credsFound: Bool
     public var displayName: String
-    public var startURL: String
-    public var ssoRegion: String
+    public var defaultRegion: String
     public var agentCredentialName: String
     public var personalCredentialName: String
     /// The raw creds --version output, when read. nil means unknown, which does not block (presence
@@ -93,8 +92,7 @@ public struct SetupWizardState: Sendable, Equatable {
         step: SetupWizard.Step = .tools,
         credsFound: Bool = false,
         displayName: String = "",
-        startURL: String = "",
-        ssoRegion: String = "",
+        defaultRegion: String = "",
         agentCredentialName: String = "",
         personalCredentialName: String = "",
         credsVersionOutput: String? = nil
@@ -102,8 +100,7 @@ public struct SetupWizardState: Sendable, Equatable {
         self.step = step
         self.credsFound = credsFound
         self.displayName = displayName
-        self.startURL = startURL
-        self.ssoRegion = ssoRegion
+        self.defaultRegion = defaultRegion
         self.agentCredentialName = agentCredentialName
         self.personalCredentialName = personalCredentialName
         self.credsVersionOutput = credsVersionOutput
@@ -116,11 +113,10 @@ public struct SetupWizardState: Sendable, Equatable {
     /// integration that depends on it.
     public var toolsReady: Bool { credsFound && credsVersionIssue == nil }
 
-    /// A display name, a valid start URL (same shapes the Add form accepts) and a valid SSO region.
+    /// A display name and a valid default region (the same rule the Add form applies).
     public var integrationReady: Bool {
         !displayName.trimmingCharacters(in: .whitespaces).isEmpty
-            && IntegrationValidation.isValidStartURL(startURL)
-            && IntegrationValidation.isValidRegion(ssoRegion)
+            && IntegrationValidation.isValidRegion(defaultRegion)
     }
 
     /// At least one tier must have a valid credsd credential name; any name provided must be valid

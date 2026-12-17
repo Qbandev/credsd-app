@@ -1,7 +1,7 @@
 import Foundation
 
 /// A strict INI validator for `~/.aws/config`, the safety net required before credsd-app writes the
-/// file (takeover, activate, deactivate, give-back, and the role-refresh / sso-session merges). It
+/// file (takeover, activate, deactivate, give-back, and the role-refresh merge). It
 /// mirrors the parts of Python `configparser` that the AWS CLI and botocore rely on, so a block that
 /// `aws` would reject with "Unable to parse config file" is caught here first and the write is
 /// refused — the exact failure that a bare `credential_process` command line (missing its

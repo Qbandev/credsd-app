@@ -200,10 +200,7 @@ enum Fixtures {
         let model = AppModel()
         let integration = Integration(
             displayName: "Acme SSO",
-            startURL: "https://example.awsapps.com/start",
-            ssoRegion: "eu-west-1",
             defaultRegion: "eu-west-1",
-            ssoSessionName: "acme",
             readOnlyTier: CredentialTierConfig(credentialName: "agent-ro"),
             operatorTier: CredentialTierConfig(credentialName: "me-op"),
             productionAccountIDs: ["acctProd"],
@@ -557,8 +554,7 @@ enum Fixtures {
         model.setupWizard = SetupWizardState(
             step: step, credsFound: true,
             displayName: "Acme SSO",
-            startURL: "https://example.awsapps.com/start",
-            ssoRegion: "eu-west-1",
+            defaultRegion: "eu-west-1",
             agentCredentialName: "agent-ro",
             personalCredentialName: "me-op")
         return model

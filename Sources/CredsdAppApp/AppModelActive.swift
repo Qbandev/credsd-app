@@ -427,6 +427,24 @@ extension AppModel {
         }
     }
 
+    /// Launch migration: removes the `sso-session-*` block earlier versions wrote for the AWS CLI
+    /// sign-in that discovery used, through the one safe writer, and says so once (afterwards there
+    /// is nothing left to remove). A no-op when there is no such block.
+    @discardableResult
+    func removeLegacySsoSessionBlocks() -> Bool {
+        let read = readConfig()
+        guard let cleaned = ManagedConfigBlock.removingLegacySsoSessionBlocks(from: read.text) else { return false }
+        do {
+            try AWSConfigFile.safeWrite(newContents: cleaned, to: AWSConfigFile.configURL(),
+                                        expectedHash: read.hash,
+                                        validation: .notWorseThan(previous: read.text))
+            note(UIText.ActiveProfile.removedSsoSessionBlock)
+            return true
+        } catch {
+            return false
+        }
+    }
+
     // MARK: Give [default] back (Settings)
 
     /// Removes credsd-app's managed `[default]` block and restores the user's original `[default]`

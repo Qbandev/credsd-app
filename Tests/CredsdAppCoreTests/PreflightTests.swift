@@ -5,8 +5,7 @@ import XCTest
 /// panel depends on, not the wording of each item.
 final class PreflightTests: XCTestCase {
     private func integration() -> Integration {
-        Integration(displayName: "Org", startURL: "https://example.awsapps.com/start",
-                    ssoRegion: "us-east-1", defaultRegion: "us-east-1",
+        Integration(displayName: "Org", defaultRegion: "us-east-1",
                     readOnlyTier: CredentialTierConfig(credentialName: "agent"),
                     operatorTier: CredentialTierConfig(credentialName: "operator"))
     }

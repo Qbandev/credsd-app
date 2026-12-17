@@ -227,12 +227,10 @@ public enum UIText {
         public enum Profiles {
             public static let signInGroup = "Sign-in"
             public static let identityCenter = "IAM Identity Center"
-            public static func ssoSessionDetail(name: String, region: String) -> String { "sso-session \(name) · \(region)" }
+            public static func defaultRegionDetail(region: String) -> String { "Default region · \(region)" }
             public static let change = "Change…"
             /// the sign-in card's remove control is a labeled button, not a bare icon.
             public static let removeIntegration = "Remove…"
-            public static let ssoRegion = "SSO region"
-            public static let startURL = "Start URL"
             public static let save = "Save"
             public static let cancel = "Cancel"
 
@@ -323,14 +321,11 @@ public enum UIText {
                 "reports \(reported), needs \(needed)"
             }
 
-            public static let integrationPrompt = "Describe your AWS IAM Identity Center sign-in."
+            public static let integrationPrompt = "Name this integration and pick the region your profiles use."
             public static let displayName = "Display name"
             public static let displayNamePrompt = "Org"
-            public static let startURL = "Start URL"
-            public static let startURLPrompt = "your Identity Center start URL"
-            public static let ssoRegion = "SSO region"
-            public static let ssoRegionPrompt = "us-east-1"
-            public static let prefilled = "Prefilled from an sso-session already in ~/.aws/config. Edit if needed."
+            public static let defaultRegion = "Default region"
+            public static let defaultRegionPrompt = "us-east-1"
 
             public static let credentialsPrompt = "Pick the credsd credential for each tier. At least one is required; suggestions come from `creds list`."
             public static func credentialField(_ tier: String) -> String { "\(tier) credential" }
@@ -421,6 +416,9 @@ public enum UIText {
         /// One-line notice after launch self-repair rewrote an unparseable managed [default] block.
         public static let repairedManagedDefault =
             "Repaired a broken [default] in ~/.aws/config (left over from an earlier version) and set nothing active."
+        /// One-line notice after launch removed the sso-session block an earlier version wrote.
+        public static let removedSsoSessionBlock =
+            "Removed the sso-session block credsd-app added to ~/.aws/config. Updating your account list now asks credsd directly."
         /// Shown when activation is refused because the clicked profile has no credential_process to
         /// copy into [default] (missing section, or a section without the line). Nothing is changed.
         public static func noCredentialProcess(_ profile: String) -> String {
@@ -587,10 +585,8 @@ public enum UIText {
             Settings.paneGeneral,
             Settings.Profiles.signInGroup,
             Settings.Profiles.identityCenter,
-            Settings.Profiles.ssoSessionDetail(name: "my-sso", region: sampleRegion),
+            Settings.Profiles.defaultRegionDetail(region: sampleRegion),
             Settings.Profiles.change,
-            Settings.Profiles.ssoRegion,
-            Settings.Profiles.startURL,
             Settings.Profiles.save,
             Settings.Profiles.cancel,
             Settings.Profiles.agentGroup,
@@ -651,11 +647,8 @@ public enum UIText {
             Wizard.Setup.integrationPrompt,
             Wizard.Setup.displayName,
             Wizard.Setup.displayNamePrompt,
-            Wizard.Setup.startURL,
-            Wizard.Setup.startURLPrompt,
-            Wizard.Setup.ssoRegion,
-            Wizard.Setup.ssoRegionPrompt,
-            Wizard.Setup.prefilled,
+            Wizard.Setup.defaultRegion,
+            Wizard.Setup.defaultRegionPrompt,
             Wizard.Setup.credentialsPrompt,
             Wizard.Setup.credentialField(TierLabel.agent),
             Wizard.Setup.agentPrompt,
@@ -705,6 +698,7 @@ public enum UIText {
             ActiveProfile.noCredentialProcess(sampleName),
             ActiveProfile.activationFailed(sampleName, reason: "sample"),
             ActiveProfile.repairedManagedDefault,
+            ActiveProfile.removedSsoSessionBlock,
             ActiveProfile.shellOverrideHelpLabel,
             ActiveProfile.personalTimeBoxExpired,
             ActiveProfile.personalTimeBoxSigningOut,

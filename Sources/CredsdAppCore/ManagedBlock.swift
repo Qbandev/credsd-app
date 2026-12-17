@@ -175,21 +175,29 @@ public enum ManagedConfigBlock {
                         plannedProfiles: plannedProfiles)
     }
 
-    /// A managed `[sso-session <name>]` block, so first run can create the sso-session that Refresh roles
-    /// needs without the user hand-editing ~/.aws/config. credsd-app owns only this marked block.
-    /// Ref: https://docs.aws.amazon.com/cli/latest/userguide/sso-configure-profile-token.html
-    public static func ssoSessionBlockID(sessionName: String) -> String { "sso-session-\(sessionName)" }
-
-    public static func renderSsoSession(sessionName: String, startURL: String, ssoRegion: String) -> String {
-        let id = ssoSessionBlockID(sessionName: sessionName)
-        return [
-            beginMarker(integrationID: id),
-            "[sso-session \(sessionName)]",
-            "sso_start_url = \(startURL)",
-            "sso_region = \(ssoRegion)",
-            "sso_registration_scopes = sso:account:access",
-            endMarker(integrationID: id),
-        ].joined(separator: "\n")
+    /// Earlier versions wrote a separate `sso-session-<name>` marked block holding an
+    /// `[sso-session <name>]` section for the AWS CLI sign-in that discovery used. Discovery now asks
+    /// credsd, so those blocks are dead weight: returns `config` without them, or nil when there is
+    /// nothing to remove. A block is kept when a profile outside it still points at its session
+    /// (`sso_session = <name>`), since removing it would break that hand-written profile. Hand-written
+    /// `[sso-session]` sections carry no credsd-app markers and are never touched.
+    public static func removingLegacySsoSessionBlocks(from config: String) -> String? {
+        let affixes = beginMarker(integrationID: "\u{1}").components(separatedBy: "\u{1}")
+        let idPrefix = affixes[0] + "sso-session-"
+        var result = config
+        for line in config.components(separatedBy: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard trimmed.hasPrefix(idPrefix), trimmed.hasSuffix(affixes[1]) else { continue }
+            let id = String(trimmed.dropFirst(affixes[0].count).dropLast(affixes[1].count))
+            let session = String(id.dropFirst("sso-session-".count))
+            let withoutBlock = removeManagedBlock(integrationID: id, from: result)
+            let referenced = withoutBlock.components(separatedBy: "\n").contains { raw in
+                let parts = raw.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+                return parts.count == 2 && parts[0] == "sso_session" && parts[1] == session
+            }
+            if !referenced { result = withoutBlock }
+        }
+        return result == config ? nil : result
     }
 
     /// Removes the marked block for `integrationID` (begin marker … end marker, inclusive), leaving
@@ -218,16 +226,10 @@ public enum ManagedConfigBlock {
     }
 
     /// M-E: the section names credsd-app must not emit for this integration — every section anywhere
-    /// EXCEPT inside this integration's own managed block (so other credsd-app blocks, the sso-session
-    /// block and orphan blocks are all reserved), which stops a re-refresh producing a duplicate.
+    /// EXCEPT inside this integration's own managed block (so other credsd-app blocks and orphan
+    /// blocks are all reserved), which stops a re-refresh producing a duplicate.
     public static func reservedSectionNames(excludingIntegrationID integrationID: String, in config: String) -> Set<String> {
         allSectionNames(in: removeManagedBlock(integrationID: integrationID, from: config))
-    }
-
-    /// Whether a `[sso-session <name>]` section exists anywhere in `config` (M-D: Edit creates one
-    /// only when it is missing).
-    public static func containsSsoSession(sessionName: String, in config: String) -> Bool {
-        allSectionNames(in: config).contains("sso-session \(sessionName)")
     }
 
     /// The profile NAMES credsd-app owns: those declared INSIDE any credsd-app managed block,
@@ -303,7 +305,7 @@ public enum ManagedConfigBlock {
 
     /// (review-window checkboxes): returns `config` with every `[profile X]` section INSIDE this
     /// integration's managed block whose profile name is NOT in `keepProfileNames` removed, leaving
-    /// the markers, the `[sso-session]` section, any managed `[default]`, and every line outside the
+    /// the markers, any managed `[default]`, and every line outside the
     /// block untouched. Lets the review window write only the NEW profiles the user ticked without
     /// re-discovering or re-rendering. Profile names are unique, so dropping by name is unambiguous.
     public static func keepingManagedProfiles(in config: String, integrationID: String,
@@ -320,7 +322,7 @@ public enum ManagedConfigBlock {
         for raw in lines[(beginIndex + 1)..<endIndex] {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if let section = INIHeader.sectionName(from: line) {
-                // Keep the sso-session block and a managed [default]; drop only an unticked [profile X].
+                // Keep a managed [default]; drop only an unticked [profile X].
                 dropping = section.hasPrefix("profile ")
                     && !keepProfileNames.contains(AWSConfigParser.profileName(fromSection: section))
             }

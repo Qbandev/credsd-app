@@ -7,8 +7,6 @@ final class ConfigAndRoleRefreshTests: XCTestCase {
     private func integration() -> Integration {
         Integration(
             displayName: "Org",
-            startURL: "https://example.awsapps.com/start",
-            ssoRegion: "us-east-1",
             defaultRegion: "us-east-1",
             readOnlyTier: CredentialTierConfig(credentialName: "agent"),
             operatorTier: CredentialTierConfig(credentialName: "operator")
@@ -119,6 +117,22 @@ final class ConfigAndRoleRefreshTests: XCTestCase {
         """
         let integration = try JSONDecoder().decode(Integration.self, from: Data(json.utf8))
         XCTAssertEqual(integration.displayName, "Org", "a legacy key is ignored and the rest decodes")
+    }
+
+    // A config saved before the SSO fields were removed may have an empty default region (it was
+    // filled from the SSO region on save): the stored SSO region seeds it, so no profile renders
+    // with an empty region and the integration is kept. A stored default region always wins.
+    func testStoredSsoRegionSeedsAnEmptyDefaultRegion() throws {
+        let seeded = #"{"id":"int","displayName":"Org","ssoRegion":"eu-west-1","defaultRegion":"","readOnlyTier":{"credentialName":"agent"}}"#
+        XCTAssertEqual(try JSONDecoder().decode(Integration.self, from: Data(seeded.utf8)).defaultRegion, "eu-west-1")
+        let kept = #"{"id":"int","displayName":"Org","ssoRegion":"eu-west-1","defaultRegion":"us-west-2"}"#
+        XCTAssertEqual(try JSONDecoder().decode(Integration.self, from: Data(kept.utf8)).defaultRegion, "us-west-2")
+
+        let url = tempDir().appendingPathComponent("config.json")
+        try #"{"integration":\#(seeded)}"#.write(to: url, atomically: true, encoding: .utf8)
+        let loaded = try AppConfigStore.load(from: url)
+        XCTAssertEqual(loaded.config.integration?.defaultRegion, "eu-west-1")
+        XCTAssertTrue(loaded.dropped.isEmpty)
     }
 
     // a world-writable config.json is refused rather than trusted.
