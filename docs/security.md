@@ -77,6 +77,12 @@ The deep reference for how credsd-app protects credentials and your config. The 
   app**; it is **not** a system-wide gate on credsd. Any process running as you can still run `creds
   login` on its own, and a `creds get` can itself start a login when a session is needed — credsd-app
   cannot prevent that (see [Same-user limit](agent-boundary.md#same-user-limit)).
+- **Personal is signed out of credsd when the app is done with it.** On the time limit, when you
+  deactivate Personal, when you switch to Agent, on quit, log out and power-off, and at launch, credsd-app
+  runs `creds logout` for the Personal credential. If that fails it is kept pending and retried (on
+  refresh, wake and launch), with one banner and notification per failure. Quit and power-off wait at
+  most 5 seconds; launch is the backstop. Between a sign-in and the time limit, any process running as
+  you can still `creds get` Personal (see [Same-user limit](agent-boundary.md#same-user-limit)).
 - **No auto-update; the only other network path is the update check.** The app never updates itself.
   The second (and last) network path is the optional **update check**: it reads only GitHub's
   `/releases/latest` for `Qbandev/credsd-app` over HTTPS and never downloads or installs anything. It

@@ -349,7 +349,7 @@ enum Fixtures {
         return model
     }
 
-    /// a Personal profile active with the time-box running, so the Active line shows "… · 59m left".
+    /// a Personal profile active with the time-box running, so the Personal card shows "Signed in · 59m left".
     static func personalTimeBoxActive() -> AppModel {
         let model = personalActive()
         model.personalActivationExpiry = Date().addingTimeInterval(59 * 60)

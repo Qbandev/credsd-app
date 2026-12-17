@@ -79,9 +79,15 @@ their region.
   `[default]` profile in `~/.aws/config` at that profile. The **Active** line shows what is active and
   its tier.
   - **Agent** is one click.
-  - **Personal** always asks for Touch ID, plus `prd` for a production-marked account. It turns
-    itself off after the limit in **Settings → General → Personal activation** (15 minutes, 1 hour or
-    4 hours, default 1 hour). Agent has no time limit.
+  - **Personal** always asks for Touch ID, plus `prd` for a production-marked account.
+- **Personal time limit and sign-out.** A Personal sign-in lasts at most the limit in
+  **Settings → General → Personal session** (15 minutes, 1 hour or 4 hours, default 1 hour). It is
+  counted from when the app sees Personal signed in, whether or not Personal is the active default.
+  When it runs out the app deactivates Personal and signs it out of credsd, so another program running
+  as you can no longer `creds get` your Personal credentials without a new sign-in. The app also signs
+  Personal out when you deactivate it, switch to Agent, quit, log out or shut down, and when it
+  launches. Each time you sign in again with Touch ID. Agent has no time limit and the app never signs
+  it out on its own.
 - **Taking over `[default]` (one time).** The first time you activate, the app asks to manage your
   default. It moves your existing `[default]` region and output into a clearly marked managed block,
   which holds no credentials until a profile is active. Your original `[default]` is saved, and the
@@ -89,7 +95,7 @@ their region.
   `source_profile = default`. A static `[default]` in `~/.aws/credentials` blocks activation until you
   remove it. **Give [default] back** in **Settings → Profiles** restores your own default.
 - **Deactivating.** Use the **Active** line or a row's menu. The app also deactivates on its own when
-  the tier's session ends, when a Personal time limit runs out, and when you quit the app, log out or
+  the tier's session ends, when the Personal time limit runs out, and when you quit the app, log out or
   shut down. If another source would still give new terminals credentials (a `[default]` in
   `~/.aws/credentials`, static `AWS_*` keys, or a container default), the message says so.
 
