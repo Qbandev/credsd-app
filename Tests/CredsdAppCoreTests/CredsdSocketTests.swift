@@ -157,7 +157,9 @@ final class CredsdSocketPathTests: XCTestCase {
 /// The real Unix-socket transport against a tiny in-process server on a short /tmp path.
 final class UnixSocketTransportTests: XCTestCase {
     /// Binds a listener, accepts one connection on a background thread, reads a line and answers `reply`.
-    private func serve(reply: Data, closeWithoutNewline: Bool = false) throws -> (path: String, received: () -> Data) {
+    /// `holdOpen` keeps the connection open and silent that long after the request, before the reply.
+    private func serve(reply: Data, closeWithoutNewline: Bool = false,
+                       holdOpen: TimeInterval = 0) throws -> (path: String, received: () -> Data) {
         let path = "/tmp/cd-\(UUID().uuidString.prefix(8)).sock"
         #if canImport(Darwin)
         let streamType = SOCK_STREAM
@@ -197,6 +199,7 @@ final class UnixSocketTransportTests: XCTestCase {
                 request.append(chunk, count: count)
             }
             box.set(request)
+            if holdOpen > 0 { Thread.sleep(forTimeInterval: holdOpen) }
             var sent = 0
             reply.withUnsafeBytes { buffer in
                 while sent < reply.count {
@@ -236,6 +239,17 @@ final class UnixSocketTransportTests: XCTestCase {
         XCTAssertThrowsError(try UnixSocketTransport(path: server.path).exchange(line: Data("x".utf8), timeout: 5)) {
             guard case .protocolViolation = $0 as? CredsdSocketError else { return XCTFail("\($0)") }
         }
+    }
+
+    /// The exit teardown hands each credential what is left of one budget, so a call can get under a
+    /// second. A zero socket timeout means "wait forever", so that must still be a real timeout.
+    func testASubSecondTimeoutTimesOutInsteadOfWaitingForever() throws {
+        let server = try serve(reply: Data(), holdOpen: 4)
+        let started = Date()
+        XCTAssertThrowsError(try UnixSocketTransport(path: server.path).exchange(line: Data("x".utf8), timeout: 0.5)) {
+            guard case .timedOut = $0 as? CredsdSocketError else { return XCTFail("\($0)") }
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(started), 3)
     }
 
     func testMissingSocketIsUnreachable() {

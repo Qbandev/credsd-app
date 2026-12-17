@@ -207,7 +207,9 @@ public struct UnixSocketTransport: CredsdTransport {
         withUnsafeMutableBytes(of: &address.sun_path) { destination in
             bytes.withUnsafeBytes { destination.copyMemory(from: $0) }
         }
-        var wait = timeval(tv_sec: Int(timeout), tv_usec: 0)
+        // a zero timeval means "never time out", so a budget under a second must not round down to it
+        let seconds = max(timeout, 0.001)
+        var wait = timeval(tv_sec: Int(seconds), tv_usec: .init((seconds - seconds.rounded(.down)) * 1_000_000))
         setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
         setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
         #if canImport(Darwin)
