@@ -479,6 +479,51 @@ final class ConfigAndRoleRefreshTests: XCTestCase {
         XCTAssertTrue(preview.mergedConfig.contains("[profile beta-admin]"), "Personal's Beta profile is not dropped")
     }
 
+    // unticking a new profile in the review must not delete the profiles of a tier that was not listed.
+    func testApplyWithAKeepSetKeepsTheUnlistedTiersProfiles() throws {
+        let url = tempDir().appendingPathComponent("config")
+        try "".write(to: url, atomically: true, encoding: .utf8)
+        let integ = integration()
+        let served: Set<String> = ["111111111111\tAdmin", "222222222222\tAdmin"]
+        let allowList = { (_: [String]) in CredsAllowList(pairsByCredential: ["agent": served, "operator": served]) }
+        let both = [DiscoveredAccount(accountID: "111111111111", accountName: "Alpha", roles: ["Admin"]),
+                    DiscoveredAccount(accountID: "222222222222", accountName: "Beta", roles: ["Admin"])]
+        let first = RoleRefreshCoordinator(discovery: FixedDiscovery(accounts: both), credsGetPath: executableStub(),
+                                           configURL: url, loadAllowList: allowList)
+        try first.apply(first.prepare(integration: integ))
+
+        let second = RoleRefreshCoordinator(
+            discovery: FixedDiscovery(accounts: both, signedOut: ["operator"], overrides: ["agent": [both[0]]]),
+            credsGetPath: executableStub(), configURL: url, loadAllowList: allowList)
+        let preview = try second.prepare(integration: integ)
+        XCTAssertEqual(Set(preview.carriedProfileNames), ["alpha-admin", "beta-admin"])
+        // the user ticks the only stale Agent profile for removal; Personal's two are not part of that choice.
+        let keep = try XCTUnwrap(ReviewSelection.profilesToKeep(
+            allNew: [], selectedNew: [], alreadyManaged: Set(preview.reviewSummary.alreadyManaged.map(\.name)),
+            removableStale: Set(preview.removedProfileNames), removing: Set(preview.removedProfileNames)))
+        try second.apply(preview, keepingManagedProfileNames: keep, integrationID: integ.id)
+        let written = try String(contentsOf: url, encoding: .utf8)
+        XCTAssertTrue(written.contains("[profile alpha-admin]"))
+        XCTAssertTrue(written.contains("[profile beta-admin]"), "Personal's profiles survive")
+        XCTAssertFalse(written.contains("[profile beta-admin-ro]"), "the ticked stale Agent profile is removed")
+    }
+
+    // a tier whose credential credsd does not know yet is reported like a signed-out one, so the other
+    // tier still updates.
+    func testUnknownCredentialIsAnUnlistedTierNotAFailure() throws {
+        let url = tempDir().appendingPathComponent("config")
+        try "".write(to: url, atomically: true, encoding: .utf8)
+        let coordinator = RoleRefreshCoordinator(
+            discovery: FixedDiscovery(
+                accounts: [DiscoveredAccount(accountID: "111111111111", accountName: "Alpha", roles: ["Admin"])],
+                unknown: ["operator"]),
+            credsGetPath: executableStub(), configURL: url,
+            loadAllowList: { _ in CredsAllowList(pairsByCredential: ["agent": ["111111111111\tAdmin"]]) })
+        let preview = try coordinator.prepare(integration: integration())
+        XCTAssertEqual(preview.unlistedTiers, [.operator])
+        XCTAssertTrue(preview.mergedConfig.contains("[profile alpha-admin-ro]"))
+    }
+
     // a role only one tier's sign-in holds gets a profile for that tier only.
     func testEachTierGetsProfilesOnlyFromItsOwnListing() throws {
         let url = tempDir().appendingPathComponent("config")
@@ -561,9 +606,11 @@ final class ConfigAndRoleRefreshTests: XCTestCase {
 private struct FixedDiscovery: AccountDiscovery {
     let accounts: [DiscoveredAccount]
     var signedOut: Set<String> = []
+    var unknown: Set<String> = []
     var overrides: [String: [DiscoveredAccount]] = [:]
     func discoverAccounts(credential: String, control: DiscoveryControl) throws -> [DiscoveredAccount] {
         if signedOut.contains(credential) { throw CredsdSocketError.reauthRequired }
+        if unknown.contains(credential) { throw CredsdSocketError.credentialNotFound }
         return overrides[credential] ?? accounts
     }
 }

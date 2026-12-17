@@ -192,8 +192,8 @@ public enum ManagedConfigBlock {
             let session = String(id.dropFirst("sso-session-".count))
             let withoutBlock = removeManagedBlock(integrationID: id, from: result)
             let referenced = withoutBlock.components(separatedBy: "\n").contains { raw in
-                let parts = raw.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-                return parts.count == 2 && parts[0] == "sso_session" && parts[1] == session
+                let line = INILine.keyValue(raw)
+                return line?.key == "sso_session" && line?.value == session
             }
             if !referenced { result = withoutBlock }
         }

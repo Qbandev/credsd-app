@@ -26,9 +26,11 @@ public enum CredsdSocketPath {
         #endif
     }
 
-    /// The user socket when `isSocket` says that path is one, else the system socket.
+    /// The user socket when `isSocket` says that path is one, else the system socket. `home` is `$HOME`
+    /// like upstream's `user_data_dir` and the `creds` child, so an overridden `HOME` moves both together.
     public static func resolve(
-        home: String = FileManager.default.homeDirectoryForCurrentUser.path,
+        home: String = ProcessInfo.processInfo.environment["HOME"].flatMap { $0.isEmpty ? nil : $0 }
+            ?? FileManager.default.homeDirectoryForCurrentUser.path,
         isSocket: (String) -> Bool = CredsdSocketPath.isSocketFile
     ) -> String {
         let user = userSocket(home: home)

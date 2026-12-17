@@ -26,6 +26,9 @@ public struct RoleRefreshPreview: Sendable, Equatable {
     /// configured tiers that were not signed in, so were not listed. Their profiles are left exactly
     /// as they are, and the review says to sign in to update them.
     public let unlistedTiers: [CredentialTier]
+    /// profiles of the unlisted tiers, carried into `mergedConfig` untouched. `apply` always keeps
+    /// them, whatever the review ticked, because they were never offered for adding or removal.
+    public let carriedProfileNames: [String]
 
     public init(
         accounts: [DiscoveredAccount],
@@ -39,7 +42,8 @@ public struct RoleRefreshPreview: Sendable, Equatable {
         allowListAvailable: Bool = false,
         plannedProfiles: [ManagedConfigBlock.PlannedProfile] = [],
         removedProfileNames: [String] = [],
-        unlistedTiers: [CredentialTier] = []
+        unlistedTiers: [CredentialTier] = [],
+        carriedProfileNames: [String] = []
     ) {
         self.accounts = accounts
         self.mergedConfig = mergedConfig
@@ -53,6 +57,7 @@ public struct RoleRefreshPreview: Sendable, Equatable {
         self.plannedProfiles = plannedProfiles
         self.removedProfileNames = removedProfileNames
         self.unlistedTiers = unlistedTiers
+        self.carriedProfileNames = carriedProfileNames
     }
 
     public var hasChanges: Bool { !maskedDiff.hasPrefix("No changes") }
@@ -182,6 +187,8 @@ public struct RoleRefreshCoordinator: Sendable {
                 listed[tier] = try discovery.discoverAccounts(credential: credential, control: control)
             } catch CredsdSocketError.reauthRequired {
                 unlisted.append(tier)
+            } catch CredsdSocketError.credentialNotFound {
+                unlisted.append(tier)
             }
         }
         guard !listed.isEmpty else { throw DiscoveryError.signInRequired(tiers: unlisted) }
@@ -225,6 +232,7 @@ public struct RoleRefreshCoordinator: Sendable {
         let unlistedProfileNames = Set(AWSConfigParser.parse(existingConfig)
             .filter { $0.credentialName.map(unlistedCredentials.contains) == true }.map(\.name))
         let removableNames = removedNames.subtracting(unlistedProfileNames)
+        let carriedNames = removedNames.intersection(unlistedProfileNames)
         let keptStaleSections = ManagedConfigBlock.managedProfileSections(
             integrationID: integration.id, named: removedNames, in: existingConfig)
         let renderedText = ManagedConfigBlock.insertingSectionsBeforeEndMarker(
@@ -243,7 +251,8 @@ public struct RoleRefreshCoordinator: Sendable {
             allowListAvailable: allowList.hasAnyKnownList,
             plannedProfiles: rendered.plannedProfiles,
             removedProfileNames: removableNames.sorted(),
-            unlistedTiers: unlisted
+            unlistedTiers: unlisted,
+            carriedProfileNames: carriedNames.sorted()
         )
     }
 
@@ -259,7 +268,8 @@ public struct RoleRefreshCoordinator: Sendable {
         var contents = preview.mergedConfig
         if let keep, let integrationID {
             contents = ManagedConfigBlock.keepingManagedProfiles(
-                in: contents, integrationID: integrationID, keepProfileNames: keep)
+                in: contents, integrationID: integrationID,
+                keepProfileNames: keep.union(preview.carriedProfileNames))
         }
         return try AWSConfigFile.safeWrite(
             newContents: contents,

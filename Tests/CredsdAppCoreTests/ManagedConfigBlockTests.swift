@@ -216,6 +216,13 @@ final class ManagedConfigBlockTests: XCTestCase {
         XCTAssertTrue(cleaned?.hasPrefix(outer) ?? false, "the hand-written lines are untouched")
     }
 
+    func testLegacySsoSessionBlockIsKeptWhileAProfileStillReferencesIt() {
+        for reference in ["sso_session = corp", "sso_session: corp", "SSO_SESSION=corp"] {
+            let config = "[profile hand]\n\(reference)\n\n" + legacySessionBlock("corp") + "\n"
+            XCTAssertNil(ManagedConfigBlock.removingLegacySsoSessionBlocks(from: config), reference)
+        }
+    }
+
     func testLegacySsoSessionRemovalLeavesHandWrittenSessionsAndUnmarkedConfigAlone() {
         XCTAssertNil(ManagedConfigBlock.removingLegacySsoSessionBlocks(from: "[sso-session corp]\nsso_region = us-east-1\n"),
                      "an unmarked sso-session is the user's and is never touched")

@@ -60,7 +60,7 @@ FAKE_CREDS="$HOME/bin/creds"
 cat > "$FAKE_CREDS" <<'FAKE'
 #!/bin/sh
 case "$1" in
-  --version|-V) echo "creds 0.3.0"; exit 0 ;;
+  --version|-V) echo "creds 0.4.0"; exit 0 ;;
   config) echo "$HOME/.config/creds/config.toml"; exit 0 ;;
   list)   printf '%s\n' '[{"name":"agent","kind":"session_credentials","status":"no session","tags":{}},{"name":"operator","kind":"session_credentials","status":"no session","tags":{}}]'; exit 0 ;;
   boundary) exit 0 ;;
