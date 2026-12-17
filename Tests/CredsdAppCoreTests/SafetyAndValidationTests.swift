@@ -92,12 +92,6 @@ final class SafetyAndValidationTests: XCTestCase {
             "/usr/local/bin/creds get --credential a --credential b --format credential-process"))
     }
 
-    func testSHA1MatchesKnownVectors() {
-        // Standard SHA-1 test vectors; used only to locate the AWS SSO cache file.
-        XCTAssertEqual(SHA1.hexDigest(""), "da39a3ee5e6b4b0d3255bfef95601890afd80709")
-        XCTAssertEqual(SHA1.hexDigest("abc"), "a9993e364706816aba3e25717850c26c9cd0d89d")
-    }
-
     // One table for start-URL validation (merges the two start-URL tests): the two accepted shapes
     // pass; a non-https scheme, a non-AWS host, an uppercase host, and shell/newline injection fail.
     func testStartURLValidationTable() {

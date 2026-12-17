@@ -181,7 +181,7 @@ public enum UIText {
     // MARK: Review window (Update account list)
     public enum Review {
         public static let title = "Update account list"
-        public static let starting = "Your browser opens to sign in. Nothing changes until you confirm."
+        public static let starting = "Reading your accounts from credsd. Nothing changes until you confirm."
         public static let findingAccounts = "Finding accounts…"
         public static func readingRoles(done: Int, total: Int) -> String { "Reading roles… \(done) of \(total) accounts" }
         public static let cancelling = "Cancelling…"
@@ -204,7 +204,12 @@ public enum UIText {
         }
         public static let showChanges = "Show changes to ~/.aws/config"
         public static let backupNote = "A backup is saved first. Only the credsd-app block changes."
-        public static let firstTimeSignOutNote = "If credsd-app has to sign in for this update, it signs that browser session out afterward. A sign-in you already had in the AWS CLI is left alone."
+        /// "Sign in Agent or Personal first, then update the account list." Update account list never signs in.
+        public static func signInFirst(tierNames: [String]) -> String {
+            "Sign in \(tierNames.isEmpty ? "first" : tierNames.joined(separator: " or ") + " first"), then update the account list."
+        }
+        /// shown for a tier that was not signed in, so its profiles were not updated.
+        public static func signInToUpdate(tierName: String) -> String { "Sign in \(tierName) to update its profiles." }
         public static let cancel = "Cancel"
         public static func addProfiles(_ count: Int) -> String { "Add \(count) profiles" }
         // managed profiles the latest discovery no longer returns are KEPT by default; this
@@ -554,6 +559,8 @@ public enum UIText {
             Gate.cancelledNothingChanged,
             Review.title,
             Review.starting,
+            Review.signInFirst(tierNames: ["Agent", "Personal"]),
+            Review.signInToUpdate(tierName: "Agent"),
             Review.findingAccounts,
             Review.readingRoles(done: 3, total: 9),
             Review.cancelling,
@@ -578,7 +585,6 @@ public enum UIText {
             Review.notAllowedTitle(count: 3, byTier: [(TierLabel.agent, 2), (TierLabel.operator, 1)]),
             Review.showChanges,
             Review.backupNote,
-            Review.firstTimeSignOutNote,
             Review.cancel,
             Review.addProfiles(4),
             Review.removeProfiles(2),

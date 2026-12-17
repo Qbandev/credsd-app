@@ -457,9 +457,8 @@ extension AppModel {
     // MARK: - role refresh
 
     func runRoleRefresh(integration: Integration) {
-        // reset the cancel flag and show live progress so the user can stop a long
-        // discovery (47 accounts). The sso token cleanup (server logout + scoped cache removal) runs
-        // in the discovery's defer on every exit, including cancel, so Cancel never leaves a session.
+        // reset the cancel flag and show live progress so the user can stop a long discovery
+        // (47 accounts). Discovery only reads the credsd socket, so a cancel leaves nothing to clean up.
         discoveryCancel.reset()
         isCancellingDiscovery = false
         lastWriteAddedCount = nil
@@ -472,21 +471,15 @@ extension AppModel {
             },
             isCancelled: { cancelFlag.isCancelled })
         Task.detached(priority: .userInitiated) { [weak self] in
-            guard let context = try? CredsdAppContext.live(), let discovery = context.discovery() else {
-                await MainActor.run { [weak self] in
-                    self?.endDiscovery()
-                    if let self { self.note(self.awsNotFoundMessage(), isError: true) }
-                }
-                return
-            }
-            guard let credsPath = context.credsPath else {
+            guard let credsPath = (try? CredsdAppContext.live())?.credsPath else {
                 await MainActor.run { [weak self] in
                     self?.endDiscovery()
                     if let self { self.note(self.credsNotFoundMessage(), isError: true) }
                 }
                 return
             }
-            let coordinator = RoleRefreshCoordinator(discovery: discovery, credsGetPath: credsPath, configURL: AWSConfigFile.configURL())
+            let coordinator = RoleRefreshCoordinator(discovery: CredsdSocketDiscovery(), credsGetPath: credsPath,
+                                                     configURL: AWSConfigFile.configURL())
             do {
                 let preview = try coordinator.prepare(integration: integration, control: control)
                 Diagnostics.shared.event(.roleRefresh, "refresh.result", fields: [
@@ -505,27 +498,23 @@ extension AppModel {
                         .count("configured", preview.reviewSummary.alreadyConfiguredCount),
                     ], level: .notice)
                 }
-            } catch DiscoveryError.cancelled(let signedOutSession) {
-                // User cancel is not an error: the token cleanup already ran in discovery's defer.
-                // only claim the SSO session was signed out when credsd-app did the login this run
-                // (and so ended the session); a reused session was left exactly as it was.
+            } catch DiscoveryError.cancelled {
+                // User cancel is not an error: discovery only read the socket, so nothing was written.
                 Diagnostics.shared.event(.roleRefresh, "review.cancel", level: .notice)
-                let sessionNote = signedOutSession
-                    ? "your SSO session was signed out."
-                    : "your SSO session was left as it was."
                 await MainActor.run { [weak self] in
                     self?.endDiscovery()
-                    self?.note("Update account list cancelled. No changes were written; \(sessionNote)")
+                    self?.note("Update account list cancelled. No changes were written.")
+                }
+            } catch let error as DiscoveryError {
+                // nothing signed in is an expected state, not a failure: say what to do.
+                Diagnostics.shared.event(.roleRefresh, "refresh.signin.required", level: .notice)
+                await MainActor.run { [weak self] in
+                    self?.endDiscovery()
+                    self?.note("\(error)", severity: .warning)
                 }
             } catch {
-                // the raw error can carry the sso-session name (e.g. in AWS CLI
-                // output), which must never reach the log in clear. Redact it before logging; the
-                // user-facing note below keeps full detail since it goes only to the user's own UI.
-                var loggedDetail = "\(error)"
-                if let session = integration.ssoSessionName, !session.isEmpty {
-                    loggedDetail = loggedDetail.replacingOccurrences(of: session, with: "<sso-session>")
-                }
-                Diagnostics.shared.event(.roleRefresh, "refresh.error", loggedDetail, level: .error)
+                // socket errors mask account ids in their description.
+                Diagnostics.shared.event(.roleRefresh, "refresh.error", "\(error)", level: .error)
                 await MainActor.run { [weak self] in
                     self?.endDiscovery()
                     self?.note("Update account list failed: \(error)", isError: true)
@@ -535,7 +524,7 @@ extension AppModel {
     }
 
     /// Cancels an in-flight discovery. The detached task observes the flag, stops issuing role reads,
-    /// and throws `DiscoveryError.cancelled`; the discovery's defer still signs the SSO session out.
+    /// and throws `DiscoveryError.cancelled`.
     func cancelDiscovery() {
         guard isDiscoveringRoles, !isCancellingDiscovery else { return }
         discoveryCancel.cancel()
@@ -577,21 +566,15 @@ extension AppModel {
         isWritingConfig = true
         roleRefreshPreview = nil
         Task.detached(priority: .userInitiated) { [weak self] in
-            guard let context = try? CredsdAppContext.live(), let discovery = context.discovery() else {
-                await MainActor.run { [weak self] in
-                    self?.busyMessage = nil
-                    self?.note("Could not load context.", isError: true)
-                }
-                return
-            }
-            guard let credsPath = context.credsPath else {
+            guard let credsPath = (try? CredsdAppContext.live())?.credsPath else {
                 await MainActor.run { [weak self] in
                     self?.busyMessage = nil
                     if let self { self.note(self.credsNotFoundMessage(), isError: true) }
                 }
                 return
             }
-            let coordinator = RoleRefreshCoordinator(discovery: discovery, credsGetPath: credsPath, configURL: AWSConfigFile.configURL())
+            let coordinator = RoleRefreshCoordinator(discovery: CredsdSocketDiscovery(), credsGetPath: credsPath,
+                                                     configURL: AWSConfigFile.configURL())
             do {
                 let outcome = try coordinator.apply(preview, keepingManagedProfileNames: keepNames, integrationID: integrationID)
                 await self?.finishRoleRefresh(integrationID: integrationID, accounts: accounts, added: addedCount,

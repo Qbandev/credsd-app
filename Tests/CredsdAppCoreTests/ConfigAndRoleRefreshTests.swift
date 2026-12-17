@@ -436,6 +436,88 @@ final class ConfigAndRoleRefreshTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: url), invalid, "a non-UTF-8 config is left byte-for-byte unchanged")
     }
 
+    // each tier is listed with its own credential: a tier that is not signed in is not listed, its
+    // existing profiles are carried untouched and never offered for removal, and the preview names it.
+    func testUnsignedTierIsLeftUntouchedAndNotOfferedForRemoval() throws {
+        let url = tempDir().appendingPathComponent("config")
+        try "".write(to: url, atomically: true, encoding: .utf8)
+        let integ = integration()
+        let served: Set<String> = ["111111111111\tAdmin", "222222222222\tAdmin"]
+        let allowList = { (_: [String]) in CredsAllowList(pairsByCredential: ["agent": served, "operator": served]) }
+        let both = [DiscoveredAccount(accountID: "111111111111", accountName: "Alpha", roles: ["Admin"]),
+                    DiscoveredAccount(accountID: "222222222222", accountName: "Beta", roles: ["Admin"])]
+        let first = RoleRefreshCoordinator(discovery: FixedDiscovery(accounts: both), credsGetPath: executableStub(),
+                                           configURL: url, loadAllowList: allowList)
+        try first.apply(first.prepare(integration: integ))
+
+        // Personal is signed out and Agent now lists only Alpha. Beta's Agent profile is stale; both of
+        // Personal's profiles belong to the unlisted tier and must not be reported as removable.
+        let second = RoleRefreshCoordinator(
+            discovery: FixedDiscovery(accounts: both, signedOut: ["operator"],
+                                      overrides: ["agent": [both[0]]]),
+            credsGetPath: executableStub(), configURL: url, loadAllowList: allowList)
+        let preview = try second.prepare(integration: integ)
+        XCTAssertEqual(preview.unlistedTiers, [.operator])
+        XCTAssertEqual(preview.removedProfileNames, ["beta-admin-ro"], "only the listed tier's stale profile is removable")
+        XCTAssertEqual(preview.mergedConfig.components(separatedBy: "credential_process").count - 1, 4,
+                       "all four profiles are kept: Personal's two untouched, Agent's two carried")
+        XCTAssertTrue(preview.mergedConfig.contains("[profile alpha-admin]"))
+        XCTAssertTrue(preview.mergedConfig.contains("[profile beta-admin]"), "Personal's Beta profile is not dropped")
+    }
+
+    // a role only one tier's sign-in holds gets a profile for that tier only.
+    func testEachTierGetsProfilesOnlyFromItsOwnListing() throws {
+        let url = tempDir().appendingPathComponent("config")
+        try "".write(to: url, atomically: true, encoding: .utf8)
+        let served: Set<String> = ["111111111111\tAdmin", "222222222222\tAdmin"]
+        let coordinator = RoleRefreshCoordinator(
+            discovery: FixedDiscovery(
+                accounts: [],
+                overrides: [
+                    "agent": [DiscoveredAccount(accountID: "111111111111", accountName: "Alpha", roles: ["Admin"]),
+                              DiscoveredAccount(accountID: "222222222222", accountName: "Beta", roles: ["Admin"])],
+                    "operator": [DiscoveredAccount(accountID: "111111111111", accountName: "Alpha", roles: ["Admin"])],
+                ]),
+            credsGetPath: executableStub(), configURL: url,
+            loadAllowList: { _ in CredsAllowList(pairsByCredential: ["agent": served, "operator": served]) })
+        let preview = try coordinator.prepare(integration: integration())
+        XCTAssertTrue(preview.unlistedTiers.isEmpty)
+        XCTAssertTrue(preview.mergedConfig.contains("[profile alpha-admin]"))
+        XCTAssertTrue(preview.mergedConfig.contains("[profile alpha-admin-ro]"))
+        XCTAssertTrue(preview.mergedConfig.contains("[profile beta-admin-ro]"))
+        XCTAssertFalse(preview.mergedConfig.contains("[profile beta-admin]"), "Personal did not list Beta")
+        XCTAssertEqual(preview.accounts.map(\.accountID), ["111111111111", "222222222222"],
+                       "the preview's accounts are the union of both listings, each once")
+    }
+
+    func testNeitherTierSignedInThrowsSignInRequiredAndWritesNothing() throws {
+        let url = tempDir().appendingPathComponent("config")
+        try "".write(to: url, atomically: true, encoding: .utf8)
+        let coordinator = RoleRefreshCoordinator(
+            discovery: FixedDiscovery(accounts: [], signedOut: ["agent", "operator"]),
+            credsGetPath: executableStub(), configURL: url, loadAllowList: { _ in CredsAllowList(pairsByCredential: [:]) })
+        XCTAssertThrowsError(try coordinator.prepare(integration: integration())) {
+            XCTAssertEqual($0 as? DiscoveryError, .signInRequired(tiers: [.readOnly, .operator]))
+        }
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "")
+    }
+
+    // any failure other than "no sign-in" (daemon unreachable, drift, refusal) stops the run: a
+    // listing that did not happen is never read as an empty one.
+    func testOtherDiscoveryErrorsPropagate() {
+        struct Failing: AccountDiscovery {
+            func discoverAccounts(credential: String, control: DiscoveryControl) throws -> [DiscoveredAccount] {
+                throw CredsdSocketError.unreachable("no socket")
+            }
+        }
+        let url = tempDir().appendingPathComponent("config")
+        let coordinator = RoleRefreshCoordinator(discovery: Failing(), credsGetPath: executableStub(), configURL: url,
+                                                 loadAllowList: { _ in CredsAllowList(pairsByCredential: [:]) })
+        XCTAssertThrowsError(try coordinator.prepare(integration: integration())) {
+            XCTAssertEqual($0 as? CredsdSocketError, .unreachable("no socket"))
+        }
+    }
+
     // Symlink refusal, one table: safeWrite refuses a symlinked target, and config load refuses a
     // symlinked config.json. A real regular file is accepted in both paths (the control case).
     func testSafeWriteAndConfigLoadRefuseSymlinks() throws {
@@ -459,13 +541,15 @@ final class ConfigAndRoleRefreshTests: XCTestCase {
     }
 }
 
-/// A discovery seam that returns a fixed set of accounts, for Refresh roles coordinator tests (no network,
-/// no mock framework).
+/// A discovery seam that returns a fixed set of accounts for every credential, except those listed in
+/// `signedOut` (they answer "no sign-in", like credsd's REAUTH_REQUIRED) or `overrides` (their own
+/// listing). For the role-refresh coordinator tests: no socket, no mock framework.
 private struct FixedDiscovery: AccountDiscovery {
     let accounts: [DiscoveredAccount]
-    var sourceName: String { "fixed" }
-    func isAvailable(config: AppConfig) -> Bool { true }
-    func discoverAccounts(integration: Integration, control: DiscoveryControl) throws -> DiscoveryResult {
-        DiscoveryResult(accounts: accounts)
+    var signedOut: Set<String> = []
+    var overrides: [String: [DiscoveredAccount]] = [:]
+    func discoverAccounts(credential: String, control: DiscoveryControl) throws -> [DiscoveredAccount] {
+        if signedOut.contains(credential) { throw CredsdSocketError.reauthRequired }
+        return overrides[credential] ?? accounts
     }
 }

@@ -1,6 +1,19 @@
 import XCTest
 @testable import CredsdAppCore
 
+extension ManagedConfigBlock {
+    /// Test shorthand: both tiers listed the same accounts, the common case.
+    static func render(
+        accounts: [DiscoveredAccount], integration: Integration, credsGetPath: String,
+        reservedSectionNames: Set<String> = [], existingPairs: Set<String> = [],
+        allowList: CredsAllowList? = nil, previouslyManagedNames: Set<String> = []
+    ) -> Rendered {
+        render(accountsByTier: [.readOnly: accounts, .operator: accounts], integration: integration,
+               credsGetPath: credsGetPath, reservedSectionNames: reservedSectionNames,
+               existingPairs: existingPairs, allowList: allowList, previouslyManagedNames: previouslyManagedNames)
+    }
+}
+
 final class ManagedConfigBlockTests: XCTestCase {
     private func integration() -> Integration {
         Integration(

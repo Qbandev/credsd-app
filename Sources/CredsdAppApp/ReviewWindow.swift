@@ -232,8 +232,10 @@ private struct ReviewResultsView: View {
                 }
             }
 
-            Label(UIText.Review.firstTimeSignOutNote, systemImage: "info.circle")
-                .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            ForEach(preview.unlistedTiers, id: \.self) { tier in
+                Label(UIText.Review.signInToUpdate(tierName: tier.displayName), systemImage: "info.circle")
+                    .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             Text(UIText.Review.backupNote).font(.caption2).foregroundStyle(.secondary)
         }
     }

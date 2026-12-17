@@ -9,7 +9,7 @@ import Foundation
 /// needs, so at most `maxConcurrentRoleRequests` (default 2) roles calls run at once.
 /// Ref: https://github.com/aws/credential-daemon tag v0.4.0 — `docs/reference/api.md`
 /// "`credential/accounts`, `credential/roles`".
-public struct CredsdSocketDiscovery: Sendable {
+public struct CredsdSocketDiscovery: AccountDiscovery {
     public static let callTimeout: TimeInterval = 60
     public static let maxConcurrentRoleRequests = 2
 
@@ -28,8 +28,8 @@ public struct CredsdSocketDiscovery: Sendable {
 
     /// Every account the credential's sign-in holds, with all of its roles. The first failing call
     /// stops the run and is thrown; a cancel throws `DiscoveryError.cancelled`.
-    public func discover(credential: String, control: DiscoveryControl) throws -> [DiscoveredAccount] {
-        if control.isCancelled() { throw DiscoveryError.cancelled(signedOutSession: false) }
+    public func discoverAccounts(credential: String, control: DiscoveryControl) throws -> [DiscoveredAccount] {
+        if control.isCancelled() { throw DiscoveryError.cancelled }
         let listing = try client.call("credential/accounts", params: ["credential": credential],
                                       timeout: Self.callTimeout, as: AccountsResult.self)
         for entry in listing.accounts where !Self.isAccountID(entry.id) {
@@ -67,7 +67,7 @@ public struct CredsdSocketDiscovery: Sendable {
             }
         }
         group.wait()
-        if control.isCancelled() { throw DiscoveryError.cancelled(signedOutSession: false) }
+        if control.isCancelled() { throw DiscoveryError.cancelled }
         if let error = collector.firstError { throw error }
         return collector.rolesByAccount
     }

@@ -232,7 +232,7 @@ final class CredsdSocketDiscoveryTests: XCTestCase {
     func testListsEveryAccountWithAllItsRolesAndStrictParams() throws {
         let fake = transport()
         let accounts = try CredsdSocketDiscovery(client: CredsdClient(transport: fake))
-            .discover(credential: "agent", control: DiscoveryControl())
+            .discoverAccounts(credential: "agent", control: DiscoveryControl())
         XCTAssertEqual(accounts.map(\.accountID), ids)
         XCTAssertEqual(accounts.map(\.accountName), ["acct-0", "acct-1", "acct-2", "acct-3"])
         XCTAssertEqual(accounts[0].roles, ["ReadOnly", "Admin"])
@@ -248,7 +248,7 @@ final class CredsdSocketDiscoveryTests: XCTestCase {
     func testRolesCallsRunAtMostTwoAtOnce() throws {
         let fake = transport(delay: 0.05)
         _ = try CredsdSocketDiscovery(client: CredsdClient(transport: fake))
-            .discover(credential: "agent", control: DiscoveryControl(maxConcurrentRoleRequests: 8))
+            .discoverAccounts(credential: "agent", control: DiscoveryControl(maxConcurrentRoleRequests: 8))
         XCTAssertLessThanOrEqual(fake.maxInFlight, 2)
         XCTAssertGreaterThanOrEqual(fake.maxInFlight, 1)
     }
@@ -257,7 +257,7 @@ final class CredsdSocketDiscoveryTests: XCTestCase {
         final class Progress: @unchecked Sendable { let lock = NSLock(); var last = 0; var total = 0 }
         let progress = Progress()
         _ = try CredsdSocketDiscovery(client: CredsdClient(transport: transport()))
-            .discover(credential: "agent", control: DiscoveryControl(onProgress: { done, total in
+            .discoverAccounts(credential: "agent", control: DiscoveryControl(onProgress: { done, total in
                 progress.lock.lock(); progress.last = max(progress.last, done); progress.total = total; progress.lock.unlock()
             }))
         XCTAssertEqual(progress.last, ids.count)
@@ -270,22 +270,22 @@ final class CredsdSocketDiscoveryTests: XCTestCase {
         let control = DiscoveryControl(onProgress: { _, _ in flag.lock.lock(); flag.on = true; flag.lock.unlock() },
                                        isCancelled: { flag.lock.lock(); defer { flag.lock.unlock() }; return flag.on })
         XCTAssertThrowsError(try CredsdSocketDiscovery(client: CredsdClient(transport: transport(delay: 0.02)))
-            .discover(credential: "agent", control: control)) {
-            XCTAssertEqual($0 as? DiscoveryError, .cancelled(signedOutSession: false))
+            .discoverAccounts(credential: "agent", control: control)) {
+            XCTAssertEqual($0 as? DiscoveryError, .cancelled)
         }
     }
 
     func testReauthRequiredOnAccountsIsThrown() {
         let fake = FakeTransport { _, _ in failure(data: #"{"code":"REAUTH_REQUIRED"}"#) }
         XCTAssertThrowsError(try CredsdSocketDiscovery(client: CredsdClient(transport: fake))
-            .discover(credential: "agent", control: DiscoveryControl())) {
+            .discoverAccounts(credential: "agent", control: DiscoveryControl())) {
             XCTAssertEqual($0 as? CredsdSocketError, .reauthRequired)
         }
     }
 
     func testARolesFailureStopsTheRunWithThatError() {
         XCTAssertThrowsError(try CredsdSocketDiscovery(client: CredsdClient(transport: transport(rolesFailFor: ids[1])))
-            .discover(credential: "agent", control: DiscoveryControl())) {
+            .discoverAccounts(credential: "agent", control: DiscoveryControl())) {
             XCTAssertEqual($0 as? CredsdSocketError, .providerRefused("m"))
         }
     }
@@ -293,7 +293,7 @@ final class CredsdSocketDiscoveryTests: XCTestCase {
     func testAMalformedAccountIdIsAProtocolViolation() {
         let fake = FakeTransport { _, _ in ok(#"{"credential":"agent","accounts":[{"id":"12ab","name":"n"}]}"#) }
         XCTAssertThrowsError(try CredsdSocketDiscovery(client: CredsdClient(transport: fake))
-            .discover(credential: "agent", control: DiscoveryControl())) {
+            .discoverAccounts(credential: "agent", control: DiscoveryControl())) {
             guard case .protocolViolation = $0 as? CredsdSocketError else { return XCTFail("\($0)") }
         }
     }
@@ -301,6 +301,6 @@ final class CredsdSocketDiscoveryTests: XCTestCase {
     func testAnEmptyAccountListIsAnEmptyResult() throws {
         let fake = FakeTransport { _, _ in ok(#"{"credential":"agent","accounts":[]}"#) }
         XCTAssertEqual(try CredsdSocketDiscovery(client: CredsdClient(transport: fake))
-            .discover(credential: "agent", control: DiscoveryControl()), [])
+            .discoverAccounts(credential: "agent", control: DiscoveryControl()), [])
     }
 }

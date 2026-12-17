@@ -13,30 +13,6 @@ final class DiscoveryParsingTests: XCTestCase {
         )
     }
 
-    func testParseAccounts() throws {
-        let json = """
-        {"accountList":[
-          {"accountId":"123456789012","accountName":"Alpha","emailAddress":"a@example.com"},
-          {"accountId":"210987654321","accountName":"Beta"}
-        ]}
-        """
-        let accounts = try SsoOutputParser.parseAccounts(json)
-        XCTAssertEqual(accounts.map(\.accountName), ["Alpha", "Beta"])
-        XCTAssertEqual(accounts.first?.accountID, "123456789012")
-    }
-
-    func testParseRoleNames() throws {
-        let json = """
-        {"roleList":[{"roleName":"Admin","accountId":"1"},{"roleName":"ReadOnly","accountId":"1"}]}
-        """
-        XCTAssertEqual(try SsoOutputParser.parseRoleNames(json), ["Admin", "ReadOnly"])
-    }
-
-    func testParseInvalidThrows() {
-        XCTAssertThrowsError(try SsoOutputParser.parseAccounts("not json"))
-        XCTAssertThrowsError(try SsoOutputParser.parseRoleNames("{}"))
-    }
-
     func testProfileSlugIsInjectionSafe() {
         let slug = ManagedProfileGenerator.slug(accountName: "My Account (prod!)", role: "Admin/Access")
         XCTAssertTrue(ProfileNameValidator.isValid(slug))

@@ -306,7 +306,6 @@ enum Fixtures {
             skippedPairs: [],
             configURL: URL(fileURLWithPath: "/tmp/config"),
             configHash: "deadbeef",
-            warnings: [],
             notAllowedCount: 1,
             allowListAvailable: true,
             plannedProfiles: planned)

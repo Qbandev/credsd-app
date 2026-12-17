@@ -85,13 +85,4 @@ public struct CredsdAppContext: Sendable {
         return ProfileGrouping.listing(profiles, config: config, managedProfileNames: managedProfileNames)
     }
 
-    public var readOnlyCredential: String? { config.integration?.readOnlyTier.resolvedName }
-
-    /// Resolves the discovery method: the AWS CLI IAM Identity Center path, the only implementation
-    /// of `AccountDiscovery` today. Returns nil when the AWS CLI is not available.
-    public func discovery(runner: CommandRunner = SystemCommandRunner()) -> AccountDiscovery? {
-        guard let awsPath else { return nil }
-        let aws = AwsCliSsoDiscovery(awsPath: awsPath, runner: runner)
-        return aws.isAvailable(config: config) ? aws : nil
-    }
-}
+    public var readOnlyCredential: String? { config.integration?.readOnlyTier.resolvedName }}

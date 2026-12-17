@@ -10,7 +10,7 @@ public let credsdAppBundleIdentifier = "io.github.qbandev.credsd-app"
 
 /// The Unified Logging categories (one per subsystem area). Enum-like, so safe to log `.public`.
 public enum LogCategory: String, Sendable, CaseIterable {
-    case gate, roleRefresh, sso, creds, config, app
+    case gate, roleRefresh, creds, config, app
 }
 
 /// Unified Logging levels. `notice` is the default **persisted** type: Apple keeps `notice` (and

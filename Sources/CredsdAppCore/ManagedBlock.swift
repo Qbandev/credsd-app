@@ -90,14 +90,15 @@ public enum ManagedConfigBlock {
         }
     }
 
-    /// Builds the full managed block (markers + generated profiles) for discovered accounts. For
-    /// each (account, role) it writes up to two profiles — one per configured tier (read-only and
-    /// operator) — so each role row in the UI can offer Agent and/or Personal. A profile is skipped
+    /// Builds the full managed block (markers + generated profiles) for the accounts each signed-in
+    /// tier listed with its own credential. For each (account, role) it writes one profile per tier
+    /// that listed it (read-only and operator), so each role row in the UI can offer Agent and/or
+    /// Personal. A tier that was not listed contributes nothing. A profile is skipped
     /// and reported when a value is invalid, when its (credential, account, role) is already
     /// configured, or when its profile name would duplicate a section the user has outside the
     /// markers (which AWS tooling would reject).
     public static func render(
-        accounts: [DiscoveredAccount],
+        accountsByTier: [CredentialTier: [DiscoveredAccount]],
         integration: Integration,
         credsGetPath: String,
         reservedSectionNames: Set<String> = [],
@@ -118,42 +119,51 @@ public enum ManagedConfigBlock {
                 name: profile.name, tier: profile.tier, accountID: profile.accountID, accountName: accountName,
                 role: profile.role, region: profile.region, disposition: disposition))
         }
-        for account in accounts.sorted(by: { $0.accountName < $1.accountName }) {
-            for role in account.roles.sorted() {
-                let generated: [ManagedProfileGenerator.GeneratedProfile]
-                do {
-                    generated = try ManagedProfileGenerator.profiles(
-                        accountID: account.accountID, accountName: account.accountName, role: role,
-                        integration: integration, credsGetPath: credsGetPath, usedNames: &usedNames)
-                } catch {
-                    skipped.append("\(account.accountName) / \(role)")
-                    continue
+        // one entry per (account, role), with the tiers whose own listing held it.
+        struct Pair: Hashable { let accountID: String; let accountName: String; let role: String }
+        var tiersByPair: [Pair: Set<CredentialTier>] = [:]
+        for (tier, accounts) in accountsByTier {
+            for account in accounts {
+                for role in account.roles {
+                    tiersByPair[Pair(accountID: account.accountID, accountName: account.accountName, role: role), default: []].insert(tier)
                 }
-                for profile in generated {
-                    // a pair creds would refuse (ROLE_NOT_ALLOWED), or one whose allow-list is
-                    // unknown, is never written; each is counted so the preview can explain why.
-                    if let allowList {
-                        switch allowList.decision(credential: profile.credential, accountID: profile.accountID, role: profile.role) {
-                        case .allowed: break
-                        case .notAllowed: notAllowedCount += 1; plan(profile, account.accountName, .notAllowed); continue
-                        case .unknown: unknownAllowListCount += 1; plan(profile, account.accountName, .unknownAllowList); continue
-                        }
+            }
+        }
+        for pair in tiersByPair.keys.sorted(by: { ($0.accountName, $0.role, $0.accountID) < ($1.accountName, $1.role, $1.accountID) }) {
+            let generated: [ManagedProfileGenerator.GeneratedProfile]
+            do {
+                generated = try ManagedProfileGenerator.profiles(
+                    accountID: pair.accountID, accountName: pair.accountName, role: pair.role,
+                    integration: integration, credsGetPath: credsGetPath,
+                    tiers: tiersByPair[pair] ?? [], usedNames: &usedNames)
+            } catch {
+                skipped.append("\(pair.accountName) / \(pair.role)")
+                continue
+            }
+            for profile in generated {
+                // a pair creds would refuse (ROLE_NOT_ALLOWED), or one whose allow-list is
+                // unknown, is never written; each is counted so the preview can explain why.
+                if let allowList {
+                    switch allowList.decision(credential: profile.credential, accountID: profile.accountID, role: profile.role) {
+                    case .allowed: break
+                    case .notAllowed: notAllowedCount += 1; plan(profile, pair.accountName, .notAllowed); continue
+                    case .unknown: unknownAllowListCount += 1; plan(profile, pair.accountName, .unknownAllowList); continue
                     }
-                    let pairKey = ManagedConfigBlock.pairKey(credential: profile.credential, accountID: profile.accountID, role: profile.role)
-                    if existingPairs.contains(pairKey) {
-                        skipped.append("\(account.accountName) / \(role) (\(profile.tier.displayName) already configured)")
-                        plan(profile, account.accountName, .alreadyConfigured)
-                    } else if reservedSectionNames.contains("profile \(profile.name)") {
-                        skipped.append("\(account.accountName) / \(role) (\(profile.name) already exists)")
-                        plan(profile, account.accountName, .nameCollision)
-                    } else {
-                        // a profile already in credsd-app's own block that is still discovered is
-                        // re-rendered and marked .alreadyManaged (not .new), so the review treats it as
-                        // "already set up" and the keep-set always keeps it — unticking never deletes it.
-                        sections.append(profile.text)
-                        plan(profile, account.accountName,
-                             previouslyManagedNames.contains(profile.name) ? .alreadyManaged : .new)
-                    }
+                }
+                let pairKey = ManagedConfigBlock.pairKey(credential: profile.credential, accountID: profile.accountID, role: profile.role)
+                if existingPairs.contains(pairKey) {
+                    skipped.append("\(pair.accountName) / \(pair.role) (\(profile.tier.displayName) already configured)")
+                    plan(profile, pair.accountName, .alreadyConfigured)
+                } else if reservedSectionNames.contains("profile \(profile.name)") {
+                    skipped.append("\(pair.accountName) / \(pair.role) (\(profile.name) already exists)")
+                    plan(profile, pair.accountName, .nameCollision)
+                } else {
+                    // a profile already in credsd-app's own block that is still discovered is
+                    // re-rendered and marked .alreadyManaged (not .new), so the review treats it as
+                    // "already set up" and the keep-set always keeps it — unticking never deletes it.
+                    sections.append(profile.text)
+                    plan(profile, pair.accountName,
+                         previouslyManagedNames.contains(profile.name) ? .alreadyManaged : .new)
                 }
             }
         }
@@ -415,7 +425,7 @@ public enum ManagedProfileGenerator {
         public let text: String
     }
 
-    /// The profiles for a single account/role pair: one per configured tier (read-only, operator).
+    /// The profiles for a single account/role pair: one per configured tier in `tiers` (read-only, operator).
     /// The read-only profile name gets a `-ro` suffix. Validates the account id, role and credential
     /// names before rendering, dedupes names against `usedNames`, and throws on any invalid value so
     /// the caller can skip and report it. The `credential_process` line always comes from the one
@@ -426,6 +436,7 @@ public enum ManagedProfileGenerator {
         role: String,
         integration: Integration,
         credsGetPath: String,
+        tiers: Set<CredentialTier> = Set(CredentialTier.allCases),
         usedNames: inout Set<String>
     ) throws -> [GeneratedProfile] {
         try ConfigValueValidator.validateAccountID(accountID)
@@ -433,12 +444,12 @@ public enum ManagedProfileGenerator {
         let base = slug(accountName: accountName, role: role)
         var result: [GeneratedProfile] = []
         // Operator first (the primary profile keeps the plain slug), then read-only with `-ro`.
-        if let op = integration.operatorTier.resolvedName {
+        if tiers.contains(.operator), let op = integration.operatorTier.resolvedName {
             result.append(try make(tier: .operator, credential: op, base: base, suffix: nil,
                                     accountID: accountID, role: role, integration: integration,
                                     credsGetPath: credsGetPath, usedNames: &usedNames))
         }
-        if let ro = integration.readOnlyTier.resolvedName {
+        if tiers.contains(.readOnly), let ro = integration.readOnlyTier.resolvedName {
             result.append(try make(tier: .readOnly, credential: ro, base: base, suffix: "ro",
                                     accountID: accountID, role: role, integration: integration,
                                     credsGetPath: credsGetPath, usedNames: &usedNames))
