@@ -117,13 +117,12 @@ extension AppModel {
     func signOutAll() {
         let credentials = [readOnlyCredentialName, operatorCredentialName].compactMap { $0 }
         guard !credentials.isEmpty else { return }
-        guard let credsPath = resolvedCredsPath() else { note("creds CLI not found.", isError: true); return }
         busyMessage = "Signing out…"
         Diagnostics.shared.event(.creds, "signout.all", fields: [.count("credentials", credentials.count)], level: .notice)
         Task.detached(priority: .userInitiated) { [weak self] in
-            let backend = CredsdBackend(runner: SystemCommandRunner(), credsPath: credsPath)
+            let client = CredsdClient.live()
             // sign out every credential even when an earlier one fails, then judge them together.
-            let outcomes = credentials.map { backend.signOut(credential: $0) }
+            let outcomes = credentials.map { client.signOut(credential: $0) }
             let hardFailure = outcomes.contains { !$0.isSignedOut }
             await MainActor.run { [weak self] in
                 guard let self else { return }

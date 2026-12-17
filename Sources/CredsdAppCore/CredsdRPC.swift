@@ -43,6 +43,37 @@ public enum CredsdSocketError: Error, Equatable, CustomStringConvertible {
     }
 }
 
+/// What a `credential/logout` call actually did. Only the daemon's own answer says whether the
+/// local session is gone, so anything that is not an answer (daemon unreachable, a write-lock
+/// timeout where nothing was deleted, a timeout) is a failure and never "signed out".
+/// Ref: https://github.com/aws/credential-daemon tag v0.4.0 — `docs/reference/api.md` `credential/logout`;
+/// the provider values and their meaning mirror `creds logout` (`logout_report`, main.rs).
+public enum LogoutOutcome: Sendable, Equatable {
+    /// The local session is deleted (and SSO ended it, rejected the token, or there was nothing to end).
+    case signedOut
+    /// The local session is deleted, but SSO did not end its own session, which may still be live.
+    case signedOutLocalOnly(String)
+    /// Anything else, including a timeout: the session may still be live.
+    case failed(String)
+
+    public var isSignedOut: Bool {
+        if case .failed = self { return false }
+        return true
+    }
+
+    /// The outcome for the `provider` value of a successful reply. An unknown value is a failure.
+    init(provider: String) {
+        switch provider {
+        case "none", "ended", "token_rejected", "local_only":
+            self = .signedOut
+        case "failed":
+            self = .signedOutLocalOnly("SSO did not end the session, which may still be live.")
+        default:
+            self = .failed("credsd reported an unknown sign-out result (\(provider)).")
+        }
+    }
+}
+
 /// One request line out, one reply line back. The real transport is a Unix socket; tests use a fake.
 public protocol CredsdTransport: Sendable {
     func exchange(line: Data, timeout: TimeInterval) throws -> Data
@@ -118,6 +149,28 @@ public struct CredsdClient: Sendable {
             return error.data?.reason == "result_too_large" ? .resultTooLarge : .internalFailure(error.message)
         default: return .rejected(code: code, message: error.message)
         }
+    }
+}
+
+extension CredsdClient {
+    private struct LogoutReply: Decodable { let provider: String }
+
+    /// Signs `credential` out of credsd (`credential/logout`). The daemon waits up to 10 s for its
+    /// write lock and up to 30 s for SSO to end the session before it deletes the local one, so the
+    /// default timeout covers both. Never throws: a timeout or a daemon that is not there is a
+    /// `.failed`, so no caller can read it as signed out.
+    public func signOut(credential: String, timeout: TimeInterval = 45) -> LogoutOutcome {
+        Diagnostics.shared.event(.creds, "credsd.logout.start", "credential=\(credential)", level: .notice)
+        let outcome: LogoutOutcome
+        do {
+            let reply = try call("credential/logout", params: ["credential": credential], timeout: timeout, as: LogoutReply.self)
+            outcome = LogoutOutcome(provider: reply.provider)
+        } catch {
+            outcome = .failed("\(error)")
+        }
+        Diagnostics.shared.event(.creds, "credsd.logout.end", fields: [.flag("signedOut", outcome.isSignedOut)],
+                                 level: outcome.isSignedOut ? .notice : .error)
+        return outcome
     }
 }
 

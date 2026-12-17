@@ -37,6 +37,45 @@ private func failure(code: Int = -32000, message: String = "m", data: String? = 
     #"{"jsonrpc":"2.0","id":1,"error":{"code":\#(code),"message":"\#(message)"\#(data.map { ",\"data\":" + $0 } ?? "")}}"#
 }
 
+/// `credential/logout`: the daemon's own answer decides whether the session is gone. A reply that is
+/// not an answer (an error, a timeout, an unknown value) must never read as signed out.
+final class CredsdSocketLogoutTests: XCTestCase {
+    private func outcome(_ reply: @escaping @Sendable () throws -> String) -> LogoutOutcome {
+        CredsdClient(transport: FakeTransport { _, _ in try reply() }).signOut(credential: "operator")
+    }
+
+    func testEveryProviderValueMapsToItsOutcome() {
+        for provider in ["none", "ended", "token_rejected", "local_only"] {
+            XCTAssertEqual(outcome { ok(#"{"signed_out":true,"provider":"\#(provider)"}"#) }, .signedOut, provider)
+        }
+        let local = outcome { ok(#"{"signed_out":true,"provider":"failed","start_url":"https://x.example/start"}"#) }
+        guard case .signedOutLocalOnly(let reason) = local else { return XCTFail("failed provider must be local-only, got \(local)") }
+        XCTAssertFalse(reason.contains("x.example"), "the start URL is never surfaced")
+        XCTAssertTrue(local.isSignedOut)
+    }
+
+    func testAnUnknownProviderValueIsAFailure() {
+        let unknown = outcome { ok(#"{"signed_out":true,"provider":"something_new"}"#) }
+        XCTAssertFalse(unknown.isSignedOut)
+    }
+
+    func testErrorsAndSilenceAreFailures() {
+        // a write-lock timeout (nothing was deleted), a missing credential and a dead daemon
+        XCTAssertFalse(outcome { failure(data: #"{"code":"INTERNAL"}"#) }.isSignedOut)
+        XCTAssertFalse(outcome { failure(data: #"{"code":"CREDENTIAL_NOT_FOUND"}"#) }.isSignedOut)
+        XCTAssertFalse(outcome { throw CredsdSocketError.unreachable("no socket") }.isSignedOut)
+        XCTAssertFalse(outcome { throw CredsdSocketError.timedOut }.isSignedOut)
+    }
+
+    func testRequestCarriesOnlyTheCredentialAndTheTimeout() throws {
+        let fake = FakeTransport { _, _ in ok(#"{"signed_out":false,"provider":"none"}"#) }
+        XCTAssertEqual(CredsdClient(transport: fake).signOut(credential: "operator"), .signedOut)
+        let request = try XCTUnwrap(fake.requests.first)
+        XCTAssertEqual(request["method"] as? String, "credential/logout")
+        XCTAssertEqual(request["params"] as? [String: String], ["credential": "operator"])
+    }
+}
+
 final class CredsdSocketClientTests: XCTestCase {
     private struct Echo: Decodable { let ok: Bool }
 

@@ -112,7 +112,7 @@ final class AppModel: ObservableObject {
     @Published var personalActivationExpiry: Date?
     /// The one-shot timer that fires at `personalActivationExpiry` to end the Personal session.
     var timeBoxTimer: Timer?
-    /// True while a Personal `creds logout` runs off the main actor, so a second trigger does not start another.
+    /// True while a Personal sign-out runs off the main actor, so a second trigger does not start another.
     var personalSignOutInFlight = false
     /// True once this failure episode has shown its banner and notification, so retries stay quiet.
     var personalSignOutFailureNotified = false

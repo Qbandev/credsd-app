@@ -259,13 +259,11 @@ extension AppModel {
     }
 
     private func logoutCredential(credential: String, success: String, failure: String) {
-        guard let credsPath = resolvedCredsPath() else { note("creds CLI not found.", isError: true); return }
         busyMessage = "Signing out \(credential)…"
         Task.detached(priority: .userInitiated) { [weak self] in
-            let backend = CredsdBackend(runner: SystemCommandRunner(), credsPath: credsPath)
             let text: String
             let severity: AppModel.MessageSeverity
-            switch backend.signOut(credential: credential) {
+            switch CredsdClient.live().signOut(credential: credential) {
             case .signedOut:
                 text = success; severity = .info
             case .signedOutLocalOnly(let reason):
@@ -274,8 +272,8 @@ extension AppModel {
                 text = "\(success) The IAM Identity Center sign-out did not complete. \(reason)"
                 severity = .warning
             case .failed(let reason):
-                // exit 1 is every creds error (daemon unreachable, drift, lock timeout), so it is a
-                // failure: the session may still be live.
+                // daemon unreachable, drift, lock timeout: no answer that the session is gone, so
+                // it is a failure and the session may still be live.
                 text = "\(failure). \(reason)"; severity = .error
             }
             await MainActor.run { [weak self] in
