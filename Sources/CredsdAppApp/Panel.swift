@@ -1338,9 +1338,7 @@ private struct PanelFooter: View {
 
     private func quit() {
         #if canImport(AppKit)
-        // leave nothing active on quit, so new terminals have no AWS access while the app is
-        // closed. Written synchronously (tiny file) so it completes before the process exits.
-        model.deactivateActiveProfileSynchronously()
+        // applicationWillTerminate deactivates and signs Personal out, so terminating is enough.
         NSApplication.shared.terminate(nil)
         #endif
     }

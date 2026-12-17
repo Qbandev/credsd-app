@@ -238,8 +238,14 @@ extension AppModel {
             let newText = try ActiveDefault.activate(configText: baseConfigText, profileName: profileName,
                                                      credentialProcessValue: value, region: region,
                                                      takeover: takeover, tier: derivedTier)
+            // leaving Personal for Agent must not leave the Personal session signed in.
+            let signOutPersonal = PersonalTeardown.shouldSignOutOnSwitch(
+                from: ActiveDefault.activeTier(in: baseConfigText), to: derivedTier)
             writeConfig(newText, expectedHash: expectedHash, persist: nil,
-                        successNote: UIText.ActiveProfile.activated(profileName))
+                        successNote: UIText.ActiveProfile.activated(profileName),
+                        afterSuccess: signOutPersonal ? { [weak self] in
+                            self?.signOutPersonalInBackground(reason: .switchedToAgent)
+                        } : nil)
         } catch {
             note(UIText.ActiveProfile.activationFailed(profileName, reason: "\(error)"), isError: true)
         }
@@ -260,9 +266,13 @@ extension AppModel {
         let takeover = config.defaultTakeover ?? DefaultTakeover(originalDefaultSection: "")
         let newText = ActiveDefault.deactivate(configText: read.text, takeover: takeover)
         let base = honestDeactivationMessage()
+        let wasPersonal = ActiveDefault.activeTier(in: read.text) == .operator
         writeConfig(newText, expectedHash: read.hash, persist: nil,
                     validation: .notWorseThan(previous: read.text),
-                    successNote: reason.map { "\($0) \(base)" } ?? base)
+                    successNote: reason.map { "\($0) \(base)" } ?? base,
+                    afterSuccess: wasPersonal ? { [weak self] in
+                        self?.signOutPersonalInBackground(reason: .deactivated)
+                    } : nil)
     }
 
     // MARK: Personal time-box
@@ -453,10 +463,11 @@ extension AppModel {
     }
 
     /// Writes new `~/.aws/config` text off the main actor through `safeWrite` (backup + atomic), then
-    /// refreshes. When `persist` is given it is saved first (e.g. the takeover record). The
+    /// refreshes and runs `afterSuccess` (only after a successful write). When `persist` is given it is saved first (e.g. the takeover record). The
     /// `expectedHash` is the TOCTOU guard: the write is refused if the file changed since it was read.
     private func writeConfig(_ newText: String, expectedHash: String, persist: AppConfig?,
-                             validation: AWSConfigFile.WriteValidation = .wholeFile, successNote: String) {
+                             validation: AWSConfigFile.WriteValidation = .wholeFile, successNote: String,
+                             afterSuccess: (() -> Void)? = nil) {
         let url = AWSConfigFile.configURL()
         busyMessage = "Updating ~/.aws/config…"
         Task.detached(priority: .userInitiated) { [weak self] in
@@ -468,6 +479,7 @@ extension AppModel {
                     self.busyMessage = nil
                     if let persist { self.update(config: persist) } else { self.refresh() }
                     self.note(successNote + (outcome.backupPath.map { " Backup: \($0)." } ?? ""))
+                    afterSuccess?()
                 }
             } catch {
                 await MainActor.run { [weak self] in
