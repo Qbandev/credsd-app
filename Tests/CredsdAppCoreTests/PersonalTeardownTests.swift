@@ -62,18 +62,44 @@ final class PersonalTeardownTests: XCTestCase {
         XCTAssertEqual(PersonalTeardown.exitLatchWindow, 30)
     }
 
+    // a pending sign-out is for the credential it was started for: a rename in Settings neither drops it
+    // nor is it confirmed by the new name's status.
+    func testSignOutTargetsKeepPendingNamesAndAddTheCurrentOneOnlyWhenFresh() {
+        XCTAssertEqual(PersonalTeardown.signOutTargets(pending: [], current: "p", fresh: true), ["p"])
+        XCTAssertEqual(PersonalTeardown.signOutTargets(pending: ["old"], current: "p", fresh: true), ["old", "p"])
+        XCTAssertEqual(PersonalTeardown.signOutTargets(pending: ["p"], current: "p", fresh: true), ["p"])
+        XCTAssertEqual(PersonalTeardown.signOutTargets(pending: ["old"], current: "p", fresh: false), ["old"])
+        XCTAssertEqual(PersonalTeardown.signOutTargets(pending: [], current: "p", fresh: false), [])
+        XCTAssertEqual(PersonalTeardown.signOutTargets(pending: [], current: nil, fresh: true), [])
+    }
+
+    func testStillPendingIsConfirmedOnlyForTheCurrentCredentialWithNoSession() {
+        func left(_ pending: [String], reachable: Bool = true, _ status: CredentialStatus) -> [String] {
+            PersonalTeardown.stillPending(pending, current: "p", daemonReachable: reachable, currentStatus: status)
+        }
+        XCTAssertEqual(left(["p"], .noSession), [])
+        XCTAssertEqual(left(["old", "p"], .noSession), ["old"], "the renamed-away credential is not confirmed")
+        XCTAssertEqual(left(["p"], reachable: false, .noSession), ["p"], "an unreachable daemon says nothing")
+        XCTAssertEqual(left(["p"], .active), ["p"])
+        XCTAssertEqual(left(["p"], .expired), ["p"])
+        XCTAssertEqual(PersonalTeardown.stillPending(["p"], current: nil, daemonReachable: true, currentStatus: .noSession), ["p"])
+    }
+
     func testPendingFlagDefaultsFalseAndRoundTrips() throws {
         let old = Data("{}".utf8)
-        XCTAssertFalse(try JSONDecoder().decode(AppConfig.self, from: old).pendingPersonalSignOut)
+        XCTAssertEqual(try JSONDecoder().decode(AppConfig.self, from: old).pendingPersonalSignOut, [])
         var config = AppConfig()
-        config.pendingPersonalSignOut = true
+        config.pendingPersonalSignOut = ["operator", "old-personal"]
         let data = try JSONEncoder().encode(config)
-        XCTAssertTrue(try JSONDecoder().decode(AppConfig.self, from: data).pendingPersonalSignOut)
+        XCTAssertEqual(try JSONDecoder().decode(AppConfig.self, from: data).pendingPersonalSignOut, ["operator", "old-personal"])
+        // an unreleased build stored a Bool: it reads as nothing pending, it must not fail the whole config
+        let legacy = Data(#"{"pendingPersonalSignOut":true}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(AppConfig.self, from: legacy).pendingPersonalSignOut, [])
     }
 
     func testChangedFieldNamesIncludesPendingFlag() {
         var changed = AppConfig()
-        changed.pendingPersonalSignOut = true
+        changed.pendingPersonalSignOut = ["operator"]
         XCTAssertEqual(changed.changedFieldNames(from: AppConfig()), ["pendingPersonalSignOut"])
     }
 

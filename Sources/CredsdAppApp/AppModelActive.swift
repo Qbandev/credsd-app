@@ -288,7 +288,7 @@ extension AppModel {
     /// never activated is limited too. The Agent tier is never time-boxed.
     func updatePersonalTimeBox() {
         switch PersonalTeardown.timeBoxDecision(personalStatus: operatorStatus,
-                                                pendingSignOut: config.pendingPersonalSignOut,
+                                                pendingSignOut: operatorCredentialName.map(config.pendingPersonalSignOut.contains) ?? false,
                                                 daemonReachable: daemonReachable,
                                                 expiry: personalActivationExpiry, now: Date()) {
         case .clear:

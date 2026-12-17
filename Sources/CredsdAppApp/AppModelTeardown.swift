@@ -7,36 +7,48 @@ enum TeardownReason: String {
 }
 
 /// Signs the Personal credential out of credsd, so a same-user process can no longer `creds get` it
-/// after the app is done with it. Fail closed: `config.pendingPersonalSignOut` stays set until a
-/// sign-out is confirmed, and refresh, wake and launch retry it.
+/// after the app is done with it. Fail closed: `config.pendingPersonalSignOut` holds each credential
+/// until its sign-out is confirmed, and refresh, wake and launch retry it.
 extension AppModel {
-    /// Sign Personal out off the main actor. A no-op while one is already running.
+    /// Sign Personal out off the main actor. A no-op while one is already running. A retry also waits
+    /// while a Personal sign-in runs, so it can never sign out the session being created.
     func signOutPersonalInBackground(reason: TeardownReason) {
-        guard let credential = operatorCredentialName, !personalSignOutInFlight else { return }
+        guard !personalSignOutInFlight else { return }
+        if reason == .retry, isSigningIn, signingInTier == .operator { return }
+        let targets = PersonalTeardown.signOutTargets(pending: config.pendingPersonalSignOut,
+                                                      current: operatorCredentialName, fresh: reason != .retry)
+        guard !targets.isEmpty else { return }
         // record the intent first: a missing or rejected CLI must not lose it, or the retry never runs
-        setPendingPersonalSignOut(true)
-        guard let credsPath = resolvedCredsPath() else { note("creds CLI not found.", isError: true); return }
+        setPendingPersonalSignOut(targets)
+        guard let credsPath = resolvedCredsPath() else { reportPersonalSignOutFailure(); return }
         personalSignOutInFlight = true
         Diagnostics.shared.event(.creds, "teardown.personal", fields: [.token("reason", reason.rawValue)], level: .notice)
         Task.detached(priority: .userInitiated) { [weak self] in
-            let outcome = CredsdBackend(runner: SystemCommandRunner(), credsPath: credsPath).signOut(credential: credential)
+            let backend = CredsdBackend(runner: SystemCommandRunner(), credsPath: credsPath)
+            let confirmed = targets.filter { backend.signOut(credential: $0).isSignedOut }
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.personalSignOutInFlight = false
-                if outcome.isSignedOut {
-                    self.clearPendingPersonalSignOut()
+                self.confirmPersonalSignedOut(confirmed)
+                if self.config.pendingPersonalSignOut.isEmpty {
                     self.refresh()
-                } else if self.config.pendingPersonalSignOut, !self.personalSignOutFailureNotified {
-                    // one banner and one notification per failure episode, not one per retry. A failure
-                    // does NOT refresh: a refresh would retry at once, in a loop. The 5-minute timer
-                    // and wake retry at their own pace.
-                    self.personalSignOutFailureNotified = true
-                    self.note(UIText.ActiveProfile.personalSignOutFailed, isError: true)
-                    SystemNotifier.post(title: UIText.ActiveProfile.personalSignOutFailedTitle,
-                                        body: UIText.ActiveProfile.personalSignOutFailed)
+                } else {
+                    // a failure does NOT refresh: a refresh would retry at once, in a loop. The
+                    // 5-minute timer and wake retry at their own pace.
+                    self.reportPersonalSignOutFailure()
                 }
             }
         }
+    }
+
+    /// One banner and one notification per failure episode, not one per retry. Used for a failed logout
+    /// and for a missing or rejected CLI alike, so the session is never left live without a warning.
+    private func reportPersonalSignOutFailure() {
+        guard !config.pendingPersonalSignOut.isEmpty, !personalSignOutFailureNotified else { return }
+        personalSignOutFailureNotified = true
+        note(UIText.ActiveProfile.personalSignOutFailed, isError: true)
+        SystemNotifier.post(title: UIText.ActiveProfile.personalSignOutFailedTitle,
+                            body: UIText.ActiveProfile.personalSignOutFailed)
     }
 
     /// Quit and power-off: deactivate `[default]`, then sign Personal out within `PersonalTeardown.exitCap`.
@@ -46,37 +58,44 @@ extension AppModel {
         guard PersonalTeardown.exitTeardownDue(lastRun: lastExitTeardownAt, now: Date()) else { return }
         lastExitTeardownAt = Date()
         _ = deactivateActiveProfileSynchronously()
-        guard let credential = operatorCredentialName else { return }
-        setPendingPersonalSignOut(true)
+        let targets = PersonalTeardown.signOutTargets(pending: config.pendingPersonalSignOut,
+                                                      current: operatorCredentialName, fresh: true)
+        guard !targets.isEmpty else { return }
+        setPendingPersonalSignOut(targets)
         guard let credsPath = resolvedCredsPath() else { return }
-        let outcome = CredsdBackend(runner: SystemCommandRunner(), credsPath: credsPath)
-            .signOut(credential: credential, timeout: PersonalTeardown.exitCap)
-        if outcome.isSignedOut { setPendingPersonalSignOut(false) }
+        let backend = CredsdBackend(runner: SystemCommandRunner(), credsPath: credsPath)
+        confirmPersonalSignedOut(targets.filter { backend.signOut(credential: $0, timeout: PersonalTeardown.exitCap).isSignedOut })
     }
 
     /// Retries a sign-out that was started but never confirmed. A reachable daemon with no Personal
     /// session needs nothing more; an unreachable daemon says nothing about the session, so it retries.
     func retryPendingPersonalSignOut() {
-        guard config.pendingPersonalSignOut else { return }
-        if daemonReachable, operatorStatus == .noSession {
-            clearPendingPersonalSignOut()
-        } else {
-            signOutPersonalInBackground(reason: .retry)
-        }
+        guard !config.pendingPersonalSignOut.isEmpty else { return }
+        let remaining = PersonalTeardown.stillPending(config.pendingPersonalSignOut, current: operatorCredentialName,
+                                                      daemonReachable: daemonReachable, currentStatus: operatorStatus)
+        confirmPersonalSignedOut(config.pendingPersonalSignOut.filter { !remaining.contains($0) })
+        if !remaining.isEmpty { signOutPersonalInBackground(reason: .retry) }
     }
 
-    func clearPendingPersonalSignOut() {
-        personalSignOutFailureNotified = false
-        setPendingPersonalSignOut(false)
+    /// These credentials are confirmed signed out: they leave the pending list, and a list that
+    /// empties ends the failure episode.
+    func confirmPersonalSignedOut(_ credentials: [String]) {
+        guard !credentials.isEmpty else { return }
+        setPendingPersonalSignOut(config.pendingPersonalSignOut.filter { !credentials.contains($0) })
+        if config.pendingPersonalSignOut.isEmpty { personalSignOutFailureNotified = false }
     }
 
-    private func setPendingPersonalSignOut(_ pending: Bool) {
+    private func setPendingPersonalSignOut(_ pending: [String]) {
         guard config.pendingPersonalSignOut != pending else { return }
         config.pendingPersonalSignOut = pending
         do {
             try AppConfigStore.save(config)
+            unsavedPendingSignOut = nil
         } catch {
+            // refresh reloads config from disk, which would drop this intent: keep it in memory until it saves
+            unsavedPendingSignOut = pending
             Diagnostics.shared.event(.config, "teardown.flag.save.error", "\(error)", level: .error)
+            if !pending.isEmpty { note(UIText.ActiveProfile.pendingSignOutNotSaved, isError: true) }
         }
     }
 }

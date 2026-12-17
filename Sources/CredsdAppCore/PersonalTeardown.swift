@@ -25,6 +25,22 @@ public enum PersonalTeardown {
         previous == .operator && next == .readOnly
     }
 
+    /// The credentials one sign-out run covers: everything still pending, plus the current Personal
+    /// credential when this is a fresh trigger (not a retry). Pending names stay targeted even after
+    /// Settings renames the Personal credential.
+    public static func signOutTargets(pending: [String], current: String?, fresh: Bool) -> [String] {
+        guard fresh, let current, !pending.contains(current) else { return pending }
+        return pending + [current]
+    }
+
+    /// What stays pending after a refresh. A reachable daemon with no session for the current Personal
+    /// credential needs nothing more for it. Any other credential's session is unknown, so it stays.
+    public static func stillPending(_ pending: [String], current: String?, daemonReachable: Bool,
+                                    currentStatus: CredentialStatus) -> [String] {
+        guard daemonReachable, currentStatus == .noSession, let current else { return pending }
+        return pending.filter { $0 != current }
+    }
+
     public enum TimeBoxDecision: Equatable { case clear, start, expire, keep }
 
     /// What the Personal time limit should do on this refresh. The limit follows the signed-in

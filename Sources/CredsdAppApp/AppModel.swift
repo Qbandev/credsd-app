@@ -117,6 +117,9 @@ final class AppModel: ObservableObject {
     var personalSignOutInFlight = false
     /// True once this failure episode has shown its banner and notification, so retries stay quiet.
     var personalSignOutFailureNotified = false
+    /// The pending sign-out list when saving it to disk failed. `loadConfig` puts it back, so a refresh
+    /// cannot reload the old list and drop the intent. nil while the saved list is current.
+    var unsavedPendingSignOut: [String]?
     /// When the exit teardown last ran, so quit and power-off together run it once.
     var lastExitTeardownAt: Date?
     /// Whether the daemon answered the last refresh. An unreachable daemon says nothing about sessions.
@@ -177,6 +180,7 @@ final class AppModel: ObservableObject {
             configLoadError = "\(error)"
         }
         config = loaded.config
+        if let unsavedPendingSignOut { config.pendingPersonalSignOut = unsavedPendingSignOut }
         droppedIntegrations = loaded.dropped
         Diagnostics.shared.configure(
             subsystem: Bundle.main.bundleIdentifier,

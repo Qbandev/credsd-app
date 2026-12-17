@@ -108,6 +108,11 @@ extension AppModel {
         guard let credsPath = resolvedCredsPath() else {
             note(credsNotFoundMessage(), isError: true); return
         }
+        // a Personal sign-out still running would end the session this sign-in is about to create
+        if credential == operatorCredentialName, personalSignOutInFlight {
+            note(UIText.ActiveProfile.personalSignOutRunning, isError: true)
+            return
+        }
         lastExitTeardownAt = nil
         busyMessage = "Signing in \(credential)…"
         deviceCode = nil
@@ -160,8 +165,12 @@ extension AppModel {
                 switch result {
                 case .success(let commandResult) where commandResult.succeeded:
                     self.note("\(credential) signed in.")
-                    // a deliberate fresh sign-in supersedes any unconfirmed earlier sign-out.
-                    if signedInTier == .operator { self.clearPendingPersonalSignOut() }
+                    // a deliberate fresh sign-in supersedes any unconfirmed earlier sign-out of this
+                    // credential, and the previous session's time limit: the refresh starts a new one.
+                    if signedInTier == .operator {
+                        self.confirmPersonalSignedOut([credential])
+                        self.clearPersonalTimeBox()
+                    }
                     if pinBoundaryAfter { self.pinAgentBoundary(credential: credential, acceptedChange: acceptedBoundaryChange) }
                     self.refresh()
                     // if this sign-in was started to activate a row, activate it now.

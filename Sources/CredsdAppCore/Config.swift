@@ -27,10 +27,11 @@ public struct AppConfig: Codable, Sendable, Equatable {
     /// Holds the user's original `[default]` for "Give [default] back" and the region/output to keep
     /// while nothing is active. nil means the app does not own `[default]`.
     public var defaultTakeover: DefaultTakeover?
-    /// set while Personal must be signed out of credsd but that has not been confirmed yet (a
-    /// logout in flight or one that failed). Cleared on confirmed sign-out. Retried on refresh,
-    /// wake and launch so a failed sign-out is never silently dropped.
-    public var pendingPersonalSignOut: Bool
+    /// the credentials that must be signed out of credsd but have not been confirmed yet (a logout in
+    /// flight or one that failed). Each name is the credential the sign-out was started for, so
+    /// renaming the Personal credential in Settings cannot strand the old session. Removed on a
+    /// confirmed sign-out; retried on refresh, wake and launch so a failed sign-out is never dropped.
+    public var pendingPersonalSignOut: [String]
 
     public init(
         integration: Integration? = nil,
@@ -42,7 +43,7 @@ public struct AppConfig: Codable, Sendable, Equatable {
         checkForUpdatesAtLaunch: Bool = false,
         personalActivationTimeBox: ActivationTimeBox.Duration = .default,
         defaultTakeover: DefaultTakeover? = nil,
-        pendingPersonalSignOut: Bool = false
+        pendingPersonalSignOut: [String] = []
     ) {
         self.integration = integration
         self.credsBinaryPath = credsBinaryPath
@@ -67,7 +68,8 @@ public struct AppConfig: Codable, Sendable, Equatable {
         checkForUpdatesAtLaunch = try c.decodeIfPresent(Bool.self, forKey: .checkForUpdatesAtLaunch) ?? false
         personalActivationTimeBox = try c.decodeIfPresent(ActivationTimeBox.Duration.self, forKey: .personalActivationTimeBox) ?? .default
         defaultTakeover = try c.decodeIfPresent(DefaultTakeover.self, forKey: .defaultTakeover)
-        pendingPersonalSignOut = try c.decodeIfPresent(Bool.self, forKey: .pendingPersonalSignOut) ?? false
+        // an unreadable value (this key was a Bool in unreleased builds) means nothing is pending
+        pendingPersonalSignOut = (try? c.decodeIfPresent([String].self, forKey: .pendingPersonalSignOut)) ?? []
     }
 
     /// The names of the top-level fields that differ from `old`. Used to log which settings

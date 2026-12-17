@@ -79,7 +79,7 @@ The deep reference for how credsd-app protects credentials and your config. The 
   cannot prevent that (see [Same-user limit](agent-boundary.md#same-user-limit)).
 - **Personal is signed out of credsd when the app is done with it.** On the time limit, when you
   deactivate Personal, when you switch to Agent, on quit, log out and power-off, and at launch, credsd-app
-  runs `creds logout` for the Personal credential, even when rewriting `[default]` fails. If that fails it is kept pending and retried (on
+  runs `creds logout` for the Personal credential, even when rewriting `[default]` fails. If that fails it is kept pending, for that credential even if you rename it in Settings, and retried (on
   refresh, wake and launch), with one banner and notification per failure. Quit and power-off wait
   about 7 seconds at most; launch is the backstop. Between a sign-in and the time limit, any process running as
   you can still `creds get` Personal (see [Same-user limit](agent-boundary.md#same-user-limit)).
