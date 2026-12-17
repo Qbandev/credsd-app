@@ -243,8 +243,8 @@ enum Fixtures {
         return model
     }
 
-    /// A sign-in in progress: both tier cards show "Signing in…" with Cancel, and the device-code
-    /// banner shows a fake code and a fake (non-start-URL) activation link.
+    /// A sign-in in progress (credsd's default flow): the Agent card shows "Signing in…" with Cancel,
+    /// and the banner shows the sign-in link with Copy. Fake, non-start-URL link.
     static func signingIn() -> AppModel {
         let model = signedUp()
         model.readOnlySignedIn = false
@@ -253,10 +253,9 @@ enum Fixtures {
         // only the Agent tier is signing in, so only its card shows the single Cancel; Personal
         // keeps its normal Sign in.
         model.signingInTier = .readOnly
-        // Publish-safe: an obviously-fake device code and an example portal URL, so the render
-        // can ship in docs/screenshots without exposing a real code or start URL.
-        model.deviceCode = DeviceCodeDisplay(code: "ABCD-EFGH", verificationHost: "example.awsapps.com")
-        model.loginURL = "https://example.awsapps.com/start/#/device"
+        // Publish-safe: an example link, so the render can ship in docs/screenshots without exposing
+        // a real sign-in URL.
+        model.loginURL = "https://example.awsapps.com/authorize?example=1"
         return model
     }
 

@@ -65,7 +65,7 @@ two ways, and both run `creds boundary set` under the hood:
   below so you can edit it), **Load policy JSON…** (checks the file locally, then applies it), and
   **Remove…** (asks you to confirm first). Agent must be signed in, because creds checks the policy
   with AWS using that session.
-- **With creds directly**, using credsd 0.3.0:
+- **With creds directly**, using credsd 0.4.x:
 
 ```bash
 creds boundary set --credential <agent credential name> --policy file://<path-to-policy.json>

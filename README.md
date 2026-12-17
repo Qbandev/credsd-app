@@ -40,14 +40,13 @@ Review it against your own accounts, then apply it in **Settings â†’ Profiles â†
 `creds boundary set`. The app calls the boundary **Policy**. Until one is set, Settings shows "No policy
 yet. Agent can do everything its role allows."
 
-No organization, account, role or start URL is built into the app. Everything comes from your own
+No organization, account or role is built into the app. Everything comes from your own
 `~/.aws/config` and credsd setup. A boundary limits the Agent credential, not other programs that run
 as you. See [docs/agent-boundary.md](docs/agent-boundary.md).
 
 ## Install
 
-You need macOS 14 or later, [credsd](https://github.com/aws/credential-daemon) 0.3.x, and the AWS CLI
-v2.9.0 or later (only to read your account list).
+You need macOS 14 or later and [credsd](https://github.com/aws/credential-daemon) 0.4.x (pre-release).
 
 ```bash
 git clone https://github.com/Qbandev/credsd-app.git && cd credsd-app
@@ -82,9 +81,10 @@ Qbandev/credsd-app/.github/workflows/release.yml`). The exact commands are in
 
 ## Quick start
 
-1. **Open credsd-app.** A short wizard checks the tools, asks for your IAM Identity Center start URL
-   and region, and picks your Agent and Personal credsd credentials. It ends by reading your
-   accounts and roles into `~/.aws/config`.
+1. **Open credsd-app.** A short wizard checks that `creds` is installed, asks for a display name and
+   your default region, and picks your Agent and Personal credsd credentials. It ends by reading your
+   accounts and roles from credsd into `~/.aws/config`. That read never signs you in, so if you are
+   not signed in yet, sign in (step 2) and click **Find my accounts**.
 2. **Sign in.** Expand an account and click **Agent** or **Personal** on a role. Confirm with Touch ID.
 3. **Use it.** Copy the profile it shows:
 
