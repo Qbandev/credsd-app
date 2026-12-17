@@ -172,8 +172,14 @@ final class UnixSocketTransportTests: XCTestCase {
         address.sun_family = sa_family_t(AF_UNIX)
         let bytes = Array(path.utf8CString)
         withUnsafeMutableBytes(of: &address.sun_path) { destination in bytes.withUnsafeBytes { destination.copyMemory(from: $0) } }
+        // inside an XCTestCase a bare `bind` is NSObject's instance method on macOS, so name the C function
+        #if canImport(Darwin)
+        let systemBind = Darwin.bind
+        #else
+        let systemBind = Glibc.bind
+        #endif
         let bound = withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(listener, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { systemBind(listener, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
         }
         XCTAssertEqual(bound, 0)
         XCTAssertEqual(listen(listener, 1), 0)
