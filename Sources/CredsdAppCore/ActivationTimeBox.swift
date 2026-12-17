@@ -1,11 +1,11 @@
 import Foundation
 
-/// Personal activations are time-boxed. After the chosen duration the app deactivates `[default]`
-/// and notifies, so an operator session is never left active indefinitely. Agent activations have no
-/// time limit. This is deliberately one constant (the default) and one small set of options, so the
+/// A signed-in Personal session is time-boxed. After the chosen duration the app deactivates
+/// `[default]` when it holds Personal, signs Personal out of credsd and notifies, so an operator
+/// session is never left live indefinitely. The Agent tier has no time limit. This is deliberately one constant (the default) and one small set of options, so the
 /// policy is easy to change or remove.
 ///
-/// Pure value type — the chosen duration, the remaining-time text, and whether an activation has
+/// Pure value type — the chosen duration, the remaining-time text, and whether a session has
 /// expired are all computed here and unit-tested; the app only schedules a timer and shows the text.
 public enum ActivationTimeBox {
     /// The Personal time-box options offered in Settings. `oneHour` is the default.
@@ -44,7 +44,7 @@ public enum ActivationTimeBox {
         now >= expiry
     }
 
-    /// A short remaining-time string for the Active line, e.g. "59m left", "3h 59m left", "expired".
+    /// A short remaining-time string for the Personal card, e.g. "59m left", "3h 59m left", "expired".
     /// Rounds up to the next whole minute so a fresh 1-hour box reads "1h 0m left", not "59m".
     public static func remainingDescription(expiry: Date, now: Date = Date()) -> String {
         let remaining = expiry.timeIntervalSince(now)

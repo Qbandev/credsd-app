@@ -104,8 +104,8 @@ enum ScreenSnapshots {
                  view: AnyView(MainPanelView().environmentObject(Fixtures.agentActive())), inDocs: true),
             Shot(name: "panel-personal-active", size: CGSize(width: 380, height: 680),
                  view: AnyView(MainPanelView().environmentObject(Fixtures.personalActive()))),
-            // a Personal profile active WITH the time-box running — the Active line shows the
-            // remaining time ("… · 59m left"); on expiry the app auto-deactivates.
+            // a Personal profile active WITH the time-box running — the Personal card shows the
+            // remaining time ("Signed in · 59m left"); on expiry the app deactivates and signs out.
             Shot(name: "panel-personal-timebox", size: CGSize(width: 380, height: 680),
                  view: AnyView(MainPanelView().environmentObject(Fixtures.personalTimeBoxActive())), inDocs: true),
             // a Personal row whose role has no Agent (read-only) twin shows the explaining label.

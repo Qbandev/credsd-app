@@ -108,10 +108,10 @@ final class AppModel: ObservableObject {
     private var hasProbedShellOverrideThisLaunch = false
     /// The Agent credential's boundary status (amber indicator only, never a gate).
     @Published var agentBoundaryStatus: AgentBoundaryStatus = .notApplicable
-    /// when the current Personal activation auto-deactivates. nil when nothing Personal is active
-    /// (the Agent tier is never time-boxed). Drives the Active line's remaining-time text.
+    /// when the signed-in Personal session ends (deactivate and sign out). nil when Personal is not
+    /// signed in (the Agent tier is never time-boxed). Drives the Personal card's remaining-time text.
     @Published var personalActivationExpiry: Date?
-    /// The one-shot timer that fires at `personalActivationExpiry` to auto-deactivate Personal.
+    /// The one-shot timer that fires at `personalActivationExpiry` to end the Personal session.
     var timeBoxTimer: Timer?
     /// True while a Personal `creds logout` runs off the main actor, so a second trigger does not start another.
     var personalSignOutInFlight = false
@@ -208,7 +208,7 @@ final class AppModel: ObservableObject {
                 // new terminals never run a credential_process whose session is gone. The write is the
                 // one sanctioned config path (backup + atomic); a no-op when nothing is active.
                 self.deactivateActiveProfileIfSessionExpired()
-                // start/refresh/expire the Personal time-box from the active state just loaded.
+                // start/keep/expire the Personal time-box from the status just loaded.
                 self.updatePersonalTimeBox()
                 self.retryPendingPersonalSignOut()
                 // when the daemon is unreachable or no Agent credential is configured the

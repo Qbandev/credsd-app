@@ -20,7 +20,7 @@ public struct AppConfig: Codable, Sendable, Equatable {
     /// query GitHub for a newer release at launch. Off by default — the app never phones home
     /// unless the user opts in, and even then it only reads the latest release and never downloads.
     public var checkForUpdatesAtLaunch: Bool
-    /// how long a Personal activation stays active before credsd-app auto-deactivates it. Default
+    /// how long a Personal sign-in lasts before credsd-app deactivates and signs it out. Default
     /// one hour; the Agent tier is never time-boxed.
     public var personalActivationTimeBox: ActivationTimeBox.Duration
     /// set once credsd-app has taken over `[default]` in ~/.aws/config (click-to-activate).
