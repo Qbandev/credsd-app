@@ -49,8 +49,9 @@ final class PersonalTeardownTests: XCTestCase {
         XCTAssertEqual(decide(.noSession, reachable: false, expiry: nil), .keep)
     }
 
-    // power-off then quit run the exit teardown once; a cancelled power-off, an activation or a new
-    // sign-in (each resets the latch to nil) lets the next quit run it again.
+    // power-off then quit run the exit teardown once. nil means it has not run or the app reset it (a
+    // config write or a sign-in does, in app code); a cancelled power-off lets the next quit run it again
+    // once the window passes.
     func testExitTeardownLatch() {
         let now = Date(timeIntervalSince1970: 1_000_000)
         XCTAssertTrue(PersonalTeardown.exitTeardownDue(lastRun: nil, now: now), "never run, or reset: due")
@@ -66,26 +67,29 @@ final class PersonalTeardownTests: XCTestCase {
     // nor is it confirmed by the new name's status.
     func testSignOutTargetsKeepPendingNamesAndAddTheCurrentOneOnlyWhenFresh() {
         XCTAssertEqual(PersonalTeardown.signOutTargets(pending: [], current: "p", fresh: true), ["p"])
-        XCTAssertEqual(PersonalTeardown.signOutTargets(pending: ["old"], current: "p", fresh: true), ["old", "p"])
+        XCTAssertEqual(PersonalTeardown.signOutTargets(pending: ["old"], current: "p", fresh: true), ["p", "old"],
+                       "the current credential goes first, so a tight exit budget is spent on it")
         XCTAssertEqual(PersonalTeardown.signOutTargets(pending: ["p"], current: "p", fresh: true), ["p"])
         XCTAssertEqual(PersonalTeardown.signOutTargets(pending: ["old"], current: "p", fresh: false), ["old"])
         XCTAssertEqual(PersonalTeardown.signOutTargets(pending: [], current: "p", fresh: false), [])
         XCTAssertEqual(PersonalTeardown.signOutTargets(pending: [], current: nil, fresh: true), [])
     }
 
-    func testStillPendingIsConfirmedOnlyForTheCurrentCredentialWithNoSession() {
-        func left(_ pending: [String], reachable: Bool = true, _ status: CredentialStatus) -> [String] {
-            PersonalTeardown.stillPending(pending, current: "p", daemonReachable: reachable, currentStatus: status)
+    func testStillPendingIsConfirmedByTheDaemonListingNoSessionForEachCredential() {
+        func left(_ pending: [String], reachable: Bool = true, _ statuses: [String: CredentialStatus]) -> [String] {
+            PersonalTeardown.stillPending(pending, daemonReachable: reachable, statuses: statuses)
         }
-        XCTAssertEqual(left(["p"], .noSession), [])
-        XCTAssertEqual(left(["old", "p"], .noSession), ["old"], "the renamed-away credential is not confirmed")
-        XCTAssertEqual(left(["p"], reachable: false, .noSession), ["p"], "an unreachable daemon says nothing")
-        XCTAssertEqual(left(["p"], .active), ["p"])
-        XCTAssertEqual(left(["p"], .expired), ["p"])
-        XCTAssertEqual(PersonalTeardown.stillPending(["p"], current: nil, daemonReachable: true, currentStatus: .noSession), ["p"])
+        XCTAssertEqual(left(["p"], ["p": .noSession]), [])
+        XCTAssertEqual(left(["p"], [:]), [], "a credential the daemon no longer lists has no session")
+        XCTAssertEqual(left(["old", "p"], ["old": .active, "p": .noSession]), ["old"],
+                       "a renamed-away credential that is still signed in stays pending")
+        XCTAssertEqual(left(["p"], reachable: false, ["p": .noSession]), ["p"], "an unreachable daemon says nothing")
+        XCTAssertEqual(left(["p"], ["p": .active]), ["p"])
+        XCTAssertEqual(left(["p"], ["p": .expired]), ["p"])
+        XCTAssertEqual(left(["p"], ["p": .unknown]), ["p"])
     }
 
-    func testPendingFlagDefaultsFalseAndRoundTrips() throws {
+    func testPendingListDefaultsEmptyAndRoundTrips() throws {
         let old = Data("{}".utf8)
         XCTAssertEqual(try JSONDecoder().decode(AppConfig.self, from: old).pendingPersonalSignOut, [])
         var config = AppConfig()

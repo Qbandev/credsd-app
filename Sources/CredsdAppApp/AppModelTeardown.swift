@@ -25,7 +25,9 @@ extension AppModel {
         Diagnostics.shared.event(.creds, "teardown.personal", fields: [.token("reason", reason.rawValue)], level: .notice)
         Task.detached(priority: .userInitiated) { [weak self] in
             let backend = CredsdBackend(runner: SystemCommandRunner(), credsPath: credsPath)
-            let confirmed = targets.filter { backend.signOut(credential: $0).isSignedOut }
+            let confirmed = targets.filter {
+                backend.signOut(credential: $0, timeout: PersonalTeardown.backgroundLogoutTimeout).isSignedOut
+            }
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.personalSignOutInFlight = false
@@ -64,15 +66,23 @@ extension AppModel {
         setPendingPersonalSignOut(targets)
         guard let credsPath = resolvedCredsPath() else { return }
         let backend = CredsdBackend(runner: SystemCommandRunner(), credsPath: credsPath)
-        confirmPersonalSignedOut(targets.filter { backend.signOut(credential: $0, timeout: PersonalTeardown.exitCap).isSignedOut })
+        // one budget for the whole exit, the current credential first, not exitCap per credential
+        let deadline = Date().addingTimeInterval(PersonalTeardown.exitCap)
+        var confirmed: [String] = []
+        for credential in targets {
+            let left = deadline.timeIntervalSinceNow
+            guard left > 0 else { break }
+            if backend.signOut(credential: credential, timeout: left).isSignedOut { confirmed.append(credential) }
+        }
+        confirmPersonalSignedOut(confirmed)
     }
 
     /// Retries a sign-out that was started but never confirmed. A reachable daemon with no Personal
     /// session needs nothing more; an unreachable daemon says nothing about the session, so it retries.
     func retryPendingPersonalSignOut() {
         guard !config.pendingPersonalSignOut.isEmpty else { return }
-        let remaining = PersonalTeardown.stillPending(config.pendingPersonalSignOut, current: operatorCredentialName,
-                                                      daemonReachable: daemonReachable, currentStatus: operatorStatus)
+        let remaining = PersonalTeardown.stillPending(config.pendingPersonalSignOut,
+                                                      daemonReachable: daemonReachable, statuses: sessionStatuses)
         confirmPersonalSignedOut(config.pendingPersonalSignOut.filter { !remaining.contains($0) })
         if !remaining.isEmpty { signOutPersonalInBackground(reason: .retry) }
     }

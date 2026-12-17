@@ -19,6 +19,10 @@ extension AppModel {
     /// Persists config and refreshes. it does NOT note "Settings saved." itself — the caller
     /// that genuinely saved a setting notes that, so action-specific messages are not overwritten.
     func update(config newConfig: AppConfig) {
+        // the pending sign-out list belongs to the teardown code; a caller's copy may predate a sign-out
+        // that started since, so it never overwrites the live list
+        var newConfig = newConfig
+        newConfig.pendingPersonalSignOut = config.pendingPersonalSignOut
         let changedFields = newConfig.changedFieldNames(from: config)
         config = newConfig
         do {
@@ -110,6 +114,7 @@ extension AppModel {
         }
         // a Personal sign-out still running would end the session this sign-in is about to create
         if credential == operatorCredentialName, personalSignOutInFlight {
+            pendingActivateAfterSignIn = nil
             note(UIText.ActiveProfile.personalSignOutRunning, isError: true)
             return
         }
