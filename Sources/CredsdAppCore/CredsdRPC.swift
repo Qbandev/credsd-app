@@ -182,11 +182,21 @@ public struct UnixSocketTransport: CredsdTransport {
     public let path: String
     public init(path: String) { self.path = path }
 
+    /// `timeout` bounds the whole exchange, not each step: at quit every call shares one budget.
     public func exchange(line: Data, timeout: TimeInterval) throws -> Data {
+        let deadline = Date().addingTimeInterval(timeout)
         let descriptor = try connectedSocket(timeout: timeout)
         defer { close(descriptor) }
         try writeAll(line + Data([0x0A]), on: descriptor)
-        return try readLine(from: descriptor, timeout: timeout)
+        return try readLine(from: descriptor, deadline: deadline)
+    }
+
+    /// Sets a send or receive timeout. A zero timeval means "never time out", so a budget under a
+    /// millisecond must not round down to it.
+    private static func setTimeout(_ option: Int32, _ timeout: TimeInterval, on descriptor: Int32) {
+        let seconds = max(timeout, 0.001)
+        var wait = timeval(tv_sec: Int(seconds), tv_usec: .init((seconds - seconds.rounded(.down)) * 1_000_000))
+        setsockopt(descriptor, SOL_SOCKET, option, &wait, socklen_t(MemoryLayout<timeval>.size))
     }
 
     private func connectedSocket(timeout: TimeInterval) throws -> Int32 {
@@ -207,11 +217,8 @@ public struct UnixSocketTransport: CredsdTransport {
         withUnsafeMutableBytes(of: &address.sun_path) { destination in
             bytes.withUnsafeBytes { destination.copyMemory(from: $0) }
         }
-        // a zero timeval means "never time out", so a budget under a second must not round down to it
-        let seconds = max(timeout, 0.001)
-        var wait = timeval(tv_sec: Int(seconds), tv_usec: .init((seconds - seconds.rounded(.down)) * 1_000_000))
-        setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
-        setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
+        Self.setTimeout(SO_RCVTIMEO, timeout, on: descriptor)
+        Self.setTimeout(SO_SNDTIMEO, timeout, on: descriptor)
         #if canImport(Darwin)
         var noSigPipe: Int32 = 1
         setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
@@ -247,10 +254,9 @@ public struct UnixSocketTransport: CredsdTransport {
         }
     }
 
-    private func readLine(from descriptor: Int32, timeout: TimeInterval) throws -> Data {
+    private func readLine(from descriptor: Int32, deadline: Date) throws -> Data {
         var received = Data()
         var chunk = [UInt8](repeating: 0, count: 64 * 1024)
-        let deadline = Date().addingTimeInterval(timeout)
         while true {
             if let newline = received.firstIndex(of: 0x0A), newline <= Self.maxLineBytes {
                 return received.prefix(upTo: newline)
@@ -258,7 +264,10 @@ public struct UnixSocketTransport: CredsdTransport {
             if received.count > Self.maxLineBytes {
                 throw CredsdSocketError.protocolViolation("the reply line is over 1 MiB")
             }
-            if Date() > deadline { throw CredsdSocketError.timedOut }
+            let left = deadline.timeIntervalSinceNow
+            if left <= 0 { throw CredsdSocketError.timedOut }
+            // each wait gets only what is left, so a reply that stops partway cannot restart the clock
+            Self.setTimeout(SO_RCVTIMEO, left, on: descriptor)
             let count = recv(descriptor, &chunk, chunk.count, 0)
             if count < 0 {
                 throw errno == EAGAIN || errno == EWOULDBLOCK ? CredsdSocketError.timedOut
