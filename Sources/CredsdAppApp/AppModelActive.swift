@@ -467,7 +467,13 @@ extension AppModel {
     /// verbatim, then stops managing it (clears the persisted takeover record). Like Deactivate, it
     /// signs Personal out when Personal was the active profile, whether or not the write succeeds.
     func giveBackDefault() {
-        guard let read = readConfig() else { return }
+        guard let read = readConfig() else {
+            // [default] cannot be given back, so at least end the Personal session it may point at
+            if let name = activeProfileName, activeProfileInfo(for: name)?.tier == .operator {
+                signOutPersonalInBackground(reason: .deactivated)
+            }
+            return
+        }
         let takeover = config.defaultTakeover ?? DefaultTakeover(originalDefaultSection: "")
         var persisted = config
         persisted.defaultTakeover = nil
