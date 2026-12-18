@@ -71,7 +71,7 @@ enum ScreenSnapshots {
             let content = PanelContent(layout: .panel,
                                        activeGate: .constant(nil),
                                        editingRow: .constant(nil),
-                                       openSettings: {}, onUpdate: { _ in }, openSetup: {},
+                                       openSettings: {}, openSetup: {},
                                        openMainWindow: nil)
                 .environmentObject(model)
             let renderer = ImageRenderer(content: content)

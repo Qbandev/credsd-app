@@ -157,7 +157,6 @@ struct PanelContent: View {
     @Binding var activeGate: GateRequest?
     @Binding var editingRow: PanelProfileRow?
     let openSettings: () -> Void
-    let onUpdate: (Integration) -> Void
     let openSetup: () -> Void
     /// Opens the main window, or nil when already in the main window (then the footer omits the item).
     let openMainWindow: (() -> Void)?
@@ -178,7 +177,7 @@ struct PanelContent: View {
                 // discovery needs a credsd sign-in, so the empty state carries the Sign in buttons
                 PanelTierCards(onGate: { activeGate = $0 })
                 if model.isSigningIn { PanelDeviceCodeBanner() }
-                PanelEmptyState(onUpdate: onUpdate)
+                PanelEmptyState()
             } else {
                 PanelTierCards(onGate: { activeGate = $0 })
                 if model.isSigningIn { PanelDeviceCodeBanner() }
@@ -202,7 +201,7 @@ struct PanelContent: View {
             }
 
             Divider()
-            PanelFooter(openSettings: openSettings, onUpdate: onUpdate, openMainWindow: openMainWindow)
+            PanelFooter(openSettings: openSettings, openMainWindow: openMainWindow)
         }
     }
 }
@@ -237,7 +236,6 @@ struct MainPanelView: View {
                      activeGate: $activeGate,
                      editingRow: $editingRow,
                      openSettings: openSettingsAction,
-                     onUpdate: startUpdate,
                      openSetup: openSetupWindow,
                      openMainWindow: openMainWindow)
             .onAppear {
@@ -280,13 +278,6 @@ struct MainPanelView: View {
         #endif
     }
 
-    private func startUpdate(_ integration: Integration) {
-        #if canImport(AppKit)
-        openWindow(id: StandaloneReviewWindow.identifier)
-        #endif
-        model.runRoleRefresh(integration: integration)
-    }
-
     private func openSetupWindow() {
         #if canImport(AppKit)
         openWindow(id: SetupWindow.identifier)
@@ -318,7 +309,6 @@ struct MainWindowView: View {
                      activeGate: $activeGate,
                      editingRow: $editingRow,
                      openSettings: openSettingsAction,
-                     onUpdate: startUpdate,
                      openSetup: openSetupWindow,
                      openMainWindow: nil)
             .padding(16)
@@ -337,13 +327,6 @@ struct MainWindowView: View {
         #if canImport(AppKit)
         SettingsPresenter.open { openSettings() }
         #endif
-    }
-
-    private func startUpdate(_ integration: Integration) {
-        #if canImport(AppKit)
-        openWindow(id: StandaloneReviewWindow.identifier)
-        #endif
-        model.runRoleRefresh(integration: integration)
     }
 
     private func openSetupWindow() {
@@ -1139,17 +1122,14 @@ private struct PanelProfileRowView: View {
 /// The empty state shown when an integration exists but no profiles are configured yet.
 private struct PanelEmptyState: View {
     @EnvironmentObject var model: AppModel
-    let onUpdate: (Integration) -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(UIText.Empty.title).font(.headline)
             Text(UIText.Empty.body).font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Button(UIText.Empty.findMyAccounts) {
-                if let integration = model.config.integration { onUpdate(integration) }
-            }
+            Button(UIText.Empty.findMyAccounts) { model.startAccountListUpdate() }
             .buttonStyle(PanelActionStyle(tint: .accentColor, filled: true))
-            .disabled(model.isBusy)
+            .disabled(model.isBusy || model.isReviewInProgress)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 24)
@@ -1299,7 +1279,6 @@ private struct PanelSearchField: View {
 private struct PanelFooter: View {
     @EnvironmentObject var model: AppModel
     let openSettings: () -> Void
-    let onUpdate: (Integration) -> Void
     /// when set, the footer menu offers "Open window" (shown in the panel, hidden in the window).
     let openMainWindow: (() -> Void)?
 
@@ -1309,8 +1288,8 @@ private struct PanelFooter: View {
             Text(updatedText)
                 .font(.caption2).foregroundStyle(.secondary)
             // the update is also here, not only in the ⋯ menu, so it is easy to find
-            if let integration = model.config.integration, !PanelRenderMode.isSnapshot {
-                Button(UIText.Footer.updateNow) { onUpdate(integration) }
+            if model.config.integration != nil, !PanelRenderMode.isSnapshot {
+                Button(UIText.Footer.updateNow) { model.startAccountListUpdate() }
                     .buttonStyle(.plain).font(.caption2).foregroundStyle(Color.accentColor)
                     .disabled(model.isBusy || model.isReviewInProgress)
                     .help(UIText.Settings.Profiles.updateTooltip)
@@ -1325,8 +1304,8 @@ private struct PanelFooter: View {
                     Button(UIText.Footer.openWindow) { openMainWindow() }
                     Divider()
                 }
-                if let integration = model.config.integration {
-                    Button(UIText.Footer.update) { onUpdate(integration) }
+                if model.config.integration != nil {
+                    Button(UIText.Footer.update) { model.startAccountListUpdate() }
                         .disabled(model.isBusy || model.isReviewInProgress)
                         .help(UIText.Settings.Profiles.updateTooltip)
                 }

@@ -441,6 +441,8 @@ extension AppModel {
         discoveryCancel.reset()
         isCancellingDiscovery = false
         lastWriteAddedCount = nil
+        // results from an earlier run would show over this one (the review prefers results to progress)
+        roleRefreshPreview = nil
         rolesDiscoveryProgress = DiscoveryProgress(done: 0, total: 0)
         Diagnostics.shared.event(.roleRefresh, "refresh.start", level: .notice)
         let cancelFlag = discoveryCancel
