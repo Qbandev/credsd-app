@@ -164,7 +164,7 @@ extension AppModel {
                     // the tier that just signed in has no profiles yet (a new user, or a tier added later):
                     // signing in is what discovery was waiting for, so look for them now, once per
                     // credential per launch. It only reads credsd; nothing is written until Apply.
-                    if self.config.integration != nil, self.reviewPhase == nil, !self.tierHasProfiles(signedInTier),
+                    if self.config.integration != nil, !self.isReviewInProgress, !self.tierHasProfiles(signedInTier),
                        self.autoFoundAccountsFor.insert(credential).inserted {
                         self.startAccountListUpdate()
                     }
@@ -418,7 +418,7 @@ extension AppModel {
     /// sign-in, Settings): starts the discovery and opens the review window. Does nothing while a
     /// review is already on screen.
     func startAccountListUpdate() {
-        guard let integration = config.integration, reviewPhase == nil else { return }
+        guard let integration = config.integration, !isReviewInProgress else { return }
         runRoleRefresh(integration: integration)
         openWindowByID?(StandaloneReviewWindow.identifier)
     }

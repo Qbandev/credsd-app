@@ -103,6 +103,9 @@ extension AppModel {
         return nil
     }
 
+    /// A discovery, its results or a write is on screen, so another Update account list must wait.
+    var isReviewInProgress: Bool { reviewPhase?.isInProgress ?? false }
+
     /// Dismisses the review window's state: clears a finished write's Done and unwritten results, and,
     /// if a discovery is still running, cancels it (which writes nothing).
     func dismissReview() {

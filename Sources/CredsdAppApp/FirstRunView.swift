@@ -179,7 +179,7 @@ struct FirstRunView: View {
     /// discovery started, so only the setup window closes and the panel's Sign in buttons take over.
     private func startReviewAfterSetup() {
         #if canImport(AppKit)
-        if model.reviewPhase != nil { openWindow(id: StandaloneReviewWindow.identifier) }
+        if model.isReviewInProgress { openWindow(id: StandaloneReviewWindow.identifier) }
         dismissWindow(id: SetupWindow.identifier)
         #endif
     }

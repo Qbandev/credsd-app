@@ -1311,7 +1311,7 @@ private struct PanelFooter: View {
             if let integration = model.config.integration, !PanelRenderMode.isSnapshot {
                 Button(UIText.Footer.updateNow) { onUpdate(integration) }
                     .buttonStyle(.plain).font(.caption2).foregroundStyle(Color.accentColor)
-                    .disabled(model.isBusy || model.reviewPhase != nil)
+                    .disabled(model.isBusy || model.isReviewInProgress)
                     .help(UIText.Settings.Profiles.updateTooltip)
             }
             Spacer()
@@ -1326,7 +1326,7 @@ private struct PanelFooter: View {
                 }
                 if let integration = model.config.integration {
                     Button(UIText.Footer.update) { onUpdate(integration) }
-                        .disabled(model.isBusy || model.reviewPhase != nil)
+                        .disabled(model.isBusy || model.isReviewInProgress)
                         .help(UIText.Settings.Profiles.updateTooltip)
                 }
                 Button(UIText.Footer.settings) { openSettings() }

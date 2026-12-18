@@ -155,7 +155,7 @@ struct SettingsProfilesPane: View {
                     Spacer()
                     Button(UIText.Footer.update) { model.startAccountListUpdate() }
                         .buttonStyle(PanelActionStyle())
-                        .disabled(model.isBusy || model.reviewPhase != nil)
+                        .disabled(model.isBusy || model.isReviewInProgress)
                         .help(UIText.Settings.Profiles.updateTooltip)
                     Button(UIText.Settings.Profiles.change) { isAddingNew = false; editing = integration }
                         .buttonStyle(PanelActionStyle())

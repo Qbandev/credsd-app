@@ -16,4 +16,11 @@ public enum ReviewPhase: Sendable, Equatable {
     case writing
     /// Finished writing `added` profiles.
     case done(added: Int)
+
+    /// True until the review has finished. Done is not in progress: it can outlive its window (closed
+    /// during the write), so it must never block the next Update account list.
+    public var isInProgress: Bool {
+        if case .done = self { return false }
+        return true
+    }
 }
