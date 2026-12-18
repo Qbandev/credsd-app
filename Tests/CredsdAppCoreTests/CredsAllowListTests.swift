@@ -9,12 +9,13 @@ import XCTest
 final class CredsAllowListTests: XCTestCase {
     private static let supportedVersion = "creds 0.4.1"
 
-    /// A unique temp home with `Library/Application Support/credsd/callers/<uid>/credentials.toml`
-    /// holding `body`, or no file when `body` is nil. Removed at teardown.
+    /// A unique temp home with `<user data dir>/callers/<uid>/credentials.toml` (the platform's
+    /// per-user credsd data dir) holding `body`, or no file when `body` is nil. Removed at teardown.
     private func home(withCredentialsBody body: String?, uid: String = "1000") throws -> URL {
         let root = makeTempDir()
         if let body {
-            let callerDir = root.appendingPathComponent("Library/Application Support/credsd/callers/\(uid)")
+            let callerDir = URL(fileURLWithPath: CredsdSocketPath.userDataDir(home: root.path))
+                .appendingPathComponent("callers/\(uid)")
             try FileManager.default.createDirectory(at: callerDir, withIntermediateDirectories: true)
             try body.write(to: callerDir.appendingPathComponent("credentials.toml"), atomically: true, encoding: .utf8)
         }

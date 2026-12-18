@@ -142,6 +142,13 @@ final class CredsdSocketPathTests: XCTestCase {
     func testMacPaths() {
         XCTAssertEqual(CredsdSocketPath.userSocket(home: "/Users/x"), "/Users/x/Library/Application Support/credsd/credsd.sock")
         XCTAssertEqual(CredsdSocketPath.systemSocket, "/var/run/credsd/credsd.sock")
+        XCTAssertEqual(CredsdSocketPath.systemDataDir, "/Library/Application Support/credsd")
+    }
+    #else
+    func testLinuxPaths() {
+        XCTAssertEqual(CredsdSocketPath.userSocket(home: "/home/x"), "/home/x/.local/share/credsd/credsd.sock")
+        XCTAssertEqual(CredsdSocketPath.userDataDir(home: "/home/x"), "/home/x/.local/share/credsd")
+        XCTAssertEqual(CredsdSocketPath.systemDataDir, "/var/lib/credsd")
     }
     #endif
 

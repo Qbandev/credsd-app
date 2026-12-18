@@ -13,18 +13,24 @@ import Glibc
 /// `platform.rs` `client_socket_path` (`is_socket`, not merely "exists").
 public enum CredsdSocketPath {
     #if os(macOS)
+    public static let systemDataDir = "/Library/Application Support/credsd"
     public static let systemSocket = "/var/run/credsd/credsd.sock"
     #else
+    public static let systemDataDir = "/var/lib/credsd"
     public static let systemSocket = "/run/credsd/credsd.sock"
     #endif
 
-    public static func userSocket(home: String) -> String {
+    /// The user-install data directory. The allow-list (`callers/<uid>/credentials.toml`) lives in
+    /// this or `systemDataDir`. Ref: `docs/reference/configuration.md` "Paths".
+    public static func userDataDir(home: String) -> String {
         #if os(macOS)
-        return home + "/Library/Application Support/credsd/credsd.sock"
+        return home + "/Library/Application Support/credsd"
         #else
-        return home + "/.local/share/credsd/credsd.sock"
+        return home + "/.local/share/credsd"
         #endif
     }
+
+    public static func userSocket(home: String) -> String { userDataDir(home: home) + "/credsd.sock" }
 
     /// The user socket when `isSocket` says that path is one, else the system socket. `home` is `$HOME`
     /// like upstream's `user_data_dir` and the `creds` child, so an overridden `HOME` moves both together.
