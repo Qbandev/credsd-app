@@ -259,9 +259,10 @@ public struct RoleRefreshCoordinator: Sendable {
     ///
     /// review-window checkboxes: when `keepingManagedProfileNames` and `integrationID` are given,
     /// only those NEW profiles are written (the rest are dropped from the generated block); nil keeps
-    /// the whole preview, so existing callers are unchanged.
+    /// the whole preview, so existing callers are unchanged. Static: the preview carries everything the
+    /// write needs, so applying it needs no discovery and no creds lookup.
     @discardableResult
-    public func apply(_ preview: RoleRefreshPreview, keepingManagedProfileNames keep: Set<String>? = nil,
+    public static func apply(_ preview: RoleRefreshPreview, keepingManagedProfileNames keep: Set<String>? = nil,
                       integrationID: String? = nil, now: Date = Date()) throws -> AWSConfigFile.SafeWriteOutcome {
         var contents = preview.mergedConfig
         if let keep, let integrationID {

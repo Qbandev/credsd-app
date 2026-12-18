@@ -286,7 +286,7 @@ final class ConfigAndRoleRefreshTests: XCTestCase {
         let integration = integration()
 
         let first = try coordinator.prepare(integration: integration)
-        try coordinator.apply(first)
+        try RoleRefreshCoordinator.apply(first)
         let afterFirst = try String(contentsOf: url, encoding: .utf8)
         // Three account/role pairs × two tiers (read-only + operator twins) = six profiles.
         XCTAssertEqual(afterFirst.components(separatedBy: "credential_process").count - 1, 6,
@@ -296,7 +296,7 @@ final class ConfigAndRoleRefreshTests: XCTestCase {
         XCTAssertFalse(second.hasChanges, "a re-refresh of the same discovery changes nothing")
         XCTAssertEqual(second.mergedConfig.components(separatedBy: "credential_process").count - 1, 6,
                        "the rebuilt block still holds every profile; nothing is emptied")
-        try coordinator.apply(second)
+        try RoleRefreshCoordinator.apply(second)
         XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), afterFirst,
                        "re-refresh is idempotent: the block is byte-for-byte identical")
     }
@@ -316,7 +316,7 @@ final class ConfigAndRoleRefreshTests: XCTestCase {
             DiscoveredAccount(accountID: "111111111111", accountName: "Alpha", roles: ["Admin", "ReadOnly"]),
             DiscoveredAccount(accountID: "222222222222", accountName: "Beta", roles: ["Admin"]),
         ]), credsGetPath: executableStub(), configURL: url, loadAllowList: allowList)
-        try full.apply(full.prepare(integration: integ))
+        try RoleRefreshCoordinator.apply(full.prepare(integration: integ))
 
         // Second refresh no longer returns Alpha's ReadOnly role: its two twin profiles are now stale.
         let reduced = RoleRefreshCoordinator(discovery: FixedDiscovery(accounts: [
@@ -344,7 +344,7 @@ final class ConfigAndRoleRefreshTests: XCTestCase {
         let keep = try XCTUnwrap(ReviewSelection.profilesToKeep(
             allNew: allNew, selectedNew: allNew, alreadyManaged: alreadyManaged,
             removableStale: removing, removing: removing))
-        try reduced.apply(preview, keepingManagedProfileNames: keep, integrationID: integ.id)
+        try RoleRefreshCoordinator.apply(preview, keepingManagedProfileNames: keep, integrationID: integ.id)
         let afterRemoval = try String(contentsOf: url, encoding: .utf8)
         XCTAssertEqual(afterRemoval.components(separatedBy: "credential_process").count - 1, 4,
                        "removing the stale profiles leaves only the four current ones")
@@ -489,7 +489,7 @@ final class ConfigAndRoleRefreshTests: XCTestCase {
                     DiscoveredAccount(accountID: "222222222222", accountName: "Beta", roles: ["Admin"])]
         let first = RoleRefreshCoordinator(discovery: FixedDiscovery(accounts: both), credsGetPath: executableStub(),
                                            configURL: url, loadAllowList: allowList)
-        try first.apply(first.prepare(integration: integ))
+        try RoleRefreshCoordinator.apply(first.prepare(integration: integ))
 
         // Personal is signed out and Agent now lists only Alpha. Beta's Agent profile is stale; both of
         // Personal's profiles belong to the unlisted tier and must not be reported as removable.
@@ -517,7 +517,7 @@ final class ConfigAndRoleRefreshTests: XCTestCase {
                     DiscoveredAccount(accountID: "222222222222", accountName: "Beta", roles: ["Admin"])]
         let first = RoleRefreshCoordinator(discovery: FixedDiscovery(accounts: both), credsGetPath: executableStub(),
                                            configURL: url, loadAllowList: allowList)
-        try first.apply(first.prepare(integration: integ))
+        try RoleRefreshCoordinator.apply(first.prepare(integration: integ))
 
         let second = RoleRefreshCoordinator(
             discovery: FixedDiscovery(accounts: both, signedOut: ["operator"], overrides: ["agent": [both[0]]]),
@@ -528,7 +528,7 @@ final class ConfigAndRoleRefreshTests: XCTestCase {
         let keep = try XCTUnwrap(ReviewSelection.profilesToKeep(
             allNew: [], selectedNew: [], alreadyManaged: Set(preview.reviewSummary.alreadyManaged.map(\.name)),
             removableStale: Set(preview.removedProfileNames), removing: Set(preview.removedProfileNames)))
-        try second.apply(preview, keepingManagedProfileNames: keep, integrationID: integ.id)
+        try RoleRefreshCoordinator.apply(preview, keepingManagedProfileNames: keep, integrationID: integ.id)
         let written = try String(contentsOf: url, encoding: .utf8)
         XCTAssertTrue(written.contains("[profile alpha-admin]"))
         XCTAssertTrue(written.contains("[profile beta-admin]"), "Personal's profiles survive")

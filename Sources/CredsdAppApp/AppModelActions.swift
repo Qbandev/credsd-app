@@ -533,17 +533,9 @@ extension AppModel {
         isWritingConfig = true
         roleRefreshPreview = nil
         Task.detached(priority: .userInitiated) { [weak self] in
-            guard let credsPath = (try? CredsdAppContext.live())?.credsPath else {
-                await MainActor.run { [weak self] in
-                    self?.busyMessage = nil
-                    if let self { self.note(self.credsNotFoundMessage(), isError: true) }
-                }
-                return
-            }
-            let coordinator = RoleRefreshCoordinator(discovery: CredsdSocketDiscovery(), credsGetPath: credsPath,
-                                                     configURL: AWSConfigFile.configURL())
             do {
-                let outcome = try coordinator.apply(preview, keepingManagedProfileNames: keepNames, integrationID: integrationID)
+                let outcome = try RoleRefreshCoordinator.apply(preview, keepingManagedProfileNames: keepNames,
+                                                               integrationID: integrationID)
                 await self?.finishRoleRefresh(added: addedCount,
                                        message: "Updated ~/.aws/config." + (outcome.backupPath.map { " Backup: \($0)." } ?? ""))
             } catch {
