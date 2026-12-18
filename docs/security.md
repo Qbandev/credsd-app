@@ -41,9 +41,9 @@ The deep reference for how credsd-app protects credentials and your config. The 
 - **Touch ID protects every sign-in started from credsd-app.** Both tiers require Touch ID
   (LocalAuthentication, **biometrics only** — `deviceOwnerAuthenticationWithBiometrics`, no
   device-passcode fallback; it fails closed if biometrics are unavailable). The **Personal** tier
-  additionally asks you to type `prd` for an account you marked production; the **Agent** tier never
-  asks for a typed word. Marking an account production is manual and optional, and unmarking it also
-  needs the typed `prd`. Be clear about the scope: Touch ID guards the sign-in **you start in this
+  additionally asks you to type `prd` for a production-marked account; the **Agent** tier never
+  asks for a typed word. A newly found account whose name contains `prod` or `prd` starts marked. You
+  can mark or unmark any account, and unmarking it also needs the typed `prd`. Be clear about the scope: Touch ID guards the sign-in **you start in this
   app**; it is **not** a system-wide gate on credsd. Any process running as you can still run `creds
   login` on its own, and a `creds get` can itself start a login when a session is needed — credsd-app
   cannot prevent that (see [Same-user limit](agent-boundary.md#same-user-limit)).

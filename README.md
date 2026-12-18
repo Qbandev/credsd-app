@@ -36,7 +36,8 @@ own access. You choose which one a terminal or an agent uses, in one click.
 ## Highlights
 
 - 🔐 **Two tiers per role.** Agent (within its policy) and Personal (your permissions), side by side.
-- 👆 **Touch ID on every sign-in.** Personal sign-ins to accounts you mark as production also ask you to type `prd`.
+- 👆 **Touch ID on every sign-in.** Personal sign-ins to production-marked accounts also ask you to type `prd`.
+  Accounts with `prod` or `prd` in the name start marked.
 - ⏱️ **Personal expires.** A Personal sign-in ends after 1 hour by default. The app deactivates it and signs it out of credsd.
 - 🐚 **Works in any shell.** Copy `export AWS_PROFILE=<profile>` or `--profile <profile>`. Your dotfiles
   are never touched.
@@ -64,7 +65,6 @@ so your tools never see a stored key.
 - macOS 14 or later on Apple silicon.
 - [credsd](https://github.com/aws/credential-daemon) 0.4.x (pre-release). 0.3.x no longer works.
 - A credsd credential for Agent, Personal, or both.
-- No AWS CLI. credsd-app finds your accounts through the credsd daemon.
 
 ## Install
 
