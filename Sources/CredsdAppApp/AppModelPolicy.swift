@@ -13,7 +13,7 @@ extension AppModel {
             note("No Agent credential is configured.", isError: true); return
         }
         guard readOnlySignedIn else { note(UIText.PolicyFlow.signInFirst, isError: true); return }
-        guard let credsPath = resolvedCredsPath() else { note("creds CLI not found.", isError: true); return }
+        guard let credsPath = resolvedCredsPath() else { note(credsNotFoundMessage(), isError: true); return }
         let checked: AgentPolicy.Checked
         switch AgentPolicy.check(data) {
         case .failure(let error): note(error.description, isError: true); return
@@ -47,11 +47,19 @@ extension AppModel {
 
     /// Removes the Agent credential's boundary (the gated "Remove" action in Settings).
     func removeAgentPolicy() {
-        guard let credential = readOnlyCredentialName, let credsPath = resolvedCredsPath() else { return }
+        guard let credential = readOnlyCredentialName else {
+            note("No Agent credential is configured.", isError: true); return
+        }
+        guard let credsPath = resolvedCredsPath() else { note(credsNotFoundMessage(), isError: true); return }
         busyMessage = "Removing the Agent policy…"
         Task.detached(priority: .userInitiated) { [weak self] in
             let backend = CredsdBackend(runner: SystemCommandRunner(), credsPath: credsPath)
-            let outcome = (try? backend.boundaryUnset(credential: credential)) ?? .failed(reason: "unset failed")
+            let outcome: CredsBoundaryOutcome
+            do {
+                outcome = try backend.boundaryUnset(credential: credential)
+            } catch {
+                outcome = .failed(reason: "\(error)")
+            }
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.busyMessage = nil
@@ -61,7 +69,7 @@ extension AppModel {
                 case .saved: self.note("Agent policy removed.")
                 case .pendingApproval: self.note(UIText.PolicyFlow.waitingForApproval, severity: .warning)
                 case .rejectedByAWS: self.note(UIText.PolicyFlow.awsRejected, isError: true)
-                case .failed: self.note("Could not remove the Agent policy.", severity: .warning)
+                case .failed(let reason): self.note("Could not remove the Agent policy: \(reason)", isError: true)
                 }
                 self.refresh()
             }
