@@ -3,7 +3,16 @@
 The short version is in the [README](https://github.com/Qbandev/credsd-app#install). This page has
 every option.
 
-All commands run from a clone of the repository:
+## Homebrew
+
+```bash
+brew install --cask Qbandev/tap/credsd-app
+```
+
+The app is ad-hoc signed, not notarized, so on first launch right-click it and choose **Open**.
+Remove it with `brew uninstall --cask credsd-app`.
+
+The options below run from a clone of the repository:
 
 ```bash
 git clone https://github.com/Qbandev/credsd-app.git && cd credsd-app
@@ -25,10 +34,24 @@ only after the check passes, never uses `sudo` and leaves no temp files.
 
 A checksum proves integrity, not authenticity. Because the app is only ad-hoc signed, right-click it
 on first launch and choose **Open** (or run
-`xattr -dr com.apple.quarantine ~/Applications/credsd-app.app`). To check a release, verify that
-its tag is signed with one of the SSH signing keys on the owner's GitHub account (the repository
-copy in .github/release-signers is not enough on its own) and that the zip was built from that tag
-by the release workflow. The commands are in [releasing.md](releasing.md#verify-a-release-users).
+`xattr -dr com.apple.quarantine ~/Applications/credsd-app.app`).
+
+### Trust a release
+
+To trust a release, check two things. First, the tag is signed with one of the SSH signing keys on
+the owner's GitHub account (`curl -s https://api.github.com/users/Qbandev/ssh_signing_keys`), not
+just with the key in
+[.github/release-signers](https://github.com/Qbandev/credsd-app/blob/main/.github/release-signers),
+which is a convenience copy and not a trust anchor. Second, the zip was built from that tag by the
+release workflow:
+
+```bash
+gh attestation verify credsd-app-vX.Y.Z-macos-arm64.zip -R Qbandev/credsd-app \
+  --source-ref refs/tags/vX.Y.Z \
+  --signer-workflow Qbandev/credsd-app/.github/workflows/release.yml
+```
+
+The exact commands for both checks are in [releasing.md](releasing.md#verify-a-release-users).
 
 ### Just you, or everyone
 
@@ -71,19 +94,22 @@ does, quits any running copy, installs it and opens it:
 To review the UI without opening the app, render every screen (light and dark) into a folder:
 
 ```bash
-./scripts/render-local.sh ./screens          # render all screens
-./scripts/render-local.sh ./screens --docs   # also refresh docs/screenshots/
+./scripts/render-local.sh "$TMPDIR/credsd-screens"          # render all screens
+./scripts/render-local.sh "$TMPDIR/credsd-screens" --docs   # also refresh docs/screenshots/
 ```
 
-Both scripts are macOS-only and write only inside the repository and the folder you give them.
+Both scripts are macOS-only and write only inside the repository and the folder you give them. Point
+that folder outside the repository, so the renders are never committed.
 `scripts/install-check.sh` (macOS CI) tests the Option 1 flow end to end, including that a tampered
 zip is rejected. It cannot test Touch ID, a real sign-in or the menu-bar UI, which need a person at a
 signed-in Mac.
 
 ## Check the tools
 
-`credsd-app doctor` (from a source build) checks `creds` and `aws` and prints every place it looked
-for each one. The rules it uses are in [configuration.md](configuration.md).
+`credsd-app doctor` (from a source build) checks that `creds` is installed and is a supported
+version (0.4.x), that the credsd daemon answers, and that an integration and its credential names
+are configured. It also prints every place it looked for `creds`, where the app is installed and how
+to read the logs. The rules it uses are in [configuration.md](configuration.md).
 
 ## Uninstall
 

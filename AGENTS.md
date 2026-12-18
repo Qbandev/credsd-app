@@ -25,8 +25,9 @@ It is organisation-agnostic: no org, account ID, SSO start URL, role, or profile
 
 ## Docs map
 
-- `README.md` is for people and should read in about a minute: tagline, hero image, highlights, the
-  Agent boundary, install, quick start and a docs table. Put detail in `docs/`, not in the README.
+- `README.md` is for people and should read in about a minute: tagline, hero image, requirements,
+  install, quick start, why and highlights, the Agent boundary, screenshots and a docs table. Put
+  detail in `docs/`, not in the README.
 - The README install block between the `README-INSTALL-COMMANDS` markers must list exactly the
   commands in `scripts/install-check.sh`. `InstallDocsParityTests` compares only the lines inside
   fenced blocks there, so prose around them is free.
