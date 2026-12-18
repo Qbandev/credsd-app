@@ -268,12 +268,19 @@ extension AppModel {
             return
         }
         let takeover = config.defaultTakeover ?? DefaultTakeover(originalDefaultSection: "")
-        let newText = ActiveDefault.deactivate(configText: read.text, takeover: takeover)
-        let base = honestDeactivationMessage()
         let wasPersonal = ActiveDefault.activeTier(in: read.text) == .operator
         let signOut: (() -> Void)? = wasPersonal ? { [weak self] in
             self?.signOutPersonalInBackground(reason: .deactivated)
         } : nil
+        let newText: String
+        do {
+            newText = try ActiveDefault.deactivate(configText: read.text, takeover: takeover)
+        } catch {
+            note("Could not update ~/.aws/config: \(error)", isError: true)
+            if !automatic { signOut?() }
+            return
+        }
+        let base = honestDeactivationMessage()
         writeConfig(newText, expectedHash: read.hash, persist: nil,
                     validation: .notWorseThan(previous: read.text),
                     successNote: reason.map { "\($0) \(base)" } ?? base,
@@ -394,8 +401,8 @@ extension AppModel {
         guard ActiveDefault.isOwned(configText: read.text),
               ActiveDefault.activeProfileName(in: read.text) != nil else { return false }
         let takeover = config.defaultTakeover ?? DefaultTakeover(originalDefaultSection: "")
-        let newText = ActiveDefault.deactivate(configText: read.text, takeover: takeover)
         do {
+            let newText = try ActiveDefault.deactivate(configText: read.text, takeover: takeover)
             // emptying [default] must not be blocked by a user's unrelated parse error elsewhere
             // in the file, so validate that this write introduces no NEW error, not the whole file.
             try AWSConfigFile.safeWrite(newContents: newText, to: AWSConfigFile.configURL(),
