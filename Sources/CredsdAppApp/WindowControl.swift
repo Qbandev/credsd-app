@@ -46,20 +46,20 @@ enum MenuBarPanel {
     }
 }
 
-/// Tags the hosting NSWindow with `identifier` as soon as the view joins it, so the window can be
-/// found by identifier (a reopen bringing it to the front, Settings finding its own window).
-struct WindowIdentifierTag: NSViewRepresentable {
-    let identifier: String
-    func makeNSView(context: Context) -> NSView { TagView(windowIdentifier: identifier) }
+/// Hands over the hosting NSWindow as soon as the view joins it: the review and setup windows tag it
+/// with their scene id so a reopen can find them, and Settings records its window.
+struct WindowReader: NSViewRepresentable {
+    let onWindow: (NSWindow) -> Void
+    func makeNSView(context: Context) -> NSView { ReaderView(onWindow: onWindow) }
     func updateNSView(_ nsView: NSView, context: Context) {}
 
-    final class TagView: NSView {
-        let windowIdentifier: String
-        init(windowIdentifier: String) { self.windowIdentifier = windowIdentifier; super.init(frame: .zero) }
+    final class ReaderView: NSView {
+        let onWindow: (NSWindow) -> Void
+        init(onWindow: @escaping (NSWindow) -> Void) { self.onWindow = onWindow; super.init(frame: .zero) }
         required init?(coder: NSCoder) { nil }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            window?.identifier = NSUserInterfaceItemIdentifier(windowIdentifier)
+            if let window { onWindow(window) }
         }
     }
 }
@@ -120,7 +120,17 @@ enum DockWindowCounter {
 /// appeared to do nothing. We become a `.regular` app while Settings is open so the window
 /// can own the foreground, bring it to the front explicitly, and restore the Dock policy on close.
 enum SettingsPresenter {
-    static let identifier = "credsd-app.settings"
+    /// The Settings scene window, recorded by SettingsView (SwiftUI's own identifier on it is left
+    /// alone). Never "the first titled window", which could be the main, review or setup window.
+    @MainActor private static weak var window: NSWindow?
+
+    /// Called when SettingsView joins its window. A new window may not exist yet when `open` looks
+    /// for it on the next run-loop turn, so it is brought forward here.
+    @MainActor
+    static func adopt(_ newWindow: NSWindow) {
+        window = newWindow
+        bringToFront(newWindow)
+    }
 
     @MainActor
     static func open(openSettings: () -> Void) {
@@ -137,13 +147,18 @@ enum SettingsPresenter {
         DockPolicy.apply(regular: true)
         openSettings()
         NSApp.activate(ignoringOtherApps: true)
-        // The Settings window is created asynchronously by the Settings scene; grab it on the next
-        // run-loop turn, pull it to the front, and watch for its close to restore the Dock policy.
+        // An already open Settings window is pulled to the front on the next run-loop turn; a new
+        // one is brought forward by `adopt` when it is built. A closed window is never re-shown.
         DispatchQueue.main.async {
-            guard let settings = settingsWindow() else { return }
-            settings.makeKeyAndOrderFront(nil)
-            settings.orderFrontRegardless()
+            guard let settings = window, settings.isVisible else { return }
+            bringToFront(settings)
         }
+    }
+
+    @MainActor
+    private static func bringToFront(_ settings: NSWindow) {
+        settings.makeKeyAndOrderFront(nil)
+        settings.orderFrontRegardless()
     }
 
     /// open Settings from the macOS app menu's "Settings…" command (and ⌘,). A `.commands`
@@ -156,12 +171,6 @@ enum SettingsPresenter {
         open {
             NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
         }
-    }
-
-    /// The Settings scene window, tagged by SettingsView. Matching on the tag, not on "the first
-    /// titled window", keeps an open main, review or setup window from being brought forward instead.
-    private static func settingsWindow() -> NSWindow? {
-        NSApp.windows.first { $0.identifier?.rawValue == identifier }
     }
 }
 #endif

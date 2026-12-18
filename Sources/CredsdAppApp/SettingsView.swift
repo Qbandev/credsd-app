@@ -24,7 +24,7 @@ struct SettingsView: View {
         }
         .frame(width: 580, height: 560)
         #if canImport(AppKit)
-        .background { if !PanelRenderMode.isSnapshot { WindowIdentifierTag(identifier: SettingsPresenter.identifier) } }
+        .background { if !PanelRenderMode.isSnapshot { WindowReader { SettingsPresenter.adopt($0) } } }
         #endif
     }
 }

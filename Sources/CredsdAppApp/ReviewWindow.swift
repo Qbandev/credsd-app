@@ -29,7 +29,7 @@ struct ReviewWindowView: View {
         #if canImport(AppKit)
         // The window-tagging NSViewRepresentable draws as an opaque placeholder under ImageRenderer,
         // so attach it only in the real app.
-        .background { if !PanelRenderMode.isSnapshot { WindowIdentifierTag(identifier: StandaloneReviewWindow.identifier) } }
+        .background { if !PanelRenderMode.isSnapshot { WindowReader { $0.identifier = NSUserInterfaceItemIdentifier(StandaloneReviewWindow.identifier) } } }
         .onExitCommand { closeWindow() }
         .onDisappear { model.dismissReview() }
         // a discovery that ends without a result (sign in first, daemon error) has nothing to show:

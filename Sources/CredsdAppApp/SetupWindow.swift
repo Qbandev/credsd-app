@@ -16,7 +16,7 @@ struct SetupWindowView: View {
             .frame(width: 460, alignment: .leading)
             .frame(minHeight: 320, alignment: .top)
         #if canImport(AppKit)
-            .background { if !PanelRenderMode.isSnapshot { WindowIdentifierTag(identifier: SetupWindow.identifier) } }
+            .background { if !PanelRenderMode.isSnapshot { WindowReader { $0.identifier = NSUserInterfaceItemIdentifier(SetupWindow.identifier) } } }
         #endif
     }
 }
