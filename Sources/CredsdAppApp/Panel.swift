@@ -175,6 +175,9 @@ struct PanelContent: View {
             if state.isFirstRun {
                 PanelFirstRunPrompt(openSetup: openSetup)
             } else if state.isEmpty {
+                // discovery needs a credsd sign-in, so the empty state carries the Sign in buttons
+                PanelTierCards(onGate: { activeGate = $0 })
+                if model.isSigningIn { PanelDeviceCodeBanner() }
                 PanelEmptyState(onUpdate: onUpdate)
             } else {
                 PanelTierCards(onGate: { activeGate = $0 })

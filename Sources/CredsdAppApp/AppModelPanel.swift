@@ -103,10 +103,11 @@ extension AppModel {
         return nil
     }
 
-    /// Dismisses the review window's state: clears a finished write's Done and, if a discovery is
-    /// still running, cancels it (which writes nothing).
+    /// Dismisses the review window's state: clears a finished write's Done and unwritten results, and,
+    /// if a discovery is still running, cancels it (which writes nothing).
     func dismissReview() {
         lastWriteAddedCount = nil
+        roleRefreshPreview = nil
         if isDiscoveringRoles { cancelDiscovery() }
     }
 

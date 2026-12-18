@@ -175,10 +175,11 @@ struct FirstRunView: View {
     }
 
     /// Opens the standalone review window (discovery progress → results) and closes the setup window
-    /// behind it, so the new user lands on the first Update account list.
+    /// behind it, so the new user lands on the first Update account list. Without a session no
+    /// discovery started, so only the setup window closes and the panel's Sign in buttons take over.
     private func startReviewAfterSetup() {
         #if canImport(AppKit)
-        openWindow(id: StandaloneReviewWindow.identifier)
+        if model.reviewPhase != nil { openWindow(id: StandaloneReviewWindow.identifier) }
         dismissWindow(id: SetupWindow.identifier)
         #endif
     }

@@ -145,7 +145,7 @@ public enum UIText {
     // MARK: Empty state
     public enum Empty {
         public static let title = "No accounts yet"
-        public static let body = "Sign in to Agent or Personal, then find the AWS accounts and roles you can use."
+        public static let body = "Sign in above and credsd-app finds the AWS accounts and roles you can use. Already signed in? Press Find my accounts."
         public static let findMyAccounts = "Find my accounts"
     }
 
@@ -339,7 +339,7 @@ public enum UIText {
             public static let reviewReady = "Ready to finish."
             public static let integrationRow = "Integration"
             // plain language that matches the panel's "Find my accounts".
-            public static let saveSummary = "Save keeps these settings on this Mac, then reads your accounts from credsd. Sign in to Agent or Personal first."
+            public static let saveSummary = "Save keeps these settings on this Mac. If you are already signed in to Agent or Personal, it then reads your accounts from credsd. If not, sign in from the menu bar panel and credsd-app finds them."
 
             public static let back = "Back"
             public static let next = "Next"

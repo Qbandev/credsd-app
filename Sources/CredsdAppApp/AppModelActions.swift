@@ -182,6 +182,13 @@ extension AppModel {
                     }
                     if pinBoundaryAfter { self.pinAgentBoundary(credential: credential, acceptedChange: acceptedBoundaryChange) }
                     self.refresh()
+                    // a new user has no profiles yet and signing in is what discovery was waiting for:
+                    // look for the accounts now and show the review. It only reads credsd; nothing is
+                    // written until the user presses Apply in the review.
+                    if self.panelState.isEmpty, self.reviewPhase == nil, let integration = self.config.integration {
+                        self.runRoleRefresh(integration: integration)
+                        self.openWindowByID?(StandaloneReviewWindow.identifier)
+                    }
                     // if this sign-in was started to activate a row, activate it now.
                     if let intent = self.pendingActivateAfterSignIn, intent.tier == signedInTier {
                         self.pendingActivateAfterSignIn = nil
@@ -434,10 +441,15 @@ extension AppModel {
         let errors = IntegrationValidation.validate(draft)
         guard errors.isEmpty else { return errors }
         applyIntegration(draft)
-        // Start discovery directly: clicking "Save and Update account list" IS the consent, exactly
-        // like the panel's Update account list, which also calls `runRoleRefresh` directly. The view
-        // opens the review window to show progress.
-        runRoleRefresh(integration: draft)
+        // Start discovery directly when a tier is already signed in: clicking "Save and Update account
+        // list" IS the consent, exactly like the panel's Update account list, which also calls
+        // `runRoleRefresh` directly. The view opens the review window to show progress. With no
+        // session there is nothing to list, so the user lands on the empty panel, whose Sign in
+        // buttons start the discovery themselves once the sign-in completes. The check reads the
+        // `creds list` sessions by the draft's credential names, because `readOnlySignedIn` and
+        // `operatorSignedIn` are false until an integration exists.
+        let tierNames = [draft.readOnlyTier.resolvedName, draft.operatorTier.resolvedName].compactMap { $0 }
+        if tierNames.contains(where: { sessionStatuses[$0]?.isSignedIn ?? false }) { runRoleRefresh(integration: draft) }
         return []
     }
 

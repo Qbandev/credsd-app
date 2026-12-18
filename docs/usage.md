@@ -63,9 +63,10 @@ Until an integration is set up, the panel shows a stepped wizard with **Back** a
    profiles use.
 3. **Credentials.** Pick the credsd credential for each tier. The suggestion comes from each
    credential's `identity_type`. At least one tier is required.
-4. **Review.** **Save and find my accounts** saves the settings and runs the first Update account
-   list (sign in first, or click **Find my accounts** after you do). You can change everything later
-   in **Settings → Integration**.
+4. **Review.** **Save and find my accounts** saves the settings and, if you are signed in, runs the
+   first Update account list. If not, use **Sign in** on the panel's Agent or Personal card and the
+   first Update account list runs when it completes (or click **Find my accounts** if you were
+   already signed in). You can change everything later in **Settings → Profiles**.
 
 Profiles you wrote by hand in `~/.aws/config` show up below the portal accounts, read-only and
 labeled. The app never signs in or writes to them.

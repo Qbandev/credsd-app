@@ -29,6 +29,11 @@ struct ReviewWindowView: View {
         .background { if !PanelRenderMode.isSnapshot { ReviewWindowConfigurator() } }
         .onExitCommand { closeWindow() }
         .onDisappear { model.dismissReview() }
+        // a discovery that ends without a result (sign in first, daemon error) has nothing to show:
+        // the reason is in the panel's banner, so close the window instead of leaving a spinner.
+        // onAppear covers a run that ended before the window first drew.
+        .onChange(of: model.reviewPhase == nil) { _, idle in if idle { closeWindow() } }
+        .onAppear { if model.reviewPhase == nil { closeWindow() } }
         #endif
     }
 

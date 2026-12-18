@@ -82,10 +82,12 @@ Qbandev/credsd-app/.github/workflows/release.yml`). The exact commands are in
 ## Quick start
 
 1. **Open credsd-app.** A short wizard checks that `creds` is installed, asks for a display name and
-   your default region, and picks your Agent and Personal credsd credentials. It ends by reading your
-   accounts and roles from credsd into `~/.aws/config`. That read never signs you in, so if you are
-   not signed in yet, sign in (step 2) and click **Find my accounts**.
-2. **Sign in.** Expand an account and click **Agent** or **Personal** on a role. Confirm with Touch ID.
+   your default region, and picks your Agent and Personal credsd credentials. If you are already signed
+   in, it ends by reading your accounts and roles from credsd into `~/.aws/config`. If not, the menu
+   bar panel shows **Sign in** for Agent and Personal, and credsd-app finds your accounts as soon as
+   one sign-in completes.
+2. **Sign in.** Click **Sign in** on the Agent or Personal card, or expand an account and click
+   **Agent** or **Personal** on a role. Confirm with Touch ID. Your browser opens the AWS page.
 3. **Use it.** Copy the profile it shows:
 
    ```bash
