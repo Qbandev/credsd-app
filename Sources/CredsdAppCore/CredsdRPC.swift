@@ -187,7 +187,7 @@ public struct UnixSocketTransport: CredsdTransport {
         let deadline = Date().addingTimeInterval(timeout)
         let descriptor = try connectedSocket(timeout: timeout)
         defer { close(descriptor) }
-        try writeAll(line + Data([0x0A]), on: descriptor)
+        try writeAll(line + Data([0x0A]), on: descriptor, deadline: deadline)
         return try readLine(from: descriptor, deadline: deadline)
     }
 
@@ -235,7 +235,7 @@ public struct UnixSocketTransport: CredsdTransport {
         return descriptor
     }
 
-    private func writeAll(_ data: Data, on descriptor: Int32) throws {
+    private func writeAll(_ data: Data, on descriptor: Int32, deadline: Date) throws {
         #if canImport(Darwin)
         let flags: Int32 = 0
         #else
@@ -244,6 +244,10 @@ public struct UnixSocketTransport: CredsdTransport {
         var sent = 0
         try data.withUnsafeBytes { buffer in
             while sent < data.count {
+                let left = deadline.timeIntervalSinceNow
+                if left <= 0 { throw CredsdSocketError.timedOut }
+                // like the read, each send waits only for what is left of the one deadline
+                Self.setTimeout(SO_SNDTIMEO, left, on: descriptor)
                 let count = send(descriptor, buffer.baseAddress! + sent, data.count - sent, flags)
                 if count < 0 {
                     throw errno == EAGAIN || errno == EWOULDBLOCK ? CredsdSocketError.timedOut
