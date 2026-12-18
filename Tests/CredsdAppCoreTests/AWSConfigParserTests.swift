@@ -35,7 +35,7 @@ final class AWSConfigParserTests: XCTestCase {
         let integration = Integration(
             displayName: "Test",
             defaultRegion: "us-east-2",
-            readOnlyTier: CredentialTierConfig(credentialName: "agent"),
+            agentTier: CredentialTierConfig(credentialName: "agent"),
             operatorTier: CredentialTierConfig(credentialName: "operator")
         )
         return AppConfig(integration: integration)
@@ -44,7 +44,7 @@ final class AWSConfigParserTests: XCTestCase {
     func testTierClassification() {
         let classified = ProfileGrouping.classify(AWSConfigParser.parse(sample), config: config())
         XCTAssertEqual(classified.first { $0.profile.name == "alpha-admin" }?.tier, .operator)
-        XCTAssertEqual(classified.first { $0.profile.name == "alpha-admin-ro" }?.tier, .readOnly)
+        XCTAssertEqual(classified.first { $0.profile.name == "alpha-admin-ro" }?.tier, .agent)
     }
 
     // the shared INIHeader parser matches configparser's greedy `[(.+)]`, so the header runs to

@@ -130,13 +130,13 @@ final class SafetyAndValidationTests: XCTestCase {
     func testRefusesSameCredentialNameForBothTiers() {
         let shared = Integration(
             displayName: "Acme", defaultRegion: "us-east-1",
-            readOnlyTier: CredentialTierConfig(credentialName: "same"),
+            agentTier: CredentialTierConfig(credentialName: "same"),
             operatorTier: CredentialTierConfig(credentialName: "same"))
         XCTAssertTrue(IntegrationValidation.validate(shared).contains(.duplicateCredentialName("same")))
 
         let distinct = Integration(
             displayName: "Acme", defaultRegion: "us-east-1",
-            readOnlyTier: CredentialTierConfig(credentialName: "agent"),
+            agentTier: CredentialTierConfig(credentialName: "agent"),
             operatorTier: CredentialTierConfig(credentialName: "operator"))
         XCTAssertFalse(IntegrationValidation.validate(distinct).contains {
             if case .duplicateCredentialName = $0 { return true } else { return false }
@@ -149,15 +149,15 @@ final class SafetyAndValidationTests: XCTestCase {
             Integration(displayName: "Acme Corp", defaultRegion: ""))
         XCTAssertEqual(blank.defaultRegion, "", "the default region is required, so it is never invented")
         XCTAssertTrue(IntegrationValidation.validate(blank).contains(.invalidDefaultRegion))
-        XCTAssertEqual(blank.readOnlyTier.resolvedName, "agent")
+        XCTAssertEqual(blank.agentTier.resolvedName, "agent")
         XCTAssertEqual(blank.operatorTier.resolvedName, "operator")
 
         let typed = IntegrationValidation.applyDefaults(
             Integration(displayName: "Acme Corp", defaultRegion: "eu-west-1",
-                        readOnlyTier: CredentialTierConfig(credentialName: "ro"),
+                        agentTier: CredentialTierConfig(credentialName: "ro"),
                         operatorTier: CredentialTierConfig(credentialName: "op")))
         XCTAssertEqual(typed.defaultRegion, "eu-west-1", "a typed default region is kept")
-        XCTAssertEqual(typed.readOnlyTier.resolvedName, "ro")
+        XCTAssertEqual(typed.agentTier.resolvedName, "ro")
         XCTAssertEqual(typed.operatorTier.resolvedName, "op")
     }
 }

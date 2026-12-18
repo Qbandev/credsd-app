@@ -26,7 +26,7 @@ extension AppModel {
     func activeProfileInfo(for profileName: String) -> (tier: CredentialTier, account: String, role: String)? {
         for group in accountGroups {
             for role in group.roles {
-                if role.readOnlyProfileName == profileName { return (.readOnly, group.accountDisplayName, role.roleName) }
+                if role.agentProfileName == profileName { return (.agent, group.accountDisplayName, role.roleName) }
                 if role.operatorProfileName == profileName { return (.operator, group.accountDisplayName, role.roleName) }
             }
         }
@@ -40,7 +40,7 @@ extension AppModel {
         guard let info = activeProfileInfo(for: name) else {
             return UIText.ActiveProfile.headerUnknown(name)
         }
-        let tierLabel = info.tier == .readOnly ? TierLabel.agent : TierLabel.operator
+        let tierLabel = info.tier == .agent ? TierLabel.agent : TierLabel.operator
         return UIText.ActiveProfile.header(role: info.role, account: info.account, tier: tierLabel)
     }
 
@@ -77,13 +77,13 @@ extension AppModel {
         // a row click must never silently accept a changed Agent boundary — that is only ever
         // accepted through the explicit Agent sign-in. Refuse Agent activation while the boundary is
         // in the changed state so the user reviews it in Settings first.
-        if tier == .readOnly, agentBoundaryStatus == .changed {
+        if tier == .agent, agentBoundaryStatus == .changed {
             note(UIText.ActiveProfile.agentBoundaryChangedBlocksActivation, isError: true)
             return
         }
         // treat an unknown status as signed-in (don't force a sign-in on a transient or
         // daemon-unreachable read), matching the auto-deactivate rule.
-        let status = tier == .readOnly ? readOnlyStatus : operatorStatus
+        let status = tier == .agent ? agentStatus : operatorStatus
         let needsSignIn = !(status.isSignedIn || status == .unknown)
 
         if needsSignIn {
@@ -91,14 +91,14 @@ extension AppModel {
             // per-tier SIGN-IN gate (Touch ID) — not the one-click activate-default gate. For Agent it
             // must NOT auto-accept or re-pin a changed boundary: that is only ever accepted through the
             // explicit Agent sign-in, never as a side effect of clicking a row to activate.
-            let signInAction: PrivilegedAction = tier == .readOnly
+            let signInAction: PrivilegedAction = tier == .agent
                 ? .agentSignIn(target: "\(accountName) / \(roleName)",
                                boundaryChanged: agentBoundaryStatus == .changed)
                 : .operatorSignIn(account: accountName, role: roleName, isProduction: isProduction)
             let perform: () -> Void = { [weak self] in
                 guard let self else { return }
                 let intent = ActivationIntent(profileName: profileName, tier: tier, region: region)
-                if tier == .readOnly { self.activateAgent(acceptBoundaryChange: false, activateAfter: intent) }
+                if tier == .agent { self.activateAgent(acceptBoundaryChange: false, activateAfter: intent) }
                 else { self.activatePersonal(activateAfter: intent) }
             }
             // the per-tier sign-in gate's own text speaks only of signing in, but this click will
@@ -141,7 +141,7 @@ extension AppModel {
             return nil
         }
         let derived: CredentialTier?
-        if parsed.credential == readOnlyCredentialName { derived = .readOnly }
+        if parsed.credential == agentCredentialName { derived = .agent }
         else if parsed.credential == operatorCredentialName { derived = .operator }
         else { derived = nil }
         guard let derived, derived == expected else { return nil }
@@ -385,7 +385,7 @@ extension AppModel {
         // hand-removed row); fall back to the row's tier when the block predates the marker.
         let recordedTier = readConfig(noteFailure: false).flatMap { ActiveDefault.activeTier(in: $0.text) }
         guard let tier = recordedTier ?? activeProfileInfo(for: name)?.tier else { return }
-        let status = tier == .readOnly ? readOnlyStatus : operatorStatus
+        let status = tier == .agent ? agentStatus : operatorStatus
         // Keep it active while usable (active/expiring) or while the status is unknown (don't act on
         // a transient read); otherwise the session is gone, so deactivate.
         if status.isSignedIn || status == .unknown { return }

@@ -51,12 +51,12 @@ final class CredsListParserTests: XCTestCase {
         // StatusBuilder maps a managed credential's session to its tier's signed-in flag.
         let integration = Integration(
             displayName: "Org", defaultRegion: "us-east-1",
-            readOnlyTier: CredentialTierConfig(credentialName: "agent"),
+            agentTier: CredentialTierConfig(credentialName: "agent"),
             operatorTier: CredentialTierConfig(credentialName: "operator"))
         let snapshot = StatusBuilder.build(config: AppConfig(integration: integration),
                                            sessions: [CredentialSession(name: "operator", status: .active)])
         XCTAssertTrue(snapshot.operatorSignedIn)
-        XCTAssertFalse(snapshot.readOnlySignedIn)
+        XCTAssertFalse(snapshot.agentSignedIn)
 
         // tierStatus returns the most-usable session status so the card can show expiring/expired.
         let config = AppConfig(integration: integration)
@@ -65,6 +65,6 @@ final class CredsListParserTests: XCTestCase {
         XCTAssertEqual(StatusBuilder.tierStatus(config: config,
             sessions: [CredentialSession(name: "operator", status: .expiring)], tier: .operator), .expiring)
         // No session for the Agent tier → noSession (signed out).
-        XCTAssertEqual(StatusBuilder.tierStatus(config: config, sessions: [], tier: .readOnly), .noSession)
+        XCTAssertEqual(StatusBuilder.tierStatus(config: config, sessions: [], tier: .agent), .noSession)
     }
 }

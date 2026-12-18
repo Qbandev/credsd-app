@@ -396,7 +396,7 @@ public enum ManagedProfileGenerator {
     }
 
     /// The profiles for a single account/role pair: one per configured tier in `tiers` (read-only, operator).
-    /// The read-only profile name gets a `-ro` suffix. Validates the account id, role and credential
+    /// The Agent profile name gets a `-ro` suffix. Validates the account id, role and credential
     /// names before rendering, dedupes names against `usedNames`, and throws on any invalid value so
     /// the caller can skip and report it. The `credential_process` line always comes from the one
     /// `CredentialProcessLine.build`.
@@ -419,8 +419,8 @@ public enum ManagedProfileGenerator {
                                     accountID: accountID, role: role, integration: integration,
                                     credsGetPath: credsGetPath, usedNames: &usedNames))
         }
-        if tiers.contains(.readOnly), let ro = integration.readOnlyTier.resolvedName {
-            result.append(try make(tier: .readOnly, credential: ro, base: base, suffix: "ro",
+        if tiers.contains(.agent), let ro = integration.agentTier.resolvedName {
+            result.append(try make(tier: .agent, credential: ro, base: base, suffix: "ro",
                                     accountID: accountID, role: role, integration: integration,
                                     credsGetPath: credsGetPath, usedNames: &usedNames))
         }

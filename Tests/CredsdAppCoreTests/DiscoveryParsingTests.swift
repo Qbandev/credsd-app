@@ -6,7 +6,7 @@ final class DiscoveryParsingTests: XCTestCase {
         Integration(
             displayName: "Org",
             defaultRegion: "us-east-2",
-            readOnlyTier: CredentialTierConfig(credentialName: "agent"),
+            agentTier: CredentialTierConfig(credentialName: "agent"),
             operatorTier: CredentialTierConfig(credentialName: "operator")
         )
     }
@@ -28,7 +28,7 @@ final class DiscoveryParsingTests: XCTestCase {
         )
         XCTAssertEqual(profiles.count, 2)
         let op = profiles.first { $0.tier == .operator }
-        let ro = profiles.first { $0.tier == .readOnly }
+        let ro = profiles.first { $0.tier == .agent }
         XCTAssertEqual(op?.name, "alpha-admin")
         XCTAssertEqual(ro?.name, "alpha-admin-ro")
         XCTAssertTrue(op?.text.contains("--credential operator --account 123456789012 --role Admin --format credential-process") ?? false)

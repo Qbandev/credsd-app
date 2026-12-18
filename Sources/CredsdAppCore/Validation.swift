@@ -127,7 +127,7 @@ public enum IntegrationValidation {
         // The id is written into the managed-block marker, so it must be launch-safe.
         if !ProfileNameValidator.isValid(integration.id) { errors.append(.invalidID) }
         if !isValidRegion(integration.defaultRegion) { errors.append(.invalidDefaultRegion) }
-        let tierNames = [integration.readOnlyTier, integration.operatorTier].compactMap(\.resolvedName)
+        let tierNames = [integration.agentTier, integration.operatorTier].compactMap(\.resolvedName)
         for name in tierNames where !ConfigValueValidator.isValidCredentialName(name) {
             errors.append(.invalidCredentialName(name))
         }
@@ -136,7 +136,7 @@ public enum IntegrationValidation {
         for name in tierNames where !seen.insert(name).inserted {
             errors.append(.duplicateCredentialName(name))
         }
-        if !integration.readOnlyTier.isUsed && !integration.operatorTier.isUsed {
+        if !integration.agentTier.isUsed && !integration.operatorTier.isUsed {
             errors.append(.noTierConfigured)
         }
         return errors
@@ -163,8 +163,8 @@ public enum IntegrationValidation {
     /// default; it is required.
     public static func applyDefaults(_ integration: Integration) -> Integration {
         var result = integration
-        if result.readOnlyTier.resolvedName == nil {
-            result.readOnlyTier = CredentialTierConfig(credentialName: defaultAgentCredentialName)
+        if result.agentTier.resolvedName == nil {
+            result.agentTier = CredentialTierConfig(credentialName: defaultAgentCredentialName)
         }
         if result.operatorTier.resolvedName == nil {
             result.operatorTier = CredentialTierConfig(credentialName: defaultOperatorCredentialName)

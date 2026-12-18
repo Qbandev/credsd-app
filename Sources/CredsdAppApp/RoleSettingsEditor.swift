@@ -18,8 +18,8 @@ struct RoleSettingsEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(UIText.ProfileEditor.title(role.roleName)).font(.headline)
-            if role.readOnlyProfileName != nil {
-                field(UIText.ProfileEditor.agentName, text: $agentName, placeholder: role.readOnlyProfileName ?? "")
+            if role.agentProfileName != nil {
+                field(UIText.ProfileEditor.agentName, text: $agentName, placeholder: role.agentProfileName ?? "")
             }
             if role.operatorProfileName != nil {
                 field(UIText.ProfileEditor.personalName, text: $personalName, placeholder: role.operatorProfileName ?? "")
@@ -50,7 +50,7 @@ struct RoleSettingsEditor: View {
     }
 
     private func seed() {
-        let agent = model.profileOverride(accountID: accountID, roleName: role.roleName, tier: .readOnly)
+        let agent = model.profileOverride(accountID: accountID, roleName: role.roleName, tier: .agent)
         let personal = model.profileOverride(accountID: accountID, roleName: role.roleName, tier: .operator)
         agentName = agent.profileName ?? ""
         personalName = personal.profileName ?? ""

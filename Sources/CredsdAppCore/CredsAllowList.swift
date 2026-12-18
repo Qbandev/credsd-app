@@ -56,7 +56,7 @@ public struct CredsAllowList: Sendable, Equatable {
     public func identityType(_ credential: String) -> String? { identityTypesByCredential[credential] }
 
     /// + a clear notice when the credential's identity contradicts the tier it is
-    /// configured as — the Agent (read-only) tier must be an `agent` identity, and a non-Agent
+    /// configured as — the Agent tier must be an `agent` identity, and a non-Agent
     /// (Personal) tier must NOT be. credsd writes `identity_type = "agent"` only for agent
     /// credentials and OMITS the key for human ones (upstream `credentials.rs`), so a credential
     /// whose table is cleanly readable but declares no `identity_type` is a human (non-agent).

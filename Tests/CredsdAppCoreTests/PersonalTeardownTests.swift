@@ -3,11 +3,11 @@ import XCTest
 
 final class PersonalTeardownTests: XCTestCase {
     func testSwitchTable() {
-        XCTAssertTrue(PersonalTeardown.shouldSignOutOnSwitch(from: .operator, to: .readOnly))
+        XCTAssertTrue(PersonalTeardown.shouldSignOutOnSwitch(from: .operator, to: .agent))
         XCTAssertFalse(PersonalTeardown.shouldSignOutOnSwitch(from: .operator, to: .operator))
-        XCTAssertFalse(PersonalTeardown.shouldSignOutOnSwitch(from: .readOnly, to: .readOnly))
-        XCTAssertFalse(PersonalTeardown.shouldSignOutOnSwitch(from: .readOnly, to: .operator))
-        XCTAssertFalse(PersonalTeardown.shouldSignOutOnSwitch(from: nil, to: .readOnly))
+        XCTAssertFalse(PersonalTeardown.shouldSignOutOnSwitch(from: .agent, to: .agent))
+        XCTAssertFalse(PersonalTeardown.shouldSignOutOnSwitch(from: .agent, to: .operator))
+        XCTAssertFalse(PersonalTeardown.shouldSignOutOnSwitch(from: nil, to: .agent))
         XCTAssertFalse(PersonalTeardown.shouldSignOutOnSwitch(from: nil, to: .operator))
     }
 

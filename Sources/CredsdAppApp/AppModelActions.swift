@@ -44,7 +44,7 @@ extension AppModel {
         refresh()
     }
 
-    var readOnlyCredentialName: String? { config.integration?.readOnlyTier.resolvedName }
+    var agentCredentialName: String? { config.integration?.agentTier.resolvedName }
     var operatorCredentialName: String? { config.integration?.operatorTier.resolvedName }
     var anyProductionMarked: Bool { !(config.integration?.productionAccountIDs.isEmpty ?? true) }
 
@@ -109,7 +109,7 @@ extension AppModel {
         isSigningIn = true
         // remember which tier is signing in so only that card shows the signing-in state and
         // the single Cancel. Derived from the credential name the tiers resolve to.
-        signingInTier = credential == operatorCredentialName ? .operator : .readOnly
+        signingInTier = credential == operatorCredentialName ? .operator : .agent
         loginWasCanceled = false
         let login = CredsLogin(credsPath: credsPath, credential: credential)
         activeLogin = login
@@ -150,7 +150,7 @@ extension AppModel {
                 self.busyMessage = nil
                 // the tier that just finished signing in, used to match a pending
                 // sign-in-then-activate intent to the right credential.
-                let signedInTier: CredentialTier = credential == self.operatorCredentialName ? .operator : .readOnly
+                let signedInTier: CredentialTier = credential == self.operatorCredentialName ? .operator : .agent
                 if self.loginWasCanceled {
                     self.loginWasCanceled = false
                     // A canceled sign-in must leave nothing active: drop any pending activation.
@@ -235,12 +235,12 @@ extension AppModel {
 
     // MARK: - per-role Agent / Personal
 
-    /// 'Agent' signs in the read-only credential (Touch ID only, gated in the view).
+    /// 'Agent' signs in the Agent credential (Touch ID only, gated in the view).
     /// `acceptBoundaryChange` is passed by the caller: the explicit Agent sign-in passes it from the
     /// gate the user confirmed, while the activate-to-sign-in path passes false so clicking a row
     /// to activate never silently re-pins a changed boundary.
     func activateAgent(acceptBoundaryChange: Bool, activateAfter: ActivationIntent? = nil) {
-        guard let credential = readOnlyCredentialName else {
+        guard let credential = agentCredentialName else {
             note("No Agent credential is configured. Add one in Settings.", isError: true); return
         }
         signInCredential(credential: credential, pinBoundaryAfter: true,
@@ -258,7 +258,7 @@ extension AppModel {
     // MARK: - Sign out (gated in the view)
 
     func signOutAgent() {
-        guard let credential = readOnlyCredentialName else { return }
+        guard let credential = agentCredentialName else { return }
         logoutCredential(credential: credential, success: "\(TierLabel.agent) signed out.", failure: "Sign-out failed for \(credential)")
     }
 
@@ -352,7 +352,7 @@ extension AppModel {
         var names = Set<String>()
         for group in accountGroups {
             for role in group.roles {
-                if let name = role.readOnlyProfileName { names.insert(name) }
+                if let name = role.agentProfileName { names.insert(name) }
                 if let name = role.operatorProfileName { names.insert(name) }
             }
         }
@@ -366,18 +366,18 @@ extension AppModel {
     func saveRoleOverrides(accountID: String, role: RoleEntry, agentName: String, personalName: String,
                            region: String) -> [ProfileOverrideValidation.FieldError] {
         guard var integration = config.integration else { return [] }
-        let hasAgent = role.readOnlyProfileName != nil
+        let hasAgent = role.agentProfileName != nil
         let hasPersonal = role.operatorProfileName != nil
         let errors = ProfileOverrideValidation.validateRole(
             agentName: hasAgent ? agentName : nil, personalName: hasPersonal ? personalName : nil, region: region,
             allNames: allManagedProfileNames(),
-            rowNames: Set([role.readOnlyProfileName, role.operatorProfileName].compactMap { $0 }))
+            rowNames: Set([role.agentProfileName, role.operatorProfileName].compactMap { $0 }))
         guard errors.isEmpty else { return errors }
         func trimmed(_ text: String) -> String? {
             let value = text.trimmingCharacters(in: .whitespaces)
             return value.isEmpty ? nil : value
         }
-        for (tier, name, present) in [(CredentialTier.readOnly, agentName, hasAgent), (.operator, personalName, hasPersonal)] where present {
+        for (tier, name, present) in [(CredentialTier.agent, agentName, hasAgent), (.operator, personalName, hasPersonal)] where present {
             let key = Integration.profileOverrideKey(accountID: accountID, roleName: role.roleName, tier: tier)
             let override = ProfileOverride(profileName: trimmed(name), region: trimmed(region))
             integration.profileOverrides[key] = override.isEmpty ? nil : override
@@ -408,7 +408,7 @@ extension AppModel {
         draft.displayName = state.displayName
         draft.defaultRegion = state.defaultRegion
         if !state.agentCredentialName.isEmpty {
-            draft.readOnlyTier = CredentialTierConfig(credentialName: state.agentCredentialName)
+            draft.agentTier = CredentialTierConfig(credentialName: state.agentCredentialName)
         }
         if !state.personalCredentialName.isEmpty {
             draft.operatorTier = CredentialTierConfig(credentialName: state.personalCredentialName)
@@ -422,9 +422,9 @@ extension AppModel {
         // `runRoleRefresh` directly. The view opens the review window to show progress. With no
         // session there is nothing to list, so the user lands on the empty panel, whose Sign in
         // buttons start the discovery themselves once the sign-in completes. The check reads the
-        // `creds list` sessions by the draft's credential names, because `readOnlySignedIn` and
+        // `creds list` sessions by the draft's credential names, because `agentSignedIn` and
         // `operatorSignedIn` are false until an integration exists.
-        let tierNames = [draft.readOnlyTier.resolvedName, draft.operatorTier.resolvedName].compactMap { $0 }
+        let tierNames = [draft.agentTier.resolvedName, draft.operatorTier.resolvedName].compactMap { $0 }
         if tierNames.contains(where: { sessionStatuses[$0]?.isSignedIn ?? false }) { runRoleRefresh(integration: draft) }
         return []
     }
@@ -441,7 +441,7 @@ extension AppModel {
     }
 
     private func tierHasProfiles(_ tier: CredentialTier) -> Bool {
-        accountGroups.contains { $0.roles.contains { (tier == .readOnly ? $0.readOnlyProfileName : $0.operatorProfileName) != nil } }
+        accountGroups.contains { $0.roles.contains { (tier == .agent ? $0.agentProfileName : $0.operatorProfileName) != nil } }
     }
 
     func runRoleRefresh(integration: Integration) {

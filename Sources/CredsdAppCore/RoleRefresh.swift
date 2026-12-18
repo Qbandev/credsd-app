@@ -179,7 +179,7 @@ public struct RoleRefreshCoordinator: Sendable {
         // own listing. A tier that is not signed in is not listed and its profiles are left alone.
         var listed: [CredentialTier: [DiscoveredAccount]] = [:]
         var unlisted: [CredentialTier] = []
-        for tier in [CredentialTier.readOnly, .operator] {
+        for tier in [CredentialTier.agent, .operator] {
             guard let credential = integration.credentialName(for: tier) else { continue }
             do {
                 listed[tier] = try discovery.discoverAccounts(credential: credential, control: control)
@@ -191,7 +191,7 @@ public struct RoleRefreshCoordinator: Sendable {
         }
         guard !listed.isEmpty else { throw DiscoveryError.signInRequired(tiers: unlisted) }
         var seen = Set<String>()
-        let accounts = [CredentialTier.readOnly, .operator].flatMap { listed[$0] ?? [] }.filter { seen.insert($0.accountID).inserted }
+        let accounts = [CredentialTier.agent, .operator].flatMap { listed[$0] ?? [] }.filter { seen.insert($0.accountID).inserted }
         // read the config bytes ONCE and hash exactly those bytes, so the preview's hash
         // matches the bytes that were merged, not a second (possibly different) read.
         let existingData = try AWSConfigFile.readIfPresent(configURL)
@@ -207,7 +207,7 @@ public struct RoleRefreshCoordinator: Sendable {
         let existingPairs = ManagedConfigBlock.existingPairs(in: configWithoutOwnBlock)
         // read the per-credential allowed pairs (injected loader; default reads credentials.toml
         // best effort after a version check). Unknown credentials are written as nothing and marked.
-        let allowList = loadAllowList([integration.readOnlyTier.resolvedName, integration.operatorTier.resolvedName].compactMap { $0 })
+        let allowList = loadAllowList([integration.agentTier.resolvedName, integration.operatorTier.resolvedName].compactMap { $0 })
         // The names already in THIS integration's own block before the refresh, so a re-rendered
         // profile that is still discovered can be marked .alreadyManaged (kept, never offered as a
         // new row that could be unticked and deleted).

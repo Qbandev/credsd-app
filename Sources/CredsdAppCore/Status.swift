@@ -3,11 +3,11 @@ import Foundation
 /// A non-secret snapshot of whether each managed tier is signed in, for the panel's per-tier status
 /// dots and the sign-out controls. Signed in = a managed credential of that tier is active/expiring.
 public struct StatusSnapshot: Sendable, Equatable {
-    public let readOnlySignedIn: Bool
+    public let agentSignedIn: Bool
     public let operatorSignedIn: Bool
 
-    public init(readOnlySignedIn: Bool, operatorSignedIn: Bool) {
-        self.readOnlySignedIn = readOnlySignedIn
+    public init(agentSignedIn: Bool, operatorSignedIn: Bool) {
+        self.agentSignedIn = agentSignedIn
         self.operatorSignedIn = operatorSignedIn
     }
 }
@@ -19,7 +19,7 @@ public enum StatusBuilder {
         func signedIn(_ tier: CredentialTier) -> Bool {
             managed.filter { $0.tier == tier }.contains { session($0.name)?.isSignedIn ?? false }
         }
-        return StatusSnapshot(readOnlySignedIn: signedIn(.readOnly), operatorSignedIn: signedIn(.operator))
+        return StatusSnapshot(agentSignedIn: signedIn(.agent), operatorSignedIn: signedIn(.operator))
     }
 
     /// the most-usable session status among a tier's managed credentials, so the tier card can

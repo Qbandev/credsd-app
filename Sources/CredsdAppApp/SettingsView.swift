@@ -125,7 +125,7 @@ struct SettingsProfilesPane: View {
     var body: some View {
         SettingsPane {
             signInCard
-            tierCard(UIText.Settings.Profiles.agentGroup, name: model.readOnlyCredentialName, isAgent: true)
+            tierCard(UIText.Settings.Profiles.agentGroup, name: model.agentCredentialName, isAgent: true)
             tierCard(UIText.Settings.Profiles.personalGroup, name: operatorCredentialName, isAgent: false)
             giveBackCard
             handWrittenCard
@@ -187,7 +187,7 @@ struct SettingsProfilesPane: View {
                 Text(UIText.Settings.Profiles.credsCredential(name ?? "—"))
                     .font(.caption2).foregroundStyle(.secondary)
                 if isAgent, name != nil {
-                    PanelTag(text: UIText.Settings.Profiles.agentTypeOk, color: TierStyle.color(for: .readOnly))
+                    PanelTag(text: UIText.Settings.Profiles.agentTypeOk, color: TierStyle.color(for: .agent))
                 }
                 Spacer()
             }

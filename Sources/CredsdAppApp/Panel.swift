@@ -14,8 +14,8 @@ struct MenuBarTitleView: View {
             Image(systemName: model.hasActiveProfile ? "key.horizontal.fill" : "key.horizontal")
                 .imageScale(.small)
                 .foregroundStyle(activeTint)
-            if model.readOnlySignedIn {
-                Circle().fill(TierStyle.color(for: .readOnly)).frame(width: 7, height: 7)
+            if model.agentSignedIn {
+                Circle().fill(TierStyle.color(for: .agent)).frame(width: 7, height: 7)
             }
             if model.operatorSignedIn {
                 Circle().fill(TierStyle.color(for: .operator)).frame(width: 7, height: 7)
@@ -532,7 +532,7 @@ private struct PanelTierCards: View {
     let onGate: (GateRequest) -> Void
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            PanelTierCard(tier: .readOnly, onGate: onGate)
+            PanelTierCard(tier: .agent, onGate: onGate)
             PanelTierCard(tier: .operator, onGate: onGate)
         }
     }
@@ -549,10 +549,10 @@ private struct PanelTierCard: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
                 Circle().fill(dotColor(card.dot, accent: accent)).frame(width: 8, height: 8)
-                Text(tier == .readOnly ? UIText.Card.agentTitle : UIText.Card.personalTitle)
+                Text(tier == .agent ? UIText.Card.agentTitle : UIText.Card.personalTitle)
                     .font(.subheadline.weight(.semibold))
             }
-            Text(tier == .readOnly ? UIText.Card.agentDescription : UIText.Card.personalDescription)
+            Text(tier == .agent ? UIText.Card.agentDescription : UIText.Card.personalDescription)
                 .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Text(stateLine(card)).font(.caption2).foregroundStyle(.secondary)
             // with the daemon unreachable the card's real state is unknown, so a Sign in
@@ -588,7 +588,7 @@ private struct PanelTierCard: View {
     private func act(_ button: TierCardButton) {
         switch button {
         case .signIn, .signInAgain:
-            if tier == .readOnly {
+            if tier == .agent {
                 let gate = Gate.requirements(for: .agentSignIn(
                     target: "all accounts", boundaryChanged: model.agentBoundaryStatus == .changed))
                 onGate(GateRequest(gate: gate) { model.activateAgent(acceptBoundaryChange: model.agentBoundaryStatus == .changed) })
@@ -597,7 +597,7 @@ private struct PanelTierCard: View {
                 onGate(GateRequest(gate: gate) { model.activatePersonal() })
             }
         case .signOut:
-            tier == .readOnly ? model.signOutAgent() : model.signOutPersonal()
+            tier == .agent ? model.signOutAgent() : model.signOutPersonal()
         case .cancel:
             model.cancelLogin()
         }
@@ -621,11 +621,11 @@ struct PanelProfileRow: Identifiable {
     var id: String { profileName }
     /// every profile of this row's tier that points at the same role, when there is more than one.
     var duplicateNames: [String] {
-        tier == .readOnly ? roleEntry.readOnlyDuplicateNames : roleEntry.operatorDuplicateNames
+        tier == .agent ? roleEntry.agentDuplicateNames : roleEntry.operatorDuplicateNames
     }
     /// the region the shown profile declares (its own, else the role's), used for display and activation.
     var region: String? {
-        tier == .readOnly ? roleEntry.readOnlyRegion : roleEntry.operatorRegion
+        tier == .agent ? roleEntry.agentRegion : roleEntry.operatorRegion
     }
     var duplicateHelp: String {
         UIText.List.duplicateProfilesHelp(tierLabel: tier.displayName, names: duplicateNames, shown: profileName)
@@ -713,11 +713,11 @@ private struct PanelProfileList: View {
         for group in groups {
             let key = group.accountID ?? group.accountDisplayName
             for role in group.roles {
-                if let name = role.readOnlyProfileName {
-                    out.append(PanelProfileRow(profileName: name, tier: .readOnly, accountKey: key,
+                if let name = role.agentProfileName {
+                    out.append(PanelProfileRow(profileName: name, tier: .agent, accountKey: key,
                                                accountID: group.accountID,
                                                accountName: group.accountDisplayName, isProduction: group.isProduction,
-                                               isHandWritten: role.readOnlyIsHandWritten, roleEntry: role))
+                                               isHandWritten: role.agentIsHandWritten, roleEntry: role))
                 }
                 if let name = role.operatorProfileName {
                     out.append(PanelProfileRow(profileName: name, tier: .operator, accountKey: key,
@@ -797,9 +797,9 @@ private struct MainWindowProfileTable: View {
         HStack(spacing: 8) {
             activeCell(row: row, isActive: isActive, accent: accent)
                 .frame(width: Column.active, alignment: .leading)
-            PanelTag(text: row.tier == .readOnly ? UIText.List.tagAgent : UIText.List.tagPersonal, color: accent)
+            PanelTag(text: row.tier == .agent ? UIText.List.tagAgent : UIText.List.tagPersonal, color: accent)
                 .fixedSize().frame(width: Column.tier, alignment: .leading)
-                .help(row.tier == .readOnly ? UIText.List.tagAgentHelp : UIText.List.tagPersonalHelp)
+                .help(row.tier == .agent ? UIText.List.tagAgentHelp : UIText.List.tagPersonalHelp)
             Text(row.profileName).font(.callout).lineLimit(1).truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .help(row.profileName)
@@ -849,7 +849,7 @@ private struct MainWindowProfileTable: View {
                 Image(systemName: "pencil").font(.caption2).foregroundStyle(.secondary)
                     .help(UIText.List.tagYoursHelp)
             }
-            if row.tier == .operator, row.roleEntry.readOnlyProfileName == nil {
+            if row.tier == .operator, row.roleEntry.agentProfileName == nil {
                 Image(systemName: "exclamationmark.triangle.fill").font(.caption2).foregroundStyle(.orange)
                     .help(UIText.List.noAgentProfileHelp)
             }
@@ -943,8 +943,8 @@ private struct PanelProfileRowView: View {
                 // it the whole panel — wider than the panel and clip the content on both sides.
                 // every badge carries a .help tooltip so a new user can learn what it means.
                 FlowLayout(spacing: 4, lineSpacing: 3) {
-                    PanelTag(text: row.tier == .readOnly ? UIText.List.tagAgent : UIText.List.tagPersonal, color: accent)
-                        .help(row.tier == .readOnly ? UIText.List.tagAgentHelp : UIText.List.tagPersonalHelp)
+                    PanelTag(text: row.tier == .agent ? UIText.List.tagAgent : UIText.List.tagPersonal, color: accent)
+                        .help(row.tier == .agent ? UIText.List.tagAgentHelp : UIText.List.tagPersonalHelp)
                     if isActive {
                         // the active profile carries an "Active" badge in its tier color.
                         PanelTag(text: UIText.ActiveProfile.activeBadge, color: accent)
@@ -958,9 +958,9 @@ private struct PanelProfileRowView: View {
                         PanelTag(text: UIText.List.tagYours, color: .gray)
                             .help(UIText.List.tagYoursHelp)
                     }
-                    // a Personal row whose role has no Agent (read-only) twin is labelled, so the
+                    // a Personal row whose role has no Agent twin is labelled, so the
                     // missing green option is explained rather than silently absent.
-                    if row.tier == .operator, row.roleEntry.readOnlyProfileName == nil {
+                    if row.tier == .operator, row.roleEntry.agentProfileName == nil {
                         PanelTag(text: UIText.List.noAgentProfile, color: .orange)
                             .help(UIText.List.noAgentProfileHelp)
                     }
@@ -1106,7 +1106,7 @@ private struct PanelProfileRowView: View {
     /// The sign-in half of the primary action: Agent always gates with Touch ID (and notes a changed
     /// boundary); Personal gates with Touch ID, plus typed prd on a production account.
     private func runSignIn() {
-        if row.tier == .readOnly {
+        if row.tier == .agent {
             let gate = Gate.requirements(for: .agentSignIn(
                 target: "\(row.accountName) / \(row.roleEntry.roleName)",
                 boundaryChanged: model.agentBoundaryStatus == .changed))

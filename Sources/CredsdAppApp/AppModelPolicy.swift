@@ -9,10 +9,10 @@ extension AppModel {
     /// Checks `data` locally, then applies it as the Agent credential's boundary. Reports the outcome
     /// (saved / waiting for approval / rejected / failed) with the shared PolicyFlow copy.
     func applyAgentPolicy(_ data: Data) {
-        guard let credential = readOnlyCredentialName else {
+        guard let credential = agentCredentialName else {
             note("No Agent credential is configured.", isError: true); return
         }
-        guard readOnlySignedIn else { note(UIText.PolicyFlow.signInFirst, isError: true); return }
+        guard agentSignedIn else { note(UIText.PolicyFlow.signInFirst, isError: true); return }
         guard let credsPath = resolvedCredsPath() else { note(credsNotFoundMessage(), isError: true); return }
         let checked: AgentPolicy.Checked
         switch AgentPolicy.check(data) {
@@ -47,7 +47,7 @@ extension AppModel {
 
     /// Removes the Agent credential's boundary (the gated "Remove" action in Settings).
     func removeAgentPolicy() {
-        guard let credential = readOnlyCredentialName else {
+        guard let credential = agentCredentialName else {
             note("No Agent credential is configured.", isError: true); return
         }
         guard let credsPath = resolvedCredsPath() else { note(credsNotFoundMessage(), isError: true); return }

@@ -346,9 +346,9 @@ private struct ReviewResultsView: View {
     }
 
     private func tierBadge(for tier: CredentialTier) -> some View {
-        PanelTag(text: tier == .readOnly ? UIText.List.tagAgent : UIText.List.tagPersonal,
+        PanelTag(text: tier == .agent ? UIText.List.tagAgent : UIText.List.tagPersonal,
                  color: TierStyle.color(for: tier))
-            .help(tier == .readOnly ? UIText.List.tagAgentHelp : UIText.List.tagPersonalHelp)
+            .help(tier == .agent ? UIText.List.tagAgentHelp : UIText.List.tagPersonalHelp)
     }
 
     /// A compact list of planned profiles. showTier leads each row with its tier, for the not-allowed

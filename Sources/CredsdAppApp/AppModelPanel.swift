@@ -19,7 +19,7 @@ extension AppModel {
         if signingInTier == tier { return .signingIn }
         // use the per-tier status so a session that is expiring or expired shows as such, not a
         // flat signed-in/out. `.from` maps active→signedIn, expiring/expired through, others→signedOut.
-        let status = tier == .readOnly ? readOnlyStatus : operatorStatus
+        let status = tier == .agent ? agentStatus : operatorStatus
         return TierSessionState.from(status: status, isSigningIn: false)
     }
 
@@ -27,7 +27,7 @@ extension AppModel {
     /// it sits above the existing list while an integration is configured.
     var panelErrorKind: PanelErrorKind? {
         if let configLoadError { return .couldNotLoadSettings(reason: AccountMasker.maskTwelveDigitIDs(in: configLoadError)) }
-        if let agentName = config.integration?.readOnlyTier.resolvedName,
+        if let agentName = config.integration?.agentTier.resolvedName,
            identityTypeMismatches[agentName] != nil {
             return .identityMismatch(name: agentName)
         }
@@ -119,7 +119,7 @@ extension AppModel {
     /// Identity Center logout that fails still signed the local session out (`.signedOutLocalOnly`), so
     /// it is not an error; any other failure is, because the session may still be live.
     func signOutAll() {
-        let credentials = [readOnlyCredentialName, operatorCredentialName].compactMap { $0 }
+        let credentials = [agentCredentialName, operatorCredentialName].compactMap { $0 }
         guard !credentials.isEmpty else { return }
         let personal = operatorCredentialName
         if let personal { recordPendingPersonalSignOut(personal) }

@@ -2,7 +2,7 @@ import Foundation
 
 /// The user-facing tier labels, each in ONE place so a rename is a one-line change. The underlying
 /// enum raw values and credsd credential NAMES are unaffected (both stay user-definable) — these
-/// are display strings only. Owner labels: read-only tier = "Agent", operator tier = "Personal".
+/// are display strings only. Owner labels: agent tier = "Agent", operator tier = "Personal".
 public enum TierLabel {
     public static let agent = "Agent"
     public static let `operator` = "Personal"
@@ -11,29 +11,30 @@ public enum TierLabel {
 }
 
 /// The two credsd credential tiers credsd-app manages. There are no others: the app signs in and
-/// out exactly an agent (read-only) credential and a personal (operator) credential.
+/// out exactly an Agent credential and a Personal (operator) credential. The `agent` case keeps
+/// the raw value "read-only", its stored name before the rename.
 public enum CredentialTier: String, Codable, Sendable, Equatable, CaseIterable, Comparable {
-    case readOnly = "read-only"
+    case agent = "read-only"
     case `operator` = "operator"
 
     /// The user-facing label ("Agent" / "Personal"), from the single `TierLabel` constants.
     public var displayName: String {
         switch self {
-        case .readOnly: return TierLabel.agent
+        case .agent: return TierLabel.agent
         case .operator: return TierLabel.operator
         }
     }
 
-    /// green = Agent (read-only); purple = Personal (your own permissions). Both require Touch ID.
+    /// green = Agent (within its policy); purple = Personal (your own permissions). Both require Touch ID.
     public var colorTag: TierColorTag {
         switch self {
-        case .readOnly: return .green
+        case .agent: return .green
         case .operator: return .purple
         }
     }
 
     public static func < (lhs: CredentialTier, rhs: CredentialTier) -> Bool {
-        (lhs == .readOnly ? 0 : 1) < (rhs == .readOnly ? 0 : 1)
+        (lhs == .agent ? 0 : 1) < (rhs == .agent ? 0 : 1)
     }
 }
 

@@ -21,16 +21,16 @@ public struct ClassifiedProfile: Sendable, Equatable, Identifiable {
 }
 
 /// One role under an account, with the profile name to use for each tier (whichever exist). A role
-/// may have a read-only profile, an operator profile, or both.
+/// may have an Agent profile, a Personal profile, or both.
 public struct RoleEntry: Sendable, Equatable, Identifiable {
     public var id: String { roleName }
     public let roleName: String
-    public let readOnlyProfileName: String?
+    public let agentProfileName: String?
     public let operatorProfileName: String?
     /// True when the tier's profile lives OUTSIDE credsd-app's managed block — a hand-written profile
     /// the user (or their own script) wrote. credsd-app signs it in like any other creds-backed
     /// profile but never edits its lines; the UI badges it as hand-written.
-    public let readOnlyIsHandWritten: Bool
+    public let agentIsHandWritten: Bool
     public let operatorIsHandWritten: Bool
     /// The `region` the role's profiles declare in ~/.aws/config, or nil when none declares
     /// one: the shown Agent profile's, else the shown Personal profile's, else any profile's. Never guessed.
@@ -38,26 +38,26 @@ public struct RoleEntry: Sendable, Equatable, Identifiable {
     /// The region each shown tier profile declares itself, falling back to `region` when that
     /// profile has none. Rows and activation use these, so a twin chosen over an earlier duplicate
     /// never inherits the duplicate's region.
-    public let readOnlyRegion: String?
+    public let agentRegion: String?
     public let operatorRegion: String?
     /// Every profile name of the tier when MORE than one profile of that tier points at this
     /// account and role (in ~/.aws/config order), so the row can warn about the extras. Empty when
     /// the tier has zero or one profile.
-    public let readOnlyDuplicateNames: [String]
+    public let agentDuplicateNames: [String]
     public let operatorDuplicateNames: [String]
 
-    public init(roleName: String, readOnlyProfileName: String?, operatorProfileName: String?,
-                readOnlyIsHandWritten: Bool = false, operatorIsHandWritten: Bool = false, region: String? = nil,
-                readOnlyDuplicateNames: [String] = [], operatorDuplicateNames: [String] = [],
-                readOnlyRegion: String? = nil, operatorRegion: String? = nil) {
+    public init(roleName: String, agentProfileName: String?, operatorProfileName: String?,
+                agentIsHandWritten: Bool = false, operatorIsHandWritten: Bool = false, region: String? = nil,
+                agentDuplicateNames: [String] = [], operatorDuplicateNames: [String] = [],
+                agentRegion: String? = nil, operatorRegion: String? = nil) {
         self.roleName = roleName
-        self.readOnlyRegion = readOnlyRegion ?? region
+        self.agentRegion = agentRegion ?? region
         self.operatorRegion = operatorRegion ?? region
-        self.readOnlyDuplicateNames = readOnlyDuplicateNames
+        self.agentDuplicateNames = agentDuplicateNames
         self.operatorDuplicateNames = operatorDuplicateNames
-        self.readOnlyProfileName = readOnlyProfileName
+        self.agentProfileName = agentProfileName
         self.operatorProfileName = operatorProfileName
-        self.readOnlyIsHandWritten = readOnlyIsHandWritten
+        self.agentIsHandWritten = agentIsHandWritten
         self.operatorIsHandWritten = operatorIsHandWritten
         self.region = region
     }
@@ -84,7 +84,7 @@ public struct AccountGroup: Sendable, Equatable, Identifiable {
     /// built from this can never disagree with the visible rows.
     public var profileRowCount: Int {
         roles.reduce(0) {
-            $0 + (($1.readOnlyProfileName != nil) ? 1 : 0) + (($1.operatorProfileName != nil) ? 1 : 0)
+            $0 + (($1.agentProfileName != nil) ? 1 : 0) + (($1.operatorProfileName != nil) ? 1 : 0)
         }
     }
 }
@@ -213,18 +213,18 @@ public enum ProfileGrouping {
             let roles = byRole.map { roleName, roleProfiles -> RoleEntry in
                 // Prefer a managed profile for each tier when both a managed and a hand-written one
                 // exist, so the managed pairing stays stable; the badge reflects the chosen profile.
-                let read = pick(roleProfiles, tier: .readOnly, preferManaged: managedProfileNames)
+                let read = pick(roleProfiles, tier: .agent, preferManaged: managedProfileNames)
                 let op = pick(roleProfiles, tier: .operator, preferManaged: managedProfileNames)
                 let region = read?.profile.region ?? op?.profile.region
                     ?? roleProfiles.compactMap { $0.profile.region }.first
-                return RoleEntry(roleName: roleName, readOnlyProfileName: read?.profile.name,
+                return RoleEntry(roleName: roleName, agentProfileName: read?.profile.name,
                                  operatorProfileName: op?.profile.name,
-                                 readOnlyIsHandWritten: read.map { !managedProfileNames.contains($0.profile.name) } ?? false,
+                                 agentIsHandWritten: read.map { !managedProfileNames.contains($0.profile.name) } ?? false,
                                  operatorIsHandWritten: op.map { !managedProfileNames.contains($0.profile.name) } ?? false,
                                  region: region,
-                                 readOnlyDuplicateNames: duplicateNames(roleProfiles, tier: .readOnly),
+                                 agentDuplicateNames: duplicateNames(roleProfiles, tier: .agent),
                                  operatorDuplicateNames: duplicateNames(roleProfiles, tier: .operator),
-                                 readOnlyRegion: read?.profile.region,
+                                 agentRegion: read?.profile.region,
                                  operatorRegion: op?.profile.region)
             }.sorted { $0.roleName < $1.roleName }
             return AccountGroup(accountID: accountID, accountDisplayName: name, isProduction: isProduction, roles: roles)
@@ -250,7 +250,7 @@ public enum ProfileGrouping {
         let otherNames = profiles.filter { $0.tier != tier }.map(\.profile.name)
         let twin = candidates.first { candidate in
             otherNames.contains { other in
-                tier == .readOnly
+                tier == .agent
                     ? isAgentTwin(agent: candidate.profile.name, personal: other)
                     : isAgentTwin(agent: other, personal: candidate.profile.name)
             }
@@ -287,7 +287,7 @@ public enum ProfileGrouping {
             if group.accountDisplayName.lowercased().contains(trimmed) { return group }
             let roles = group.roles.filter { role in
                 if role.roleName.lowercased().contains(trimmed) { return true }
-                return [role.readOnlyProfileName, role.operatorProfileName]
+                return [role.agentProfileName, role.operatorProfileName]
                     .compactMap { $0?.lowercased() }
                     .contains { $0.contains(trimmed) }
             }

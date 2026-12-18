@@ -8,7 +8,7 @@ final class ConfigAndRoleRefreshTests: XCTestCase {
         Integration(
             displayName: "Org",
             defaultRegion: "us-east-1",
-            readOnlyTier: CredentialTierConfig(credentialName: "agent"),
+            agentTier: CredentialTierConfig(credentialName: "agent"),
             operatorTier: CredentialTierConfig(credentialName: "operator")
         )
     }
@@ -160,6 +160,19 @@ final class ConfigAndRoleRefreshTests: XCTestCase {
         let loaded = try AppConfigStore.load(from: url)
         XCTAssertEqual(loaded.config.integration?.defaultRegion, "eu-west-1")
         XCTAssertTrue(loaded.dropped.isEmpty)
+    }
+
+    // config.json keeps the Agent tier under "readOnlyTier" (what every saved config holds and what
+    // install-check.sh expects), whatever the Swift property is called.
+    func testAgentTierIsStoredUnderItsOriginalKey() throws {
+        let json = #"{"id":"int","displayName":"Org","defaultRegion":"eu-west-1","readOnlyTier":{"credentialName":"agent"}}"#
+        let integration = try JSONDecoder().decode(Integration.self, from: Data(json.utf8))
+        XCTAssertEqual(integration.credentialName(for: CredentialTier(rawValue: "read-only")!), "agent")
+        let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(integration)) as? [String: Any]
+        XCTAssertNotNil(encoded?["readOnlyTier"])
+        XCTAssertEqual(Set(encoded?.keys.map { $0 } ?? []),
+                       ["id", "displayName", "defaultRegion", "readOnlyTier", "operatorTier", "productionAccountIDs",
+                        "accountNames", "profileOverrides"])
     }
 
     // a world-writable config.json is refused rather than trusted.
@@ -439,7 +452,7 @@ final class ConfigAndRoleRefreshTests: XCTestCase {
         XCTAssertTrue(summary.newProfiles.allSatisfy { $0.role == "Admin" })
         XCTAssertFalse(summary.newProfiles.isEmpty)
         XCTAssertTrue(summary.headline.contains("2 new profiles to add"))
-        XCTAssertTrue(summary.newProfiles.contains { $0.tier == .operator } && summary.newProfiles.contains { $0.tier == .readOnly })
+        XCTAssertTrue(summary.newProfiles.contains { $0.tier == .operator } && summary.newProfiles.contains { $0.tier == .agent })
     }
 
     func testReviewSummarySaysNothingToWriteWhenAllConfigured() throws {
@@ -583,7 +596,7 @@ final class ConfigAndRoleRefreshTests: XCTestCase {
             discovery: FixedDiscovery(accounts: [], signedOut: ["agent", "operator"]),
             credsGetPath: executableStub(), configURL: url, loadAllowList: { _ in CredsAllowList(pairsByCredential: [:]) })
         XCTAssertThrowsError(try coordinator.prepare(integration: integration())) {
-            XCTAssertEqual($0 as? DiscoveryError, .signInRequired(tiers: [.readOnly, .operator]))
+            XCTAssertEqual($0 as? DiscoveryError, .signInRequired(tiers: [.agent, .operator]))
         }
         XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "")
     }

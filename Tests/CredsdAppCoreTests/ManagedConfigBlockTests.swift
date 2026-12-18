@@ -8,7 +8,7 @@ extension ManagedConfigBlock {
         reservedSectionNames: Set<String> = [], existingPairs: Set<String> = [],
         allowList: CredsAllowList? = nil, previouslyManagedNames: Set<String> = []
     ) -> Rendered {
-        render(accountsByTier: [.readOnly: accounts, .operator: accounts], integration: integration,
+        render(accountsByTier: [.agent: accounts, .operator: accounts], integration: integration,
                credsGetPath: credsGetPath, reservedSectionNames: reservedSectionNames,
                existingPairs: existingPairs, allowList: allowList, previouslyManagedNames: previouslyManagedNames)
     }
@@ -20,7 +20,7 @@ final class ManagedConfigBlockTests: XCTestCase {
             id: "int-1",
             displayName: "Test",
             defaultRegion: "us-east-2",
-            readOnlyTier: CredentialTierConfig(credentialName: "agent"),
+            agentTier: CredentialTierConfig(credentialName: "agent"),
             operatorTier: CredentialTierConfig(credentialName: "operator")
         )
     }
@@ -166,7 +166,7 @@ final class ManagedConfigBlockTests: XCTestCase {
             accountID: "123456789012", accountName: "Alpha", role: "ro",
             integration: integration(), credsGetPath: "/usr/local/bin/creds", usedNames: &usedNames)
         XCTAssertEqual(profiles.first { $0.tier == .operator }?.name, "alpha-ro-op")
-        XCTAssertEqual(profiles.first { $0.tier == .readOnly }?.name, "alpha-ro-ro")
+        XCTAssertEqual(profiles.first { $0.tier == .agent }?.name, "alpha-ro-ro")
     }
 
     // RemovalPlan removes this integration's profile block and leaves the outer hand-written lines
@@ -174,7 +174,7 @@ final class ManagedConfigBlockTests: XCTestCase {
     func testRemovalPlanRemovesTheBlockAndKeepsOuterLinesByteIdentical() {
         let integration = Integration(
             id: "int-1", displayName: "Test", defaultRegion: "us-east-2",
-            readOnlyTier: CredentialTierConfig(credentialName: "agent"),
+            agentTier: CredentialTierConfig(credentialName: "agent"),
             operatorTier: CredentialTierConfig(credentialName: "operator"))
         let outer = "[profile keep-me]\nregion = eu-west-1\n"
         let config = try! ManagedConfigBlock.merge(

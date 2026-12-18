@@ -35,7 +35,7 @@ public enum PrivilegedAction: Sendable, Equatable {
     /// Signing in the Personal credential for every account at once ("Activate all Personal").
     /// Touch ID once; typed "prd" if ANY marked-production account exists.
     case operatorSignInAll(anyProduction: Bool)
-    /// Signing in the Agent (read-only) credential, for one account/role or for all. Touch ID only,
+    /// Signing in the Agent credential, for one account/role or for all. Touch ID only,
     /// never a typed word — "prd" is a Personal-tier guard. Neutral Agent wording. When
     /// `boundaryChanged` is true the gate also says the pinned boundary changed, so the
     /// change is accepted deliberately rather than silently.
@@ -48,8 +48,8 @@ public enum PrivilegedAction: Sendable, Equatable {
     /// ID before the credential line reaches the clipboard. Distinct wording so the gate never says
     /// "Sign in" for what is a copy.
     case operatorCopyProduction(account: String, role: String)
-    /// making a profile the active `[default]` (what new terminals use). The Agent (read-only)
-    /// tier is ONE CLICK — activating read-only access needs no confirmation, so the gate requires
+    /// making a profile the active `[default]` (what new terminals use). The Agent
+    /// tier is ONE CLICK — activating Agent access (limited by its policy) needs no confirmation, so the gate requires
     /// nothing. The Personal (operator) tier always needs Touch ID, and typed "prd" too when the
     /// account is production, because new terminals would then start with operator credentials.
     case activateDefault(tier: CredentialTier, account: String, role: String, isProduction: Bool)
@@ -112,7 +112,7 @@ public enum Gate {
                 requiresTouchID: true)
         case .activateDefault(let tier, let account, let role, let isProduction):
             // Agent is one click: activating read-only access as the default needs no confirmation.
-            if tier == .readOnly {
+            if tier == .agent {
                 return PrivilegedActionGate(
                     title: "Activate \(account) / \(role)",
                     warning: "New terminals will use the \(TierLabel.agent) profile for \(account) / \(role).",

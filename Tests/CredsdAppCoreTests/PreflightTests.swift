@@ -6,7 +6,7 @@ import XCTest
 final class PreflightTests: XCTestCase {
     private func integration() -> Integration {
         Integration(displayName: "Org", defaultRegion: "us-east-1",
-                    readOnlyTier: CredentialTierConfig(credentialName: "agent"),
+                    agentTier: CredentialTierConfig(credentialName: "agent"),
                     operatorTier: CredentialTierConfig(credentialName: "operator"))
     }
 
