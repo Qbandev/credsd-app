@@ -1,7 +1,16 @@
 import XCTest
 @testable import CredsdAppCore
 
-final class ToolVersionsTests: XCTestCase {
+final class CredsVersionTests: XCTestCase {
+    func testCredsVersionParse() {
+        XCTAssertEqual(CredsVersion.parse("creds 0.4.1")?.minor, 4)
+        XCTAssertEqual(CredsVersion.parse("0.4")?.patch, 0)
+        XCTAssertNil(CredsVersion.parse("no digits here"))
+        XCTAssertTrue(CredsVersion.isSupported("creds 0.4.9"))
+        XCTAssertFalse(CredsVersion.isSupported("creds 0.3.9"))
+        XCTAssertFalse(CredsVersion.isSupported("creds 0.5.0"))
+    }
+
     func testIssueIsNilForSupportedOrUnknownVersions() {
         XCTAssertNil(CredsVersion.issue("creds 0.4.0"))
         XCTAssertNil(CredsVersion.issue(nil))
@@ -26,23 +35,6 @@ final class ToolVersionsTests: XCTestCase {
         let state = SetupWizardState(credsFound: false, credsVersionOutput: "creds 0.2.9")
         XCTAssertNil(state.credsVersionIssue)
         XCTAssertFalse(state.toolsReady)
-    }
-
-    private let healthy = DaemonHealth(credsInstalled: true, credsPath: "/usr/local/bin/creds",
-                                       daemonReachable: true, details: "ok")
-
-    func testPreflightChecksTheCredsVersionOnlyWhenRead() {
-        let none = Preflight.run(config: AppConfig(), health: healthy)
-        XCTAssertFalse(none.items.contains { $0.title == "creds version supported" })
-
-        let good = Preflight.run(config: AppConfig(), health: healthy, credsVersionOutput: "creds 0.4.0")
-        XCTAssertEqual(good.items.first { $0.title == "creds version supported" }?.passed, true)
-
-        let old = Preflight.run(config: AppConfig(), health: healthy, credsVersionOutput: "creds 0.3.0")
-        let item = old.items.first { $0.title == "creds version supported" }
-        XCTAssertEqual(item?.passed, false)
-        XCTAssertTrue(item?.detail.contains("credsd 0.4.x") ?? false)
-        XCTAssertFalse(old.allPassed)
     }
 
     func testVersionBanner() {

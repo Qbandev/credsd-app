@@ -48,16 +48,10 @@ final class PreflightTests: XCTestCase {
             let report = Preflight.run(config: AppConfig(integration: integration()), health: healthy, credsVersionOutput: c.output)
             let item = report.items.first { $0.title == "creds version supported" }
             XCTAssertEqual(item?.passed, c.passed, "version \(c.output)")
-            if !c.passed { XCTAssertFalse(report.allPassed, "a bad version fails doctor: \(c.output)") }
+            if !c.passed {
+                XCTAssertFalse(report.allPassed, "a bad version fails doctor: \(c.output)")
+                XCTAssertTrue(item?.detail.contains("credsd 0.4.x") ?? false, "says what is needed: \(c.output)")
+            }
         }
-    }
-
-    func testCredsVersionParse() {
-        XCTAssertEqual(CredsVersion.parse("creds 0.4.1")?.minor, 4)
-        XCTAssertEqual(CredsVersion.parse("0.4")?.patch, 0)
-        XCTAssertNil(CredsVersion.parse("no digits here"))
-        XCTAssertTrue(CredsVersion.isSupported("creds 0.4.9"))
-        XCTAssertFalse(CredsVersion.isSupported("creds 0.3.9"))
-        XCTAssertFalse(CredsVersion.isSupported("creds 0.5.0"))
     }
 }

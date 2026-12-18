@@ -35,4 +35,20 @@ final class CredsdBackendTests: XCTestCase {
         XCTAssertFalse(snapshot.health.credsInstalled)
         XCTAssertFalse(snapshot.health.daemonReachable)
     }
+
+    func testVersionIsTrimmedOutputOrNilWhenCredsCannotAnswer() {
+        let creds = writeExecutableScript(named: "creds")
+        func version(_ result: CommandResult) -> String? {
+            let runner = RecordingCommandRunner()
+            runner.stub(argumentsContain: ["--version"], result: result)
+            return CredsdBackend(runner: runner, credsPath: creds).version()
+        }
+        XCTAssertEqual(version(.success("creds 0.4.0\n")), "creds 0.4.0")
+        XCTAssertNil(version(CommandResult(standardOutput: "creds 0.4.0", standardError: "boom", exitCode: 1)))
+        XCTAssertNil(version(.success("  \n")))
+        XCTAssertNil(CredsdBackend(runner: RecordingCommandRunner(), credsPath: "/no/such/creds").version())
+        let timingOut = RecordingCommandRunner()
+        timingOut.stubThrow(argumentsContain: ["--version"])
+        XCTAssertNil(CredsdBackend(runner: timingOut, credsPath: creds).version())
+    }
 }

@@ -10,6 +10,7 @@ final class SafetyAndValidationTests: XCTestCase {
         XCTAssertEqual(ProfileOverrideValidation.validate(profileName: "bad name", region: "", otherProfileNames: []), [.invalidName])
         XCTAssertEqual(ProfileOverrideValidation.validate(profileName: "default", region: "", otherProfileNames: []), [.reservedName])
         XCTAssertEqual(ProfileOverrideValidation.validate(profileName: "taken", region: "", otherProfileNames: ["taken"]), [.duplicateName])
+        XCTAssertEqual(ProfileOverrideValidation.FieldError.duplicateName.description, UIText.Errors.nameAlreadyUsedInConfig)
         XCTAssertEqual(ProfileOverrideValidation.validate(profileName: "", region: "nope", otherProfileNames: []), [.invalidRegion])
     }
 
