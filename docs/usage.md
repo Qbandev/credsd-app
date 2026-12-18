@@ -25,11 +25,14 @@ How the app works day to day. For a one-minute overview, see the [README](https:
   `prd` on a Personal sign-in. A newly found account whose name contains `prod` or `prd` starts
   marked. You can mark or unmark any account (unmarking also needs `prd`), and a later update never
   re-marks an account you unmarked.
-- **Update account list** (on demand) asks credsd for the accounts and roles of each tier that is
-  signed in and writes the Agent and Personal profiles into `~/.aws/config`. It never signs you in:
-  sign in to Agent or Personal first. A tier that is signed out keeps its profiles untouched, and the
-  review says which tier to sign in. It creates no AWS credentials, is not needed for daily use, and
-  never runs on its own. The panel shows when it last ran.
+- **Update account list** asks credsd for the accounts and roles of each tier that is signed in and,
+  after you review them, writes the Agent and Personal profiles into `~/.aws/config`. It never signs
+  you in: sign in to Agent or Personal first. A tier that is signed out keeps its profiles untouched,
+  and the review says which tier to sign in. It runs on its own the first time you sign in to a tier
+  that has no profiles yet (once per app launch), and opens the review. After that it runs only when
+  you ask: **Update now** in the panel footer, **Update account list** in the footer's ⋯ menu, or the
+  button in **Settings → Profiles**. It creates no AWS credentials and is not needed for daily use.
+  The panel shows when it last ran.
 
 ![Personal profile active with its time limit](screenshots/panel-personal-timebox-light.png)
 

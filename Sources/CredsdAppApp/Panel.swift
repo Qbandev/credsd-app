@@ -1306,6 +1306,13 @@ private struct PanelFooter: View {
             // never show a stale "Updated …" when there are no accounts yet.
             Text(updatedText)
                 .font(.caption2).foregroundStyle(.secondary)
+            // the update is also here, not only in the ⋯ menu, so it is easy to find
+            if let integration = model.config.integration, !PanelRenderMode.isSnapshot {
+                Button(UIText.Footer.updateNow) { onUpdate(integration) }
+                    .buttonStyle(.plain).font(.caption2).foregroundStyle(Color.accentColor)
+                    .disabled(model.isBusy || model.reviewPhase != nil)
+                    .help(UIText.Settings.Profiles.updateTooltip)
+            }
             Spacer()
             if PanelRenderMode.isSnapshot {
                 // ImageRenderer draws a live Menu as an opaque placeholder; show its trigger glyph.
@@ -1318,7 +1325,7 @@ private struct PanelFooter: View {
                 }
                 if let integration = model.config.integration {
                     Button(UIText.Footer.update) { onUpdate(integration) }
-                        .disabled(model.isBusy)
+                        .disabled(model.isBusy || model.reviewPhase != nil)
                         .help(UIText.Settings.Profiles.updateTooltip)
                 }
                 Button(UIText.Footer.settings) { openSettings() }

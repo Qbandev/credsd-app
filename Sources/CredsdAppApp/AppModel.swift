@@ -148,6 +148,9 @@ final class AppModel: ObservableObject {
     @Published var loginURL: String?
     /// Accumulates streamed sign-in stderr so the two-line aws-login URL prompt can be detected.
     var loginOutputBuffer = ""
+    /// credentials whose first sign-in this launch already looked for accounts, so a tier with no
+    /// profiles (none allowed) does not reopen the review on every sign-in.
+    var autoFoundAccountsFor: Set<String> = []
 
     /// The running `creds login`, kept so Cancel can terminate the child. Not published.
     var activeLogin: CredsLogin?

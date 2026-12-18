@@ -182,12 +182,12 @@ extension AppModel {
                     }
                     if pinBoundaryAfter { self.pinAgentBoundary(credential: credential, acceptedChange: acceptedBoundaryChange) }
                     self.refresh()
-                    // a new user has no profiles yet and signing in is what discovery was waiting for:
-                    // look for the accounts now and show the review. It only reads credsd; nothing is
-                    // written until the user presses Apply in the review.
-                    if self.panelState.isEmpty, self.reviewPhase == nil, let integration = self.config.integration {
-                        self.runRoleRefresh(integration: integration)
-                        self.openWindowByID?(StandaloneReviewWindow.identifier)
+                    // the tier that just signed in has no profiles yet (a new user, or a tier added later):
+                    // signing in is what discovery was waiting for, so look for them now, once per
+                    // credential per launch. It only reads credsd; nothing is written until Apply.
+                    if self.config.integration != nil, self.reviewPhase == nil, !self.tierHasProfiles(signedInTier),
+                       self.autoFoundAccountsFor.insert(credential).inserted {
+                        self.startAccountListUpdate()
                     }
                     // if this sign-in was started to activate a row, activate it now.
                     if let intent = self.pendingActivateAfterSignIn, intent.tier == signedInTier {
@@ -454,6 +454,19 @@ extension AppModel {
     }
 
     // MARK: - role refresh
+
+    /// Update account list from somewhere with no SwiftUI `openWindow` of its own (a finished
+    /// sign-in, Settings): starts the discovery and opens the review window. Does nothing while a
+    /// review is already on screen.
+    func startAccountListUpdate() {
+        guard let integration = config.integration, reviewPhase == nil else { return }
+        runRoleRefresh(integration: integration)
+        openWindowByID?(StandaloneReviewWindow.identifier)
+    }
+
+    private func tierHasProfiles(_ tier: CredentialTier) -> Bool {
+        accountGroups.contains { $0.roles.contains { (tier == .readOnly ? $0.readOnlyProfileName : $0.operatorProfileName) != nil } }
+    }
 
     func runRoleRefresh(integration: Integration) {
         // reset the cancel flag and show live progress so the user can stop a long discovery

@@ -134,7 +134,9 @@ public enum UIText {
         public static let neverUpdated = "Account list never updated"
         /// shown instead of a stale "updated …" when there are no accounts yet.
         public static let notUpdatedYet = "Account list not updated yet"
-        public static let update = "Update"
+        public static let update = "Update account list"
+        /// the link next to "Account list updated …" in the panel footer.
+        public static let updateNow = "Update now"
         /// panel footer item that opens the resizable main window.
         public static let openWindow = "Open window"
         public static let settings = "Settings…"
@@ -209,10 +211,10 @@ public enum UIText {
         /// shown for a tier that was not signed in, so its profiles were not updated.
         public static func signInToUpdate(tierName: String) -> String { "Sign in \(tierName) to update its profiles." }
         public static let cancel = "Cancel"
-        public static func addProfiles(_ count: Int) -> String { "Add \(count) profiles" }
+        public static func addProfiles(_ count: Int) -> String { "Add \(count) \(count == 1 ? "profile" : "profiles")" }
         // managed profiles the latest discovery no longer returns are KEPT by default; this
         // opt-in section lets the user remove them explicitly.
-        public static func removeProfiles(_ count: Int) -> String { "Remove \(count) profiles" }
+        public static func removeProfiles(_ count: Int) -> String { "Remove \(count) \(count == 1 ? "profile" : "profiles")" }
         public static let removeProfilesExplain = "These managed profiles were not returned by the latest discovery. They are kept by default. Tick to remove them."
         public static let done = "Done"
         public static let writing = "Updating ~/.aws/config…"
@@ -533,6 +535,7 @@ public enum UIText {
             Footer.neverUpdated,
             Footer.notUpdatedYet,
             Footer.update,
+            Footer.updateNow,
             Footer.openWindow,
             Footer.settings,
             Footer.signOutAll,

@@ -23,6 +23,9 @@ struct ReviewWindowView: View {
         .padding(20)
         .frame(width: 620, alignment: .leading)
         .frame(minHeight: 260, alignment: .top)
+        // the window is content-sized (windowResizability), so the height must be the content's ideal
+        // height, not an open-ended range, or the window keeps its opening size when results arrive
+        .fixedSize(horizontal: false, vertical: true)
         #if canImport(AppKit)
         // The window-tagging NSViewRepresentable draws as an opaque placeholder under ImageRenderer,
         // so attach it only in the real app.
@@ -34,6 +37,8 @@ struct ReviewWindowView: View {
         // onAppear covers a run that ended before the window first drew.
         .onChange(of: model.reviewPhase == nil) { _, idle in if idle { closeWindow() } }
         .onAppear { if model.reviewPhase == nil { closeWindow() } }
+        // the results area measures its own height after the first layout pass, and the window follows it
+        .onPreferenceChange(ReviewContentHeightKey.self) { _ in if isShowingResults { keepWindowOnScreen() } }
         #endif
     }
 
@@ -97,6 +102,22 @@ struct ReviewWindowView: View {
             }
         }
     }
+
+    private var isShowingResults: Bool {
+        if case .results? = model.reviewPhase { return true }
+        return false
+    }
+
+    #if canImport(AppKit)
+    /// The window grows with its content (see the body); when it does, its bottom edge can land below
+    /// the screen, so once SwiftUI has resized it, pull it back on screen.
+    private func keepWindowOnScreen() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            guard let window = NSApp.windows.first(where: { $0.identifier?.rawValue == StandaloneReviewWindow.identifier }) else { return }
+            window.setFrame(window.constrainFrameRect(window.frame, to: window.screen), display: true, animate: true)
+        }
+    }
+    #endif
 
     private func closeWindow() {
         model.dismissReview()

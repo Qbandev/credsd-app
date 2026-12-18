@@ -155,6 +155,10 @@ struct SettingsProfilesPane: View {
                             .font(.caption2).foregroundStyle(.secondary)
                     }
                     Spacer()
+                    Button(UIText.Footer.update) { model.startAccountListUpdate() }
+                        .buttonStyle(PanelActionStyle())
+                        .disabled(model.isBusy || model.reviewPhase != nil)
+                        .help(UIText.Settings.Profiles.updateTooltip)
                     Button(UIText.Settings.Profiles.change) { isAddingNew = false; editing = integration }
                         .buttonStyle(PanelActionStyle())
                     // a labeled "Remove…" (not a bare trash icon) with the existing
