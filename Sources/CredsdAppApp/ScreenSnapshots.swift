@@ -38,13 +38,15 @@ enum ScreenSnapshots {
                 if render(shot, scheme: scheme, dir: dir, fitHeight: false) { rendered += 1 } else { failures += 1 }
             }
         }
-        // The README embeds the curated light screens; when a docs dir is requested, render those
-        // there fit to content height so the docs images have no empty canvas below the content.
+        // The README embeds the curated screens in light and dark; when a docs dir is requested, render
+        // those there fit to content height so the docs images have no empty canvas below the content.
         if let docsDir = ProcessInfo.processInfo.environment["CREDSDAPP_DOCS_DIR"], !docsDir.isEmpty {
             try? FileManager.default.createDirectory(atPath: docsDir, withIntermediateDirectories: true)
             var docsRendered = 0
             for shot in all where shot.inDocs {
-                if render(shot, scheme: .light, dir: docsDir, fitHeight: true) { docsRendered += 1 } else { failures += 1 }
+                for scheme in [ColorScheme.light, .dark] {
+                    if render(shot, scheme: scheme, dir: docsDir, fitHeight: true) { docsRendered += 1 } else { failures += 1 }
+                }
             }
             FileHandle.standardOutput.write(Data("rendered \(docsRendered) curated docs screen(s) to \(docsDir)\n".utf8))
         }
@@ -167,19 +169,28 @@ enum ScreenSnapshots {
 
     /// Render one screen. With `fitHeight` the canvas is pinned to the screen's width only and the
     /// height fits the content (no fixed-canvas slack) — used for the docs screenshots; otherwise the
-    /// fixed size is used, as the full artifact set reviewed in CI expects.
+    /// fixed size is used, as the full artifact set reviewed in CI expects. Docs renders are framed as
+    /// a floating window (rounded corners, a hairline edge, a soft shadow on a transparent margin) so
+    /// they sit well on GitHub's light and dark pages.
     private static func render(_ shot: Shot, scheme: ColorScheme, dir: String, fitHeight: Bool) -> Bool {
         let suffix = scheme == .dark ? "dark" : "light"
         let background = scheme == .dark ? Color(white: 0.12) : Color(white: 0.98)
         let sized: AnyView = fitHeight
             ? AnyView(shot.view.frame(width: shot.size.width, alignment: .top))
             : AnyView(shot.view.frame(width: shot.size.width, height: shot.size.height, alignment: .top))
+        let margin: CGFloat = fitHeight ? 28 : 0
+        let window = RoundedRectangle(cornerRadius: fitHeight ? 12 : 0, style: .continuous)
         let canvas = sized
             .background(background)
+            .clipShape(window)
+            .overlay(window.strokeBorder(Color.primary.opacity(fitHeight ? 0.14 : 0), lineWidth: 1))
+            .compositingGroup() // one shadow around the window, not one under every control in it
+            .shadow(color: .black.opacity(fitHeight ? 0.22 : 0), radius: 14, y: 6)
+            .padding(margin)
             .environment(\.colorScheme, scheme)
         let renderer = ImageRenderer(content: canvas)
         if fitHeight {
-            renderer.proposedSize = ProposedViewSize(width: shot.size.width, height: nil)
+            renderer.proposedSize = ProposedViewSize(width: shot.size.width + 2 * margin, height: nil)
         }
         renderer.scale = 2
         guard let cgImage = renderer.cgImage else {
