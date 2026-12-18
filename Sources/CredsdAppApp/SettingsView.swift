@@ -169,10 +169,10 @@ struct SettingsProfilesPane: View {
                 }
             } else {
                 HStack {
-                    Text("No integration yet. Add one to describe your AWS IAM Identity Center sign-in.")
+                    Text(UIText.Settings.Profiles.noIntegration)
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Spacer()
-                    Button("Add") { isAddingNew = true; editing = IntegrationValidation.blankDraft() }
+                    Button(UIText.Settings.Profiles.add) { isAddingNew = true; editing = IntegrationValidation.blankDraft() }
                         .buttonStyle(PanelActionStyle(filled: true))
                 }
             }
@@ -332,7 +332,7 @@ struct SettingsProductionPane: View {
             SettingsCard(title: UIText.Settings.paneProduction,
                          subtitle: UIText.Settings.Production.intro) {
                 if model.accountGroups.isEmpty {
-                    Text("No managed accounts yet — use Update account list to add them.")
+                    Text(UIText.Settings.Production.noManagedAccounts)
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
                     Text(UIText.Settings.Production.defaultNote)
@@ -549,11 +549,11 @@ struct IntegrationEditorView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(isNew ? "Add integration" : "Edit integration").font(.headline).padding(.bottom, 8)
+            Text(isNew ? UIText.Settings.addIntegration : UIText.Settings.editIntegration).font(.headline).padding(.bottom, 8)
             ScrollView {
                 Form {
-                    TextField("Display name", text: $draft.displayName)
-                    TextField("Default region", text: $draft.defaultRegion, prompt: Text("us-east-1"))
+                    TextField(UIText.Wizard.Setup.displayName, text: $draft.displayName)
+                    TextField(UIText.Wizard.Setup.defaultRegion, text: $draft.defaultRegion, prompt: Text("us-east-1"))
                 }
             }
             if !errors.isEmpty {
@@ -564,8 +564,8 @@ struct IntegrationEditorView: View {
             }
             HStack {
                 Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }
-                Button("Save") { save() }.keyboardShortcut(.defaultAction)
+                Button(UIText.Settings.cancel, role: .cancel) { dismiss() }
+                Button(UIText.Settings.save) { save() }.keyboardShortcut(.defaultAction)
             }
             .padding(.top, 8)
         }

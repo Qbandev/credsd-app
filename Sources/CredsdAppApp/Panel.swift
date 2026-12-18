@@ -1262,7 +1262,7 @@ private struct PanelNonSsoNotice: View {
     var body: some View {
         if !model.nonSsoTiers.isEmpty {
             let names = model.nonSsoTiers.map { "\($0.key) (\($0.value))" }.sorted().joined(separator: ", ")
-            Text("Update account list and the sign-in hint assume aws-idc-sso. These credentials are a different type: \(names).")
+            Text(UIText.nonSsoNotice(names))
                 .font(.caption2).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
         }
     }

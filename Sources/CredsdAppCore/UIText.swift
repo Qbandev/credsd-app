@@ -2,7 +2,9 @@ import Foundation
 
 /// Every user-facing string the app shows, in ONE place. Keeping them here lets a Core test
 /// assert that no display string leaks an account id (a 12-digit run), a URL (`://`) or an AWS SSO
-/// portal host (`awsapps.com`) — the app never shows a start URL, not even its host.
+/// portal host (`awsapps.com`). The one exception is the sign-in link `creds login` prints, which
+/// the signing-in card shows as is (it can carry the org's portal host) so the user can open it by
+/// hand; it is a runtime value, never part of a template here.
 ///
 /// URLs the UI links to are NOT display strings; they live in `HelpLinks`, which the scan skips.
 /// Dynamic values are passed in by the caller (already masked/validated upstream) through the
@@ -167,11 +169,40 @@ public enum UIText {
         }
     }
 
+    // MARK: Profile settings (per-role editor)
+    public enum ProfileEditor {
+        public static func title(_ roleName: String) -> String { "Profile settings — \(roleName)" }
+        public static let agentName = "Agent profile name"
+        public static let personalName = "Personal profile name"
+        public static let region = "Region"
+        public static let appliedNext = "Applied on the next Update account list."
+    }
+
+    // MARK: Remove integration
+    public enum RemoveIntegration {
+        public static func title(_ name: String) -> String { "Remove \(name)" }
+        public static let bodyWithBlocks = "These managed profiles will be deleted from ~/.aws/config (account IDs masked). A timestamped backup is made before writing. Sections outside credsd-app's markers are not touched."
+        public static let bodyWithoutBlocks = "This removes the integration from credsd-app. There are no credsd-app blocks in ~/.aws/config to delete."
+        public static let removeBlocks = "Remove blocks"
+        public static let remove = "Remove"
+    }
+
+    /// One line when a tier credential's declared type is not aws-idc-sso. `names` lists each as
+    /// "name (type)".
+    public static func nonSsoNotice(_ names: String) -> String {
+        "Update account list and the sign-in hint assume aws-idc-sso. These credentials are a different type: \(names)."
+    }
+
     // MARK: Gate
     public enum Gate {
         /// the typed field starts EMPTY with this hint, so it never looks pre-filled.
         public static let typeItHere = "type it here"
+        /// "Type <word> to continue:" around the bold word.
+        public static let typePrefix = "Type"
+        public static let typeSuffix = "to continue:"
+        public static let waitingForTouchID = "Waiting for Touch ID…"
         public static let cancel = "Cancel"
+        public static let confirm = "Confirm"
         public static let cancelledNothingChanged = "Cancelled. Nothing changed."
     }
 
@@ -223,6 +254,10 @@ public enum UIText {
         public static let paneProfiles = "Profiles"
         public static let paneProduction = "Production"
         public static let paneGeneral = "General"
+        public static let save = "Save"
+        public static let cancel = "Cancel"
+        public static let addIntegration = "Add integration"
+        public static let editIntegration = "Edit integration"
 
         public enum Profiles {
             public static let signInGroup = "Sign-in"
@@ -231,6 +266,8 @@ public enum UIText {
             public static let change = "Change…"
             /// the sign-in card's remove control is a labeled button, not a bare icon.
             public static let removeIntegration = "Remove…"
+            public static let noIntegration = "No integration yet. Add one to describe your AWS IAM Identity Center sign-in."
+            public static let add = "Add"
 
             public static let agentGroup = "Agent · For AI agents, within its policy"
             public static let personalGroup = "Personal · Your own AWS permissions"
@@ -256,6 +293,7 @@ public enum UIText {
         }
 
         public enum Production {
+            public static let noManagedAccounts = "No managed accounts yet — use Update account list to add them."
             public static let intro = "Personal sign-in on these asks you to type prd."
             public static let search = "Search accounts"
             public static func markedCount(_ marked: Int, of total: Int) -> String { "\(marked) of \(total) marked" }
@@ -532,6 +570,28 @@ public enum UIText {
             Errors.identityMismatch(name: "agent-ro"),
             Gate.typeItHere,
             Gate.cancel,
+            Gate.typePrefix,
+            Gate.typeSuffix,
+            Gate.waitingForTouchID,
+            Gate.confirm,
+            Settings.save,
+            Settings.cancel,
+            Settings.addIntegration,
+            Settings.editIntegration,
+            Settings.Profiles.noIntegration,
+            Settings.Profiles.add,
+            Settings.Production.noManagedAccounts,
+            ProfileEditor.title(sampleName),
+            ProfileEditor.agentName,
+            ProfileEditor.personalName,
+            ProfileEditor.region,
+            ProfileEditor.appliedNext,
+            RemoveIntegration.title(sampleName),
+            RemoveIntegration.bodyWithBlocks,
+            RemoveIntegration.bodyWithoutBlocks,
+            RemoveIntegration.removeBlocks,
+            RemoveIntegration.remove,
+            nonSsoNotice("\(sampleName) (aws-login)"),
             Gate.cancelledNothingChanged,
             Review.title,
             Review.starting,
