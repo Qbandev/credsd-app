@@ -4,9 +4,11 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-ICONSET="$(mktemp -d)/AppIcon.iconset"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+ICONSET="$WORK/AppIcon.iconset"
 OUT="$ROOT/packaging/AppIcon.icns"
-BIN="$(mktemp -d)/makeicon"
+BIN="$WORK/makeicon"
 
 mkdir -p "$ICONSET"
 echo "==> Compiling icon generator"
