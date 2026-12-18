@@ -133,4 +133,12 @@ final class RedesignViewModelTests: XCTestCase {
         XCTAssertEqual([group, group].profileRowCount, 6)
     }
 
+    // "How to install" opens the install guide (every other banner action retries), and a settings
+    // file that cannot be loaded says why.
+    func testBannerActionsAndLoadErrorReason() {
+        XCTAssertEqual(ErrorBanner.make(for: .credsNotInstalled).actionURL, HelpLinks.credsdInstall)
+        XCTAssertNil(ErrorBanner.make(for: .daemonNotRunning).actionURL)
+        let load = ErrorBanner.make(for: .couldNotLoadSettings(reason: "config.json is not valid JSON"))
+        XCTAssertEqual(load.detail, "config.json is not valid JSON")
+    }
 }

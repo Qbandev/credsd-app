@@ -755,6 +755,8 @@ public enum UIText {
 /// they are kept OUT of `UIText` and the string scan. The app never links to a start URL or an
 /// internal/private repo (removed the old `github.com/Qbandev/credsd-app` link).
 public enum HelpLinks {
+    /// How to install credsd (the "How to install" banner action).
+    public static let credsdInstall = URL(string: "https://github.com/aws/credential-daemon/blob/main/docs/install.md")!
     /// AWS CLI environment-variable precedence (new-terminal precedence).
     public static let awsEnvVars = URL(string: "https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-envvars.html")!
 }

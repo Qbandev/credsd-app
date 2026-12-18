@@ -7,7 +7,8 @@ public enum PanelErrorKind: Sendable, Equatable {
     case credsNotInstalled
     /// creds answered with a version this app does not support (it targets credsd 0.4.x).
     case credsVersionUnsupported
-    case couldNotLoadSettings
+    /// `reason` is why config.json could not be loaded (account ids masked).
+    case couldNotLoadSettings(reason: String)
     case identityMismatch(name: String)
 }
 
@@ -15,6 +16,8 @@ public struct ErrorBanner: Sendable, Equatable {
     public let title: String
     public let detail: String?
     public let actionTitle: String?
+    /// When set, the action opens this page instead of retrying.
+    public var actionURL: URL? = nil
 
     public static func make(for kind: PanelErrorKind) -> ErrorBanner {
         switch kind {
@@ -23,13 +26,12 @@ public struct ErrorBanner: Sendable, Equatable {
                                actionTitle: UIText.Errors.tryAgain)
         case .credsNotInstalled:
             return ErrorBanner(title: UIText.Errors.credsNotInstalled, detail: UIText.Errors.credsNotInstalledFix,
-                               actionTitle: UIText.Errors.howToInstall)
+                               actionTitle: UIText.Errors.howToInstall, actionURL: HelpLinks.credsdInstall)
         case .credsVersionUnsupported:
             return ErrorBanner(title: UIText.Errors.credsVersionUnsupported, detail: UIText.Errors.credsVersionUnsupportedFix,
                                actionTitle: UIText.Errors.tryAgain)
-        case .couldNotLoadSettings:
-            return ErrorBanner(title: UIText.Errors.couldNotLoadSettings, detail: nil,
-                               actionTitle: nil)
+        case .couldNotLoadSettings(let reason):
+            return ErrorBanner(title: UIText.Errors.couldNotLoadSettings, detail: reason, actionTitle: nil)
         case .identityMismatch(let name):
             return ErrorBanner(title: UIText.Errors.identityMismatch(name: name), detail: nil,
                                actionTitle: UIText.Errors.tryAgain)

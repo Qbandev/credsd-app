@@ -1151,8 +1151,13 @@ private struct PanelErrorBanner: View {
             }
             Spacer()
             if let actionTitle = banner.actionTitle {
-                Button(actionTitle) { model.refresh() }
-                    .buttonStyle(PanelActionStyle(tint: .orange))
+                Button(actionTitle) {
+                    #if canImport(AppKit)
+                    if let url = banner.actionURL { NSWorkspace.shared.open(url); return }
+                    #endif
+                    model.refresh()
+                }
+                .buttonStyle(PanelActionStyle(tint: .orange))
             }
         }
         .padding(8)

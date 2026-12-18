@@ -26,7 +26,7 @@ extension AppModel {
     /// The error banner to show over the list, or nil. A banner never re-runs first-run:
     /// it sits above the existing list while an integration is configured.
     var panelErrorKind: PanelErrorKind? {
-        if configLoadError != nil { return .couldNotLoadSettings }
+        if let configLoadError { return .couldNotLoadSettings(reason: AccountMasker.maskTwelveDigitIDs(in: configLoadError)) }
         if let agentName = config.integration?.readOnlyTier.resolvedName,
            identityTypeMismatches[agentName] != nil {
             return .identityMismatch(name: agentName)
