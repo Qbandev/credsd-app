@@ -210,17 +210,23 @@ public enum ProfileOverrideValidation {
     }
 
     /// One role's Agent and Personal names and its region, checked together so the editor saves both or
-    /// neither. A nil name is a tier the role does not have. `rowNames` are the role's own current
-    /// profile names, so retyping one is not a collision; the two tiers may not share a name.
+    /// neither. A nil name is a tier the role does not have. `currentAgentName`/`currentPersonalName`
+    /// are the role's own profile names now, so retyping one is not a collision. A blank field keeps
+    /// that tier's current name, and the two tiers may not end up with the same name.
     public static func validateRole(agentName: String?, personalName: String?, region: String,
-                                    allNames: Set<String>, rowNames: Set<String>) -> [FieldError] {
-        let others = allNames.subtracting(rowNames)
+                                    allNames: Set<String>,
+                                    currentAgentName: String?, currentPersonalName: String?) -> [FieldError] {
+        let others = allNames.subtracting([currentAgentName, currentPersonalName].compactMap { $0 })
         var errors = validate(profileName: "", region: region, otherProfileNames: others)
         for name in [agentName, personalName].compactMap({ $0 }) {
             errors += validate(profileName: name, region: "", otherProfileNames: others)
         }
-        let agent = agentName?.trimmingCharacters(in: .whitespaces) ?? ""
-        if !agent.isEmpty, agent == personalName?.trimmingCharacters(in: .whitespaces) {
+        func effective(_ typed: String?, _ current: String?) -> String? {
+            guard let typed else { return nil }
+            let value = typed.trimmingCharacters(in: .whitespaces)
+            return value.isEmpty ? current : value
+        }
+        if let agent = effective(agentName, currentAgentName), agent == effective(personalName, currentPersonalName) {
             errors.append(.duplicateName)
         }
         return errors.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }

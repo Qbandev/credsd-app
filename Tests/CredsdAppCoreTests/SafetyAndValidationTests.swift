@@ -18,15 +18,19 @@ final class SafetyAndValidationTests: XCTestCase {
     // is not a collision, the two tiers cannot share a name, and any error saves neither half.
     func testRoleOverrideValidation() {
         let all: Set<String> = ["alpha-ro", "alpha-op", "beta-ro"]
-        let row: Set<String> = ["alpha-ro", "alpha-op"]
         func check(_ agent: String?, _ personal: String?, region: String = "") -> [ProfileOverrideValidation.FieldError] {
             ProfileOverrideValidation.validateRole(agentName: agent, personalName: personal, region: region,
-                                                   allNames: all, rowNames: row)
+                                                   allNames: all, currentAgentName: "alpha-ro",
+                                                   currentPersonalName: "alpha-op")
         }
         XCTAssertEqual(check("alpha-ro", "alpha-op"), [], "retyping the row's own names")
         XCTAssertEqual(check("", ""), [])
         XCTAssertEqual(check("beta-ro", nil), [.duplicateName])
         XCTAssertEqual(check("same", "same"), [.duplicateName])
+        // a blank field keeps that tier's current name, so the other tier may not take it
+        XCTAssertEqual(check("", "alpha-ro"), [.duplicateName], "Personal takes the unchanged Agent name")
+        XCTAssertEqual(check("alpha-op", ""), [.duplicateName], "Agent takes the unchanged Personal name")
+        XCTAssertEqual(check("alpha-op", "alpha-ro"), [], "swapping the two names")
         XCTAssertEqual(check("fine", "bad name"), [.invalidName])
         XCTAssertEqual(check("fine", "other", region: "nope"), [.invalidRegion], "one region error, not one per tier")
     }

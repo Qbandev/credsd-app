@@ -371,7 +371,7 @@ extension AppModel {
         let errors = ProfileOverrideValidation.validateRole(
             agentName: hasAgent ? agentName : nil, personalName: hasPersonal ? personalName : nil, region: region,
             allNames: allManagedProfileNames(),
-            rowNames: Set([role.agentProfileName, role.operatorProfileName].compactMap { $0 }))
+            currentAgentName: role.agentProfileName, currentPersonalName: role.operatorProfileName)
         guard errors.isEmpty else { return errors }
         func trimmed(_ text: String) -> String? {
             let value = text.trimmingCharacters(in: .whitespaces)
