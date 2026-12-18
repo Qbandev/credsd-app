@@ -65,8 +65,9 @@ see [Trust a release](docs/install.md#trust-a-release).
    browser opens the AWS sign-in page (a credential set up with `--remote` shows a device code in the
    panel instead).
 3. **Get your accounts.** The first sign-in finds your accounts and roles by itself and opens the
-   **Update account list** review. Confirm it to write the profiles into `~/.aws/config`. **Update
-   now** in the panel footer runs it again.
+   **Update account list** review (if you were already signed in, the wizard opens it when it
+   ends). Confirm it to write the profiles into `~/.aws/config`. **Update now** in the panel footer
+   runs it again.
 4. **Use it.** Copy the profile it shows:
 
    ```bash

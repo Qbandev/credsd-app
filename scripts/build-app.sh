@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds credsd-app.app (menu bar app) from SwiftPM, ad-hoc signs it with the hardened runtime,
-# and zips it. macOS only; requires the Command Line Tools (swift) at minimum.
+# Builds credsd-app.app (menu bar app) from SwiftPM and ad-hoc signs it with the hardened runtime.
+# macOS only; requires the Command Line Tools (swift) at minimum.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

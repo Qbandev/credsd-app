@@ -76,7 +76,7 @@ swift build -c release --product credsd-app
 
 The first command builds `CredsdAppCore` and the `credsd-app` CLI. Copy `.build/release/credsd-app`
 onto your `PATH` to use `credsd-app doctor`. The second command assembles, ad-hoc signs (hardened
-runtime) and zips the app. Copy `dist/credsd-app.app` to `~/Applications/`.
+runtime) the app. Copy `dist/credsd-app.app` to `~/Applications/`.
 
 `CredsdAppCore` and the CLI build and test on macOS and Linux (`swift test`). On macOS the tests need
 a full Xcode for XCTest. On Linux they use the bundled swift-corelibs XCTest.
