@@ -116,10 +116,12 @@ struct PanelActionStyle: ButtonStyle {
             .font(.caption.weight(.semibold))
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
-            .foregroundStyle(filled ? AnyShapeStyle(.white) : AnyShapeStyle(tint))
+            // an outline button's label is `.primary`, not the tint: tint-coloured text falls to
+            // about 2:1 over a light backdrop seen through the translucent panel; the fill carries the colour.
+            .foregroundStyle(filled ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
             .background(
                 Capsule().fill(filled ? tint.opacity(configuration.isPressed ? 0.7 : 1.0)
-                                      : tint.opacity(configuration.isPressed ? 0.28 : 0.15)))
+                                      : tint.opacity(configuration.isPressed ? 0.4 : 0.25)))
     }
 }
 
@@ -138,10 +140,10 @@ struct PanelTag: View {
             .font(.caption2.weight(.semibold))
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            // a stronger fill and a full-strength label keep tags readable (WCAG AA) in both
-            // light and dark; the capsule no longer clips its text vertically.
-            .background(color.opacity(0.18), in: Capsule())
-            .foregroundStyle(color)
+            // the label is `.primary` and the fill carries the colour: tint-coloured text measured
+            // under 2:1 over a light backdrop seen through the translucent panel, and in light mode.
+            .background(color.opacity(0.25), in: Capsule())
+            .foregroundStyle(.primary)
             .fixedSize()
     }
 }
