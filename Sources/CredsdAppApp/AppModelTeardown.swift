@@ -60,8 +60,10 @@ extension AppModel {
 
     /// Quit and power-off: deactivate `[default]`, then sign Personal out within `PersonalTeardown.exitCap`.
     /// Runs once per exit however many exit paths fire; the launch-time sign-out is the backstop when
-    /// this one times out.
+    /// this one times out. A sign-in still running is cancelled first: if its browser step finished
+    /// after the app quit, it would leave a Personal session with no app to end it.
     func signOutPersonalAtExit() {
+        if activeLogin != nil { cancelLogin() }
         guard PersonalTeardown.exitTeardownDue(lastRun: lastExitTeardownAt, now: Date()) else { return }
         lastExitTeardownAt = Date()
         _ = deactivateActiveProfileSynchronously()
