@@ -77,7 +77,6 @@ public struct ReviewSummary: Sendable, Equatable {
     public let alreadyManaged: [ManagedConfigBlock.PlannedProfile]
     public let notAllowed: [ManagedConfigBlock.PlannedProfile]
     public let unknownAllowList: [ManagedConfigBlock.PlannedProfile]
-    public let nameCollisions: [ManagedConfigBlock.PlannedProfile]
 
     public init(_ planned: [ManagedConfigBlock.PlannedProfile]) {
         newProfiles = planned.filter { $0.disposition == .new }
@@ -85,7 +84,6 @@ public struct ReviewSummary: Sendable, Equatable {
         alreadyManaged = planned.filter { $0.disposition == .alreadyManaged }
         notAllowed = planned.filter { $0.disposition == .notAllowed }
         unknownAllowList = planned.filter { $0.disposition == .unknownAllowList }
-        nameCollisions = planned.filter { $0.disposition == .nameCollision }
     }
 
     public var newCount: Int { newProfiles.count }

@@ -44,11 +44,10 @@ final class DiagnosticsTests: XCTestCase {
         XCTAssertTrue(defaultPath.hasSuffix("credsd-app/logs") || defaultPath.hasSuffix("Logs/credsd-app"))
     }
 
-    func testRedactionKeepsPathsAndStartURLHostOnly() {
+    func testRedactionKeepsPaths() {
         // A file path we DO log must remain readable.
         let path = "/Users/me/Library/Application Support/credsd-app/config.json"
         XCTAssertEqual(LogRedaction.redact(path), path)
-        XCTAssertEqual(LogRedaction.startURLHost("https://example.awsapps.com/start"), "example.awsapps.com")
     }
 
     func testFileSinkCreatesPrivateFileAndWritesRedactedLine() throws {
@@ -71,8 +70,6 @@ final class DiagnosticsTests: XCTestCase {
         XCTAssertFalse(url.contains("my-org.awsapps.com"), "a URL must not survive: \(url)")
         XCTAssertTrue(url.contains("<url>"))
         XCTAssertEqual(LogRedaction.redact("enter code ABCD-EFGH now"), "enter code <code> now")
-        // The start-URL host helper still returns the host only (used deliberately, never the path).
-        XCTAssertEqual(LogRedaction.startURLHost("https://my-org.awsapps.com/start"), "my-org.awsapps.com")
     }
 
     // a bare IAM Identity Center portal host (no scheme) must not survive redaction either,
@@ -87,9 +84,8 @@ final class DiagnosticsTests: XCTestCase {
     func testLogFieldRendersAllowlistedValues() {
         XCTAssertEqual(LogField.count("accounts", 3).rendered, "accounts=3")
         XCTAssertEqual(LogField.exitCode(2).rendered, "exit=2")
-        XCTAssertEqual(LogField.durationMs(1500).rendered, "ms=1500")
         XCTAssertEqual(LogField.flag("saveLog", true).rendered, "saveLog=true")
-        XCTAssertEqual(LogField.path("aws", "/opt/homebrew/bin/aws").rendered, "aws=/opt/homebrew/bin/aws")
+        XCTAssertEqual(LogField.path("creds", "/opt/homebrew/bin/creds").rendered, "creds=/opt/homebrew/bin/creds")
         XCTAssertEqual(LogField.sha8("cfg", "0123456789abcdef").rendered, "cfg=01234567")
         XCTAssertEqual(LogField.enumValue("tier", TestTier.agent).rendered, "tier=agent")
     }

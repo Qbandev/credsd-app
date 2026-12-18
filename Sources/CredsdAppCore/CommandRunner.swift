@@ -66,15 +66,15 @@ public enum CommandRunnerError: Error, Equatable, CustomStringConvertible {
 /// concurrently (so a large stderr cannot deadlock), a minimal environment is passed, and a
 /// default timeout stops a hung child (e.g. `creds login` waiting on a browser).
 public struct SystemCommandRunner: CommandRunner {
-    public let defaultTimeout: TimeInterval
+    /// Used when a spec sets no timeout of its own.
+    private let defaultTimeout: TimeInterval = 300
 
     /// After the child exits, how long to wait for the pipe drains to finish before force-closing the
     /// read handles and returning what was read. an rc file that starts a background child
     /// holding stdout keeps the pipe open, so an unbounded wait here would hang the caller forever.
-    public let postExitDrainTimeout: TimeInterval
+    private let postExitDrainTimeout: TimeInterval
 
-    public init(defaultTimeout: TimeInterval = 300, postExitDrainTimeout: TimeInterval = 2) {
-        self.defaultTimeout = defaultTimeout
+    public init(postExitDrainTimeout: TimeInterval = 2) {
         self.postExitDrainTimeout = postExitDrainTimeout
     }
 

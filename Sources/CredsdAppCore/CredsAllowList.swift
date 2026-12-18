@@ -43,10 +43,6 @@ public struct CredsAllowList: Sendable, Equatable {
         self.identityTypesByCredential = identityTypesByCredential
     }
 
-    /// The declared provider type of `credential`, when known (e.g. `aws-idc-sso`). nil when the
-    /// table was absent/unreadable or declared no `type`.
-    public func credentialType(_ credential: String) -> String? { typesByCredential[credential] }
-
     /// a tier credential whose type is KNOWN and is NOT `aws-idc-sso`. Refresh roles and the
     /// sign-in device-code hint assume aws-idc-sso, so the UI/doctor warn for these. nil when the
     /// type is unknown (no assumption is made) or already aws-idc-sso.
@@ -108,12 +104,6 @@ public struct CredsAllowList: Sendable, Equatable {
         return pairs.contains(Self.key(accountID, role)) ? .allowed : .notAllowed
     }
 
-    /// Whether `credential` may fetch `accountID`/`role`. `true` only for a confirmed-allowed pair;
-    /// an unknown allow-list is not "allowed" (Refresh roles must not write it).
-    public func allows(credential: String, accountID: String, role: String) -> Bool {
-        decision(credential: credential, accountID: accountID, role: role) == .allowed
-    }
-
     /// Whether any requested credential produced a known allow-list (used for the preview note).
     public var hasAnyKnownList: Bool { !pairsByCredential.isEmpty }
 
@@ -123,15 +113,14 @@ public struct CredsAllowList: Sendable, Equatable {
         credentialNames: [String],
         credsVersionOutput: String? = nil,
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
-        uid: String = String(getuid()),
-        fileManager: FileManager = .default
+        uid: String = String(getuid())
     ) -> CredsAllowList {
         let names = credentialNames.filter { !$0.isEmpty }
         func allUnknown() -> CredsAllowList { CredsAllowList(pairsByCredential: [:], unknownCredentials: Set(names)) }
 
         // only parse against the credsd layout this app was written for.
         guard CredsVersion.isSupported(credsVersionOutput ?? "") else { return allUnknown() }
-        guard let url = locate(home: home, uid: uid, fileManager: fileManager),
+        guard let url = locate(home: home, uid: uid, fileManager: .default),
               let raw = try? String(contentsOf: url, encoding: .utf8) else { return allUnknown() }
         // Drop TOML triple-quoted strings (e.g. a multi-line `boundary_policy = '''<json>'''`) so
         // their contents never look like a `[header]` or an `account_id = "…"` line to the scanner.

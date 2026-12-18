@@ -21,43 +21,30 @@ final class UpdateChecker: ObservableObject {
 
     @Published private(set) var state: State = .idle
 
-    private let currentVersion: String
-    private let session: URLSession
-
-    init(currentVersion: String = UpdateChecker.bundleVersion(), session: URLSession = .shared) {
-        self.currentVersion = currentVersion
-        self.session = session
-    }
-
-    /// `nonisolated` so it can be the default for `init(currentVersion:)`, whose default argument is
-    /// evaluated in a nonisolated context (Swift 6 / SDK 26.5). Reading the bundle info dictionary is
-    /// safe off the main actor.
+    /// Reading the bundle info dictionary is safe off the main actor, so the launch check can call it.
     nonisolated static func bundleVersion() -> String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "unknown"
     }
 
-    /// Runs a check. `quiet` (the launch check) leaves the state `.idle` when up to date or on any
-    /// failure, so the user only ever sees a launch result when there is genuinely an update; a
-    /// manual check shows every outcome, including "up to date" and a quiet failure.
-    func check(quiet: Bool = false) {
+    /// The manual check (Settings): shows every outcome, including "up to date" and a failure. The
+    /// quiet launch check calls `checkOnce` directly instead.
+    func check() {
         guard state != .checking else { return }
         state = .checking
-        let current = currentVersion
-        let session = self.session
         Task { [weak self] in
-            let outcome = await UpdateChecker.checkOnce(currentVersion: current, session: session)
-            self?.apply(outcome: outcome, quiet: quiet)
+            let outcome = await UpdateChecker.checkOnce(currentVersion: UpdateChecker.bundleVersion())
+            self?.apply(outcome: outcome)
         }
     }
 
-    private func apply(outcome: UpdateCheck.Result?, quiet: Bool) {
+    private func apply(outcome: UpdateCheck.Result?) {
         switch outcome {
         case .updateAvailable(let version, let url):
             state = .updateAvailable(version: version, url: url)
         case .upToDate:
-            state = quiet ? .idle : .upToDate
+            state = .upToDate
         case .unknown, .none:
-            state = quiet ? .idle : .failed
+            state = .failed
         }
     }
 

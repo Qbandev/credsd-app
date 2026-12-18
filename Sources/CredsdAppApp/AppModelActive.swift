@@ -60,7 +60,7 @@ extension AppModel {
     func requestActivate(profileName: String, tier: CredentialTier, accountID: String?, roleName: String,
                          region: String?, accountName: String, isProduction: Bool,
                          onGate: (GateRequest) -> Void) {
-        guard let accountID else {
+        guard accountID != nil else {
             note("Only a discovered profile can be activated.", isError: true)
             return
         }
@@ -97,9 +97,7 @@ extension AppModel {
                 : .operatorSignIn(account: accountName, role: roleName, isProduction: isProduction)
             let perform: () -> Void = { [weak self] in
                 guard let self else { return }
-                self.pendingActivateAfterSignIn = ActivationIntent(profileName: profileName, tier: tier,
-                                                                   accountID: accountID, roleName: roleName,
-                                                                   region: region)
+                self.pendingActivateAfterSignIn = ActivationIntent(profileName: profileName, tier: tier, region: region)
                 if tier == .readOnly { self.activateAgent(acceptBoundaryChange: false) }
                 else { self.activatePersonal() }
             }
@@ -120,8 +118,7 @@ extension AppModel {
         let gate = Gate.requirements(for: .activateDefault(
             tier: tier, account: accountName, role: roleName, isProduction: isProduction))
         let perform: () -> Void = { [weak self] in
-            self?.beginActivation(profileName: profileName, tier: tier, accountID: accountID,
-                                  roleName: roleName, region: region)
+            self?.beginActivation(profileName: profileName, tier: tier, region: region)
         }
         if gate.requiresTouchID || gate.requiresTypedWord {
             onGate(GateRequest(gate: gate, perform: perform))
@@ -153,25 +150,22 @@ extension AppModel {
 
     /// After the gate passes: activate immediately when credsd-app already owns `[default]`, or ask
     /// the user to confirm the one-time takeover (showing the exact diff) when it does not yet.
-    func beginActivation(profileName: String, tier: CredentialTier, accountID: String,
-                                 roleName: String, region: String?) {
+    func beginActivation(profileName: String, tier: CredentialTier, region: String?) {
         let read = readConfig()
         if ActiveDefault.isOwned(configText: read.text) {
-            performActivation(profileName: profileName, tier: tier, accountID: accountID, roleName: roleName,
-                              region: region, baseConfigText: read.text,
+            performActivation(profileName: profileName, tier: tier, region: region, baseConfigText: read.text,
                               takeover: config.defaultTakeover ?? DefaultTakeover(originalDefaultSection: ""),
                               expectedHash: read.hash)
             return
         }
         switch ActiveDefault.takeoverPlan(configText: read.text) {
         case .success(let plan):
-            pendingActivation = PendingActivation(profileName: profileName, tier: tier, accountID: accountID,
-                                                  roleName: roleName, region: region, takeoverDiff: plan.diff,
+            pendingActivation = PendingActivation(profileName: profileName, tier: tier,
+                                                  region: region, takeoverDiff: plan.diff,
                                                   profilesSourcingDefault: plan.profilesSourcingDefault)
         case .failure:
             // Already owned (raced with another write): activate on the current text.
-            performActivation(profileName: profileName, tier: tier, accountID: accountID, roleName: roleName,
-                              region: region, baseConfigText: read.text,
+            performActivation(profileName: profileName, tier: tier, region: region, baseConfigText: read.text,
                               takeover: config.defaultTakeover ?? DefaultTakeover(originalDefaultSection: ""),
                               expectedHash: read.hash)
         }
@@ -210,8 +204,8 @@ extension AppModel {
                 note(UIText.ActiveProfile.activationFailed(pending.profileName, reason: "\(error)"), isError: true)
             }
         case .failure:
-            performActivation(profileName: pending.profileName, tier: pending.tier, accountID: pending.accountID,
-                              roleName: pending.roleName, region: pending.region, baseConfigText: read.text,
+            performActivation(profileName: pending.profileName, tier: pending.tier,
+                              region: pending.region, baseConfigText: read.text,
                               takeover: config.defaultTakeover ?? DefaultTakeover(originalDefaultSection: ""),
                               expectedHash: read.hash)
         }
@@ -220,7 +214,7 @@ extension AppModel {
     /// Cancels a pending takeover without changing anything.
     func cancelTakeover() { pendingActivation = nil }
 
-    private func performActivation(profileName: String, tier: CredentialTier, accountID: String, roleName: String,
+    private func performActivation(profileName: String, tier: CredentialTier,
                                    region: String?, baseConfigText: String, takeover: DefaultTakeover,
                                    expectedHash: String) {
         // Reuse the profile's own credential_process exactly as written in ~/.aws/config, rather than
@@ -530,8 +524,6 @@ struct PendingActivation: Identifiable, Equatable {
     let id = UUID()
     let profileName: String
     let tier: CredentialTier
-    let accountID: String
-    let roleName: String
     let region: String?
     let takeoverDiff: String
     /// profiles that set `source_profile = default`, so the confirm sheet can warn the user
@@ -544,7 +536,5 @@ struct PendingActivation: Identifiable, Equatable {
 struct ActivationIntent: Equatable {
     let profileName: String
     let tier: CredentialTier
-    let accountID: String
-    let roleName: String
     let region: String?
 }

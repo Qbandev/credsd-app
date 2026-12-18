@@ -20,7 +20,6 @@ final class SafetyAndValidationTests: XCTestCase {
         for name in valid {
             XCTAssertTrue(ProfileNameValidator.isValid(name), "should accept \(name)")
             XCTAssertNoThrow(try ProfileNameValidator.validated(name))
-            XCTAssertTrue(ConfigValueValidator.isValidProfileName(name))
         }
         let invalid = ["a; rm -rf /", "a b", "a\"b", "ok\nname", "agent-dev\n", ""]
         for name in invalid {
@@ -31,7 +30,6 @@ final class SafetyAndValidationTests: XCTestCase {
         XCTAssertFalse(ConfigValueValidator.isValidAccountID("123456789012\n"))
         XCTAssertFalse(ConfigValueValidator.isValidRoleName("AdministratorAccess\n"))
         XCTAssertFalse(ConfigValueValidator.isValidCredentialName("agent-write\n"))
-        XCTAssertFalse(ConfigValueValidator.isValidProfileName("agent-dev\n"))
     }
 
     func testConfigValueValidatorAccountID() {

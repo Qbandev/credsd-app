@@ -197,12 +197,6 @@ public enum AWSConfigFile {
         return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".aws/credentials")
     }
 
-    public static func loadProfiles(from url: URL? = nil) -> [AWSProfile] {
-        let target = url ?? configURL()
-        guard let text = try? String(contentsOf: target, encoding: .utf8) else { return [] }
-        return AWSConfigParser.parse(text)
-    }
-
     public enum ReadError: Error, Equatable, CustomStringConvertible {
         case notUTF8
         public var description: String {

@@ -14,16 +14,3 @@ enum TierStyle {
     static func color(for tier: CredentialTier) -> Color { color(tier.colorTag) }
 }
 
-/// The small red PRD tag shown only on production accounts.
-struct ProductionTag: View {
-    var body: some View {
-        Text("PRD")
-            .font(.caption2.weight(.bold))
-            .padding(.horizontal, 5)
-            .padding(.vertical, 1)
-            .background(Color.red.opacity(0.15), in: Capsule())
-            .foregroundStyle(.red)
-            .accessibilityLabel(Text("production"))
-    }
-}
-

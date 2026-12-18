@@ -74,11 +74,6 @@ public enum ConfigValueValidator {
         return true
     }
 
-    /// Profile names must be launch-safe and contain no newlines.
-    public static func isValidProfileName(_ value: String) -> Bool {
-        ProfileNameValidator.isValid(value) && !value.contains("\n")
-    }
-
     public static func validateAccountID(_ value: String) throws {
         guard isValidAccountID(value) else { throw ValueError.invalidAccountID(value) }
     }

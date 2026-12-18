@@ -5,13 +5,6 @@ import CredsdAppCore
 import AppKit
 #endif
 
-/// The outcome of a background action: a message and whether it is an error (— so a failed
-/// write is shown in red, not as success text).
-struct BackgroundOutcome: Sendable {
-    let text: String
-    let isError: Bool
-}
-
 /// User-triggered actions. Both tiers always pass the single Touch-ID gate in the view before these
 /// run (Personal additionally types "prd" on a production account). Sign-in happens only here, from
 /// an explicit click — never automatically.
@@ -49,20 +42,6 @@ extension AppModel {
             fileLoggingEnabled: newConfig.saveDiagnosticLog
         )
         refresh()
-    }
-
-    /// Runs a background action that returns its own outcome (failures are shown in red).
-    func runOnBackground(_ message: String, _ work: @escaping @Sendable () -> BackgroundOutcome?) {
-        busyMessage = message
-        Task.detached(priority: .userInitiated) { [weak self] in
-            let outcome = work()
-            await MainActor.run { [weak self] in
-                guard let self else { return }
-                self.busyMessage = nil
-                if let outcome { self.note(outcome.text, isError: outcome.isError) }
-                self.refresh()
-            }
-        }
     }
 
     var readOnlyCredentialName: String? { config.integration?.readOnlyTier.resolvedName }
@@ -193,7 +172,6 @@ extension AppModel {
                     if let intent = self.pendingActivateAfterSignIn, intent.tier == signedInTier {
                         self.pendingActivateAfterSignIn = nil
                         self.beginActivation(profileName: intent.profileName, tier: intent.tier,
-                                             accountID: intent.accountID, roleName: intent.roleName,
                                              region: intent.region)
                     }
                 case .success(let commandResult):
@@ -324,10 +302,6 @@ extension AppModel {
     }
 
     // MARK: - clipboard
-
-    func copyExportLine(for profileName: String) {
-        copyValidated(profileName, make: ShellIntegration.exportLine(for:))
-    }
 
     func copyProfileFlag(for profileName: String) {
         copyValidated(profileName, make: ShellIntegration.profileFlag(for:))
@@ -478,8 +452,8 @@ extension AppModel {
         Diagnostics.shared.event(.roleRefresh, "refresh.start", level: .notice)
         let cancelFlag = discoveryCancel
         let control = DiscoveryControl(
-            onProgress: { completed, total in
-                Task { @MainActor [weak self] in self?.rolesDiscoveryProgress = DiscoveryProgress(done: completed, total: total) }
+            onProgress: { [weak self] completed, total in
+                Task { @MainActor in self?.rolesDiscoveryProgress = DiscoveryProgress(done: completed, total: total) }
             },
             isCancelled: { cancelFlag.isCancelled })
         Task.detached(priority: .userInitiated) { [weak self] in

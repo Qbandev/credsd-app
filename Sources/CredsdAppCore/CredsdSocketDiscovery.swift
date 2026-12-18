@@ -6,7 +6,7 @@ import Foundation
 /// session answers `REAUTH_REQUIRED`, which the caller reports as "sign in first".
 ///
 /// Every call renews the sealed token under the per-user write lock that `credential/get` also
-/// needs, so at most `maxConcurrentRoleRequests` (default 2) roles calls run at once.
+/// needs, so at most `maxConcurrentRoleRequests` (2) roles calls run at once.
 /// Ref: https://github.com/aws/credential-daemon tag v0.4.0 — `docs/reference/api.md`
 /// "`credential/accounts`, `credential/roles`".
 public struct CredsdSocketDiscovery: AccountDiscovery {
@@ -48,7 +48,7 @@ public struct CredsdSocketDiscovery: AccountDiscovery {
     private func fetchRoles(credential: String, accountIDs: [String], control: DiscoveryControl) throws -> [String: [String]] {
         let queue = DispatchQueue(label: "io.github.qbandev.credsd-app.roles", attributes: .concurrent)
         let group = DispatchGroup()
-        let gate = DispatchSemaphore(value: min(control.maxConcurrentRoleRequests, Self.maxConcurrentRoleRequests))
+        let gate = DispatchSemaphore(value: Self.maxConcurrentRoleRequests)
         let collector = RoleCollector()
         for accountID in accountIDs {
             if control.isCancelled() || collector.hasError { break }

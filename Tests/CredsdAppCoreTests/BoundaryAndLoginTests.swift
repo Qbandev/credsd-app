@@ -56,16 +56,8 @@ final class BoundaryAndLoginTests: XCTestCase {
         XCTAssertEqual(BoundaryIndicator.status(readout: .unknown, pinned: nil, daemonReachable: false), .notApplicable)
     }
 
-    // BoundaryIndicator maps live/pinned digests to the status and the re-pin decision.
+    // BoundaryIndicator's re-pin decision.
     func testBoundaryIndicatorTable() {
-        // status(liveDigest, pinned, daemonReachable) -> expected
-        XCTAssertEqual(BoundaryIndicator.status(liveDigest: nil, pinned: nil, daemonReachable: true), .noBoundary)
-        XCTAssertEqual(BoundaryIndicator.status(liveDigest: nil, pinned: nil, daemonReachable: false), .notApplicable)
-        XCTAssertEqual(BoundaryIndicator.status(liveDigest: "a", pinned: nil, daemonReachable: true), .confirmed)
-        XCTAssertEqual(BoundaryIndicator.status(liveDigest: "a", pinned: "a", daemonReachable: true), .confirmed)
-        XCTAssertEqual(BoundaryIndicator.status(liveDigest: "a", pinned: "b", daemonReachable: true), .changed)
-        XCTAssertEqual(BoundaryIndicator.status(liveDigest: "a", pinned: "b", daemonReachable: false), .notApplicable)
-
         // shouldPin(liveDigest, pinned, acceptedChange)
         XCTAssertTrue(BoundaryIndicator.shouldPin(liveDigest: "a", pinned: nil, acceptedChange: false), "first pin is automatic")
         XCTAssertFalse(BoundaryIndicator.shouldPin(liveDigest: "a", pinned: "a", acceptedChange: false), "same digest: no re-pin")

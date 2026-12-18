@@ -120,14 +120,6 @@ final class ManagedConfigBlockTests: XCTestCase {
         }
     }
 
-    func testAssertNoSectionConflictThrowsOnDuplicateSsoSession() {
-        let existing = "[sso-session corp]\nsso_region = us-east-1\n"
-        let block = "[sso-session corp]\nsso_region = us-east-1\n"
-        XCTAssertThrowsError(try ManagedConfigBlock.assertNoSectionConflict(newBlock: block, existingConfig: existing)) {
-            XCTAssertEqual($0 as? ManagedBlockError, .sectionConflict(["sso-session corp"]))
-        }
-    }
-
     func testRenderSkipsProfileThatConflictsWithExistingSection() {
         let reserved: Set<String> = ["profile alpha-administratoraccess"]
         let rendered = ManagedConfigBlock.render(accounts: accounts, integration: integration(),

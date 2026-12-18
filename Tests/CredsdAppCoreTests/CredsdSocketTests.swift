@@ -307,7 +307,7 @@ final class CredsdSocketDiscoveryTests: XCTestCase {
     func testRolesCallsRunAtMostTwoAtOnce() throws {
         let fake = transport(delay: 0.05)
         _ = try CredsdSocketDiscovery(client: CredsdClient(transport: fake))
-            .discoverAccounts(credential: "agent", control: DiscoveryControl(maxConcurrentRoleRequests: 8))
+            .discoverAccounts(credential: "agent", control: DiscoveryControl())
         XCTAssertLessThanOrEqual(fake.maxInFlight, 2)
         XCTAssertGreaterThanOrEqual(fake.maxInFlight, 1)
     }

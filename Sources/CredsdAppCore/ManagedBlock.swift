@@ -3,7 +3,6 @@ import Foundation
 public enum ManagedBlockError: Error, Equatable, CustomStringConvertible {
     case duplicateBeginMarker
     case missingEndMarker
-    case sectionConflict([String])
 
     public var description: String {
         switch self {
@@ -11,11 +10,6 @@ public enum ManagedBlockError: Error, Equatable, CustomStringConvertible {
             return "~/.aws/config has more than one credsd-app begin marker for this block. Fix it by hand first; nothing was written."
         case .missingEndMarker:
             return "~/.aws/config has a credsd-app begin marker without its end marker. Fix it by hand first; nothing was written."
-        case .sectionConflict(let names):
-            let list = names.map { "[\($0)]" }.joined(separator: ", ")
-            return "~/.aws/config already defines \(list) outside credsd-app's markers. "
-                + "AWS tooling rejects a duplicate section, so credsd-app will not add it. "
-                + "Rename or remove the existing section first; nothing was written."
         }
     }
 }
@@ -250,21 +244,6 @@ public enum ManagedConfigBlock {
         return names
     }
 
-    /// Section names that appear OUTSIDE every credsd-app managed block in `config`. These are the
-    /// user's own sections; credsd-app must never add a managed section that duplicates one of them.
-    public static func sectionsOutsideManagedBlocks(in config: String) -> Set<String> {
-        var result = Set<String>()
-        var insideManaged = false
-        for raw in config.components(separatedBy: "\n") {
-            let line = raw.trimmingCharacters(in: .whitespaces)
-            if line.hasPrefix("# >>> credsd-app managed block") { insideManaged = true; continue }
-            if line.hasPrefix("# <<< credsd-app managed block") { insideManaged = false; continue }
-            guard !insideManaged, let name = INIHeader.sectionName(from: line) else { continue }
-            result.insert(name)
-        }
-        return result
-    }
-
     /// A stable key for a (credential, account, role) triple, used to skip pairs that already exist
     /// anywhere in ~/.aws/config. A nil credential yields a key that matches nothing real.
     public static func pairKey(credential: String?, accountID: String, role: String) -> String {
@@ -284,24 +263,6 @@ public enum ManagedConfigBlock {
         return result
     }
 
-    /// The section names a rendered managed block introduces (e.g. "profile x").
-    public static func sectionNames(in block: String) -> Set<String> {
-        var result = Set<String>()
-        for raw in block.components(separatedBy: "\n") {
-            if let name = INIHeader.sectionName(from: raw) { result.insert(name) }
-        }
-        return result
-    }
-
-    /// Refuses to write `newBlock` if any section it introduces already exists outside credsd-app's
-    /// markers, because AWS tooling (botocore's strict configparser) rejects a config with a
-    /// duplicate section and then fails every `aws`/SDK call.
-    public static func assertNoSectionConflict(newBlock: String, existingConfig: String) throws {
-        let conflicts = sectionNames(in: newBlock)
-            .intersection(sectionsOutsideManagedBlocks(in: existingConfig))
-            .sorted()
-        if !conflicts.isEmpty { throw ManagedBlockError.sectionConflict(conflicts) }
-    }
 
     /// (review-window checkboxes): returns `config` with every `[profile X]` section INSIDE this
     /// integration's managed block whose profile name is NOT in `keepProfileNames` removed, leaving

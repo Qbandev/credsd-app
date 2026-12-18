@@ -114,7 +114,6 @@ public enum UIText {
         public static let copyExportLine = "Copy export line"
         public static let copyProfileFlag = "Copy --profile flag"
         public static let activate = "Activate"
-        public static let deactivate = "Deactivate"
         public static let renameAndRegion = "Rename and region…"
         public static let markProduction = "Mark account as production"
         public static let unmarkProduction = "Unmark as production"
@@ -124,7 +123,6 @@ public enum UIText {
     public enum Toast {
         public static func copiedExport(_ name: String) -> String { "Copied export AWS_PROFILE=\(name)" }
         public static let signedOutBoth = "Signed out of Agent and Personal."
-        public static let cancelledNothingChanged = "Cancelled. Nothing changed."
     }
 
     // MARK: Footer
@@ -174,7 +172,6 @@ public enum UIText {
         /// the typed field starts EMPTY with this hint, so it never looks pre-filled.
         public static let typeItHere = "type it here"
         public static let cancel = "Cancel"
-        public static let `continue` = "Continue"
         public static let cancelledNothingChanged = "Cancelled. Nothing changed."
     }
 
@@ -185,7 +182,6 @@ public enum UIText {
         public static let findingAccounts = "Finding accounts…"
         public static func readingRoles(done: Int, total: Int) -> String { "Reading roles… \(done) of \(total) accounts" }
         public static let cancelling = "Cancelling…"
-        public static func newProfiles(_ count: Int) -> String { "\(count) new profiles" }
         public static let noNewProfiles = "No new profiles"
         public static let selectAll = "Select all"
         public static let selectNone = "Select none"
@@ -220,7 +216,6 @@ public enum UIText {
         public static let writing = "Updating ~/.aws/config…"
         public static func added(_ count: Int) -> String { "Added \(count) profiles. Backup saved." }
         public static let close = "Close"
-        public static let keep = "Keep"
     }
 
     // MARK: Settings
@@ -236,12 +231,9 @@ public enum UIText {
             public static let change = "Change…"
             /// the sign-in card's remove control is a labeled button, not a bare icon.
             public static let removeIntegration = "Remove…"
-            public static let save = "Save"
-            public static let cancel = "Cancel"
 
             public static let agentGroup = "Agent · For AI agents, within its policy"
             public static let personalGroup = "Personal · Your own AWS permissions"
-            public static let credential = "Credential"
             /// the credsd credential name shown only as small secondary text in Settings; the
             /// user-facing tier label ("Agent" / "Personal") is always the main label.
             public static func credsCredential(_ name: String) -> String { "credsd credential: \(name)" }
@@ -255,8 +247,6 @@ public enum UIText {
             public static let removePolicy = "Remove…"
             public static let saveTemplate = "Save template…"
             public static let updateTooltip = "Writes only the credsd-app section of ~/.aws/config. Your other profiles are not touched."
-            public static let recheck = "Re-check"
-            public static let copyExportLine = "Copy export line"
 
             public static func handWritten(_ count: Int) -> String { "Hand-written profiles (\(count))" }
             /// where the hand-written profiles come from, so the card is self-explanatory.
@@ -301,14 +291,7 @@ public enum UIText {
         public static let welcome = "Welcome to credsd-app"
 
         public static let checkBody = "Agent is for AI agents, within its policy. Personal is you, with your own permissions. Both sign in with Touch ID."
-        public static let creds = "creds"
-        public static let missing = "Missing"
-        public static let showDetails = "Show details"
 
-        public static let back = "Back"
-        public static let `continue` = "Continue"
-        public static let findMyAccounts = "Find my accounts"
-        public static let done = "Done"
 
         /// copy for the current four-step setup wizard (tools → integration → credentials →
         /// review), kept here so the no-leak scan covers it and the view stays a thin renderer.
@@ -357,8 +340,6 @@ public enum UIText {
     // MARK: Policy JSON flow
     public enum PolicyFlow {
         public static let signInFirst = "Sign in to Agent first. AWS checks the policy using that session."
-        public static let mayAllowChanges = "This policy may allow changes."
-        public static let apply = "Apply"
         public static let cancel = "Cancel"
         public static let saved = "Policy saved. Agent sessions are now limited by it."
         public static let awsRejected = "AWS rejected this policy. Nothing changed."
@@ -469,7 +450,6 @@ public enum UIText {
     /// non-sensitive values on purpose (short names, small counts, a plain region).
     public static var allStrings: [String] {
         let sampleName = "demo-profile"
-        let sampleFile = "team-policy.json"
         let sampleRegion = "eu-west-1"
         return [
             Card.agentTitle,
@@ -524,13 +504,11 @@ public enum UIText {
             RowMenu.copyExportLine,
             RowMenu.copyProfileFlag,
             RowMenu.activate,
-            RowMenu.deactivate,
             RowMenu.renameAndRegion,
             RowMenu.markProduction,
             RowMenu.unmarkProduction,
             Toast.copiedExport(sampleName),
             Toast.signedOutBoth,
-            Toast.cancelledNothingChanged,
             Footer.updated("2 h ago"),
             Footer.neverUpdated,
             Footer.notUpdatedYet,
@@ -554,7 +532,6 @@ public enum UIText {
             Errors.identityMismatch(name: "agent-ro"),
             Gate.typeItHere,
             Gate.cancel,
-            Gate.continue,
             Gate.cancelledNothingChanged,
             Review.title,
             Review.starting,
@@ -563,7 +540,6 @@ public enum UIText {
             Review.findingAccounts,
             Review.readingRoles(done: 3, total: 9),
             Review.cancelling,
-            Review.newProfiles(4),
             Review.noNewProfiles,
             Review.selectAll,
             Review.selectNone,
@@ -590,7 +566,6 @@ public enum UIText {
             Review.writing,
             Review.added(4),
             Review.close,
-            Review.keep,
             Settings.paneProfiles,
             Settings.paneProduction,
             Settings.paneGeneral,
@@ -598,11 +573,8 @@ public enum UIText {
             Settings.Profiles.identityCenter,
             Settings.Profiles.defaultRegionDetail(region: sampleRegion),
             Settings.Profiles.change,
-            Settings.Profiles.save,
-            Settings.Profiles.cancel,
             Settings.Profiles.agentGroup,
             Settings.Profiles.personalGroup,
-            Settings.Profiles.credential,
             Settings.Profiles.credsCredential("operator"),
             Settings.Profiles.agentTypeOk,
             Settings.Profiles.personalNote,
@@ -613,8 +585,6 @@ public enum UIText {
             Settings.Profiles.removePolicy,
             Settings.Profiles.saveTemplate,
             Settings.Profiles.updateTooltip,
-            Settings.Profiles.recheck,
-            Settings.Profiles.copyExportLine,
             Settings.Profiles.handWritten(3),
             Settings.Profiles.handWrittenSource,
             Settings.Profiles.openConfig,
@@ -641,13 +611,6 @@ public enum UIText {
             Settings.General.updateCheckFailed,
             Wizard.welcome,
             Wizard.checkBody,
-            Wizard.creds,
-            Wizard.missing,
-            Wizard.showDetails,
-            Wizard.back,
-            Wizard.continue,
-            Wizard.findMyAccounts,
-            Wizard.done,
             Wizard.Setup.title,
             Wizard.Setup.credsName,
             Wizard.Setup.credsHint,
@@ -676,8 +639,6 @@ public enum UIText {
             Wizard.Setup.stepCredentials,
             Wizard.Setup.stepReview,
             PolicyFlow.signInFirst,
-            PolicyFlow.mayAllowChanges,
-            PolicyFlow.apply,
             PolicyFlow.cancel,
             PolicyFlow.saved,
             PolicyFlow.awsRejected,

@@ -25,7 +25,6 @@ final class UITextTests: XCTestCase {
 
     func testFormatHelpersInterpolateTheirValues() {
         XCTAssertEqual(UIText.Toast.copiedExport("dev-admin"), "Copied export AWS_PROFILE=dev-admin")
-        XCTAssertEqual(UIText.Review.newProfiles(4), "4 new profiles")
         XCTAssertEqual(UIText.Review.readingRoles(done: 3, total: 9), "Reading roles… 3 of 9 accounts")
         XCTAssertEqual(UIText.PolicyFlow.tooBig(bytes: 2311), "This policy is 2311 bytes. creds accepts 2,048 at most.")
     }

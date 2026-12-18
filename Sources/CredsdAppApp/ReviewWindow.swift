@@ -58,11 +58,11 @@ struct ReviewWindowView: View {
             progress(UIText.Review.cancelling, showCancel: false)
         case .readingRoles(let done, let total):
             progress(UIText.Review.readingRoles(done: done, total: total), showCancel: true)
-        case .findingAccounts, .starting:
+        case .findingAccounts:
             progress(UIText.Review.starting, showCancel: true)
         case .done(let added):
             doneView(added: added)
-        case .finished, .none:
+        case .none:
             // Nothing in flight: the window has done its job and can close.
             progress(UIText.Review.starting, showCancel: false)
         }
