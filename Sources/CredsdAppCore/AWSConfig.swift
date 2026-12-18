@@ -249,9 +249,14 @@ public enum AWSConfigFile {
         case notWorseThan(previous: String)
     }
 
-    /// A stable hash of the file's current bytes, used to detect edits between preview and apply.
-    public static func contentHash(of url: URL) -> String {
-        contentHash(of: (try? Data(contentsOf: url)) ?? Data())
+    /// The file's bytes, or empty when it does not exist. Any other read error throws, so a config
+    /// that exists but cannot be read is never mistaken for an empty one and overwritten.
+    public static func readIfPresent(_ url: URL) throws -> Data {
+        do {
+            return try Data(contentsOf: url)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return Data()
+        }
     }
 
     /// Hashes the EXACT bytes supplied, so a preview hashes the same bytes it merged rather
@@ -302,20 +307,23 @@ public enum AWSConfigFile {
                 throw WriteError.invalidConfig(error.description)
             }
         }
-        if let expectedHash, contentHash(of: target) != expectedHash {
+        // one read of the current bytes: an unreadable file throws here instead of passing the hash
+        // check as "empty" and being replaced.
+        let current = try readIfPresent(target)
+        let currentHash = contentHash(of: current)
+        if let expectedHash, currentHash != expectedHash {
             throw WriteError.changedSincePreview
         }
-        let fileManager = FileManager.default
         var backupPath: String?
-        var oldContents = ""
-        if fileManager.fileExists(atPath: target.path) {
-            oldContents = (try? String(contentsOf: target, encoding: .utf8)) ?? ""
+        if FileManager.default.fileExists(atPath: target.path) {
             backupPath = try backUpOncePerDay(target, now: now)
         }
-        let diff = ConfigDiff.unified(old: oldContents, new: newContents, label: target.lastPathComponent)
-        let beforeSha8 = String(contentHash(of: target).prefix(8))
-        try FileSafety.writeAtomicPrivate(Data(newContents.utf8), to: target)
-        let afterSha8 = String(contentHash(of: target).prefix(8))
+        let diff = ConfigDiff.unified(old: String(decoding: current, as: UTF8.self), new: newContents,
+                                      label: target.lastPathComponent)
+        let beforeSha8 = String(currentHash.prefix(8))
+        let newData = Data(newContents.utf8)
+        try FileSafety.writeAtomicPrivate(newData, to: target)
+        let afterSha8 = String(contentHash(of: newData).prefix(8))
         // Log the path and sha8 before/after — never the file contents (hard logging rule).
         Diagnostics.shared.event(.config, "config.write",
                                  fields: [.path("path", target.path), .sha8("before", beforeSha8), .sha8("after", afterSha8)],

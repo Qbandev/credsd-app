@@ -151,7 +151,7 @@ extension AppModel {
     /// After the gate passes: activate immediately when credsd-app already owns `[default]`, or ask
     /// the user to confirm the one-time takeover (showing the exact diff) when it does not yet.
     func beginActivation(profileName: String, tier: CredentialTier, region: String?) {
-        let read = readConfig()
+        guard let read = readConfig() else { return }
         if ActiveDefault.isOwned(configText: read.text) {
             performActivation(profileName: profileName, tier: tier, region: region, baseConfigText: read.text,
                               takeover: config.defaultTakeover ?? DefaultTakeover(originalDefaultSection: ""),
@@ -176,7 +176,7 @@ extension AppModel {
     func confirmTakeoverAndActivate() {
         guard let pending = pendingActivation else { return }
         pendingActivation = nil
-        let read = readConfig()
+        guard let read = readConfig() else { return }
         switch ActiveDefault.takeoverPlan(configText: read.text) {
         case .success(let plan):
             // Copy the profile's own credential_process verbatim from the config being edited; the
@@ -255,7 +255,13 @@ extension AppModel {
     /// gone, so a failed write neither signs out again nor refreshes at once (either would loop);
     /// the scheduled refresh or a wake retries it.
     func deactivateActiveProfile(reason: String? = nil, automatic: Bool = false) {
-        let read = readConfig()
+        guard let read = readConfig() else {
+            // [default] cannot be emptied, so at least end the Personal session it may point at
+            if !automatic, let name = activeProfileName, activeProfileInfo(for: name)?.tier == .operator {
+                signOutPersonalInBackground(reason: .deactivated)
+            }
+            return
+        }
         guard ActiveDefault.isOwned(configText: read.text),
               ActiveDefault.activeProfileName(in: read.text) != nil else {
             activeProfileName = nil
@@ -318,7 +324,9 @@ extension AppModel {
     func expirePersonalTimeBox() {
         guard personalActivationExpiry != nil else { return }
         var detail = UIText.ActiveProfile.personalTimeBoxSigningOut
-        if activeProfileName != nil, ActiveDefault.activeTier(in: readConfig().text) == .operator {
+        // an unreadable config might still point [default] at Personal, so it takes the deactivate path
+        let personalActive = readConfig(noteFailure: false).map { ActiveDefault.activeTier(in: $0.text) == .operator } ?? true
+        if activeProfileName != nil, personalActive {
             guard deactivateActiveProfileSynchronously() || deactivateActiveProfileSynchronously() else {
                 note(UIText.ActiveProfile.personalTimeBoxExpiryWriteFailed, isError: true)
                 SystemNotifier.post(title: UIText.ActiveProfile.personalTimeBoxExpired,
@@ -368,7 +376,7 @@ extension AppModel {
         // prefer the tier recorded in the managed block, so a session loss can deactivate by tier
         // even when the active profile is not in the discovered row list (e.g. before a refresh, or a
         // hand-removed row); fall back to the row's tier when the block predates the marker.
-        let recordedTier = ActiveDefault.activeTier(in: readConfig().text)
+        let recordedTier = readConfig(noteFailure: false).flatMap { ActiveDefault.activeTier(in: $0.text) }
         guard let tier = recordedTier ?? activeProfileInfo(for: name)?.tier else { return }
         let status = tier == .readOnly ? readOnlyStatus : operatorStatus
         // Keep it active while usable (active/expiring) or while the status is unknown (don't act on
@@ -382,7 +390,7 @@ extension AppModel {
     /// synchronous write is cheap. A no-op when credsd-app does not own `[default]` or nothing is active.
     @discardableResult
     func deactivateActiveProfileSynchronously() -> Bool {
-        let read = readConfig()
+        guard let read = readConfig() else { return false }
         guard ActiveDefault.isOwned(configText: read.text),
               ActiveDefault.activeProfileName(in: read.text) != nil else { return false }
         let takeover = config.defaultTakeover ?? DefaultTakeover(originalDefaultSection: "")
@@ -409,7 +417,7 @@ extension AppModel {
     /// the file is tiny and this must settle before the first terminal reads it.
     @discardableResult
     func repairManagedDefaultIfInvalid() -> Bool {
-        let read = readConfig()
+        guard let read = readConfig() else { return false }
         let takeover = config.defaultTakeover ?? DefaultTakeover(originalDefaultSection: "")
         guard let repaired = ActiveDefault.repairedConfigIfInvalid(configText: read.text, takeover: takeover) else {
             return false
@@ -433,7 +441,7 @@ extension AppModel {
     /// is nothing left to remove). A no-op when there is no such block.
     @discardableResult
     func removeLegacySsoSessionBlocks() -> Bool {
-        let read = readConfig()
+        guard let read = readConfig() else { return false }
         guard let cleaned = ManagedConfigBlock.removingLegacySsoSessionBlocks(from: read.text) else { return false }
         do {
             try AWSConfigFile.safeWrite(newContents: cleaned, to: AWSConfigFile.configURL(),
@@ -451,7 +459,7 @@ extension AppModel {
     /// Removes credsd-app's managed `[default]` block and restores the user's original `[default]`
     /// verbatim, then stops managing it (clears the persisted takeover record).
     func giveBackDefault() {
-        let read = readConfig()
+        guard let read = readConfig() else { return }
         let takeover = config.defaultTakeover ?? DefaultTakeover(originalDefaultSection: "")
         var persisted = config
         persisted.defaultTakeover = nil
@@ -477,10 +485,17 @@ extension AppModel {
 
     // MARK: Shared helpers
 
-    private func readConfig() -> (text: String, hash: String) {
-        let data = (try? Data(contentsOf: AWSConfigFile.configURL())) ?? Data()
-        let text = (try? AWSConfigFile.decodeText(data)) ?? ""
-        return (text, AWSConfigFile.contentHash(of: data))
+    /// The current `~/.aws/config` text and the hash of its bytes, or nil (with an error note unless
+    /// `noteFailure` is false) when the file exists but cannot be read or is not UTF-8. No write may
+    /// start from a guess: an unreadable file read as empty would be replaced by the managed block.
+    private func readConfig(noteFailure: Bool = true) -> (text: String, hash: String)? {
+        do {
+            let data = try AWSConfigFile.readIfPresent(AWSConfigFile.configURL())
+            return (try AWSConfigFile.decodeText(data), AWSConfigFile.contentHash(of: data))
+        } catch {
+            if noteFailure { note("Could not read ~/.aws/config, so nothing was changed: \(error.localizedDescription)", isError: true) }
+            return nil
+        }
     }
 
     /// Writes new `~/.aws/config` text off the main actor through `safeWrite` (backup + atomic), then

@@ -601,19 +601,25 @@ extension AppModel {
     /// there is a SINGLE Remove flow rather than two destructive choices.
     func managedBlockRemovalPreview(for integration: Integration) -> ManagedBlockRemovalPreview {
         let configURL = AWSConfigFile.configURL()
-        let originalData = (try? Data(contentsOf: configURL)) ?? Data()
-        // The removal logic (UTF-8 decode, own block, masked diff, hasBlocks,
-        // refusal) lives in Core's RemovalPlan so it is tested there; the view only renders this.
-        let plan = RemovalPlan.make(configData: originalData, integration: integration, label: configURL.lastPathComponent)
-        // a non-UTF-8 config is refused — nothing is written and the integration is NOT
-        // dropped. Surface the reason and return a refused preview the apply path will not act on.
-        if let refusedReason = plan.refusedReason {
-            note(refusedReason, isError: true)
+        // an unreadable or non-UTF-8 config is refused: nothing is written and the integration is
+        // NOT dropped. Surface the reason and return a refused preview the apply path will not act on.
+        func refused(_ reason: String) -> ManagedBlockRemovalPreview {
+            note(reason, isError: true)
             return ManagedBlockRemovalPreview(
                 integrationID: integration.id, integrationName: integration.displayName,
                 maskedDiff: "", newConfig: "", configURL: configURL,
-                configHash: AWSConfigFile.contentHash(of: originalData), hasBlocks: false, refused: true)
+                configHash: "", hasBlocks: false, refused: true)
         }
+        let originalData: Data
+        do {
+            originalData = try AWSConfigFile.readIfPresent(configURL)
+        } catch {
+            return refused("Could not read ~/.aws/config, so nothing was changed: \(error.localizedDescription)")
+        }
+        // The removal logic (UTF-8 decode, own block, masked diff, hasBlocks,
+        // refusal) lives in Core's RemovalPlan so it is tested there; the view only renders this.
+        let plan = RemovalPlan.make(configData: originalData, integration: integration, label: configURL.lastPathComponent)
+        if let refusedReason = plan.refusedReason { return refused(refusedReason) }
         return ManagedBlockRemovalPreview(
             integrationID: integration.id, integrationName: integration.displayName,
             maskedDiff: plan.maskedDiff, newConfig: plan.newConfig, configURL: configURL,

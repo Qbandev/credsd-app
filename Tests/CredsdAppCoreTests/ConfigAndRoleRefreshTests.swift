@@ -63,13 +63,40 @@ final class ConfigAndRoleRefreshTests: XCTestCase {
     func testSafeWriteAbortsWhenFileChangedSincePreview() throws {
         let url = tempDir().appendingPathComponent("config")
         try "[default]\nregion = us-east-1\n".write(to: url, atomically: true, encoding: .utf8)
-        let hash = AWSConfigFile.contentHash(of: url)
+        let hash = AWSConfigFile.contentHash(of: try Data(contentsOf: url))
         let edited = "[profile other]\nregion = eu-west-1\n"
         try edited.write(to: url, atomically: true, encoding: .utf8)
         XCTAssertThrowsError(try AWSConfigFile.safeWrite(newContents: "[default]\noutput = json\n", to: url, expectedHash: hash)) {
             XCTAssertEqual($0 as? AWSConfigFile.WriteError, .changedSincePreview)
         }
         XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), edited, "nothing is written when the file changed")
+    }
+
+    // a config that exists but cannot be read is an error, never an empty file: treating it as empty
+    // would let a write replace the whole file with only the managed block (the day's backup already
+    // exists, so nothing else stops it). A missing file is still empty.
+    func testUnreadableConfigIsNeverTreatedAsEmpty() throws {
+        let dir = tempDir()
+        XCTAssertEqual(try AWSConfigFile.readIfPresent(dir.appendingPathComponent("missing")), Data())
+
+        let url = dir.appendingPathComponent("config")
+        let original = "[profile keep]\nregion = eu-west-1\n"
+        try original.write(to: url, atomically: true, encoding: .utf8)
+        try "".write(to: dir.appendingPathComponent("config.bak-\(AWSConfigFile.dayStamp(Date()))"),
+                     atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: url.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path) }
+
+        XCTAssertThrowsError(try AWSConfigFile.readIfPresent(url))
+        XCTAssertThrowsError(try AWSConfigFile.safeWrite(newContents: "[default]\noutput = json\n", to: url,
+                                                         expectedHash: AWSConfigFile.contentHash(of: Data())))
+        let coordinator = RoleRefreshCoordinator(
+            discovery: FixedDiscovery(accounts: [DiscoveredAccount(accountID: "111111111111", accountName: "Alpha", roles: ["Admin"])]),
+            credsGetPath: executableStub(), configURL: url, loadAllowList: { _ in CredsAllowList(pairsByCredential: [:]) })
+        XCTAssertThrowsError(try coordinator.prepare(integration: integration()))
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), original, "nothing was written")
     }
 
     /// A real executable file, so `RoleRefreshCoordinator.prepare` accepts the creds path in tests.

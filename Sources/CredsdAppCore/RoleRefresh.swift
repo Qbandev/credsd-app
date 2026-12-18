@@ -194,7 +194,7 @@ public struct RoleRefreshCoordinator: Sendable {
         let accounts = [CredentialTier.readOnly, .operator].flatMap { listed[$0] ?? [] }.filter { seen.insert($0.accountID).inserted }
         // read the config bytes ONCE and hash exactly those bytes, so the preview's hash
         // matches the bytes that were merged, not a second (possibly different) read.
-        let existingData = (try? Data(contentsOf: configURL)) ?? Data()
+        let existingData = try AWSConfigFile.readIfPresent(configURL)
         let existingConfig = try AWSConfigFile.decodeText(existingData)
         // M-E: reserve every section that exists outside THIS integration's own block (other
         // credsd-app blocks and orphan blocks included), so Refresh roles never emits a duplicate section.
