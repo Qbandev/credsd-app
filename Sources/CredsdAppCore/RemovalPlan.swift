@@ -1,7 +1,7 @@
 import Foundation
 
 /// The plan for "Remove integration": the ~/.aws/config text with this integration's managed block
-/// and its sso-session block removed, a masked diff, and whether anything is actually removed. The
+/// removed, a masked diff, and whether anything is actually removed. The
 /// App's Remove flow builds this (so the logic is tested here, not in the view) and writes
 /// `newConfig` through the existing safe-write path. Lines outside credsd-app's markers are untouched.
 public struct RemovalPlan: Sendable, Equatable {
@@ -33,11 +33,7 @@ public struct RemovalPlan: Sendable, Equatable {
     }
 
     public static func make(configText: String, integration: Integration, label: String = "config") -> RemovalPlan {
-        var updated = ManagedConfigBlock.removeManagedBlock(integrationID: integration.id, from: configText)
-        if let session = integration.ssoSessionName, !session.isEmpty {
-            updated = ManagedConfigBlock.removeManagedBlock(
-                integrationID: ManagedConfigBlock.ssoSessionBlockID(sessionName: session), from: updated)
-        }
+        let updated = ManagedConfigBlock.removeManagedBlock(integrationID: integration.id, from: configText)
         let hasBlocks = updated != configText
         let diff = hasBlocks
             ? ConfigDiff.unified(old: configText, new: updated, label: label)

@@ -39,15 +39,6 @@ extension AppModel {
             let credsInstalled = preflight.items.first { $0.title.contains("installed") }?.passed ?? true
             return credsInstalled ? .daemonNotRunning : .credsNotInstalled
         }
-        // once a refresh has run (preflight present), surface a missing AWS CLI. It blocks only
-        // "Update account list"; daily Copy/Sign in still work, so the banner is non-fatal.
-        if config.integration != nil, preflight != nil, !setupFacts.awsFound {
-            return .awsNotFound
-        }
-        // an AWS CLI older than 2.9.0 cannot sign in with an sso-session, so discovery would fail.
-        if config.integration != nil, preflight != nil, ToolVersionIssue.aws(setupFacts.awsVersion) != nil {
-            return .awsVersionUnsupported
-        }
         return nil
     }
 
@@ -112,10 +103,11 @@ extension AppModel {
         return nil
     }
 
-    /// Dismisses the review window's state: clears a finished write's Done and, if a discovery is
-    /// still running, cancels it (which writes nothing and signs the SSO session out).
+    /// Dismisses the review window's state: clears a finished write's Done and unwritten results, and,
+    /// if a discovery is still running, cancels it (which writes nothing).
     func dismissReview() {
         lastWriteAddedCount = nil
+        roleRefreshPreview = nil
         if isDiscoveringRoles { cancelDiscovery() }
     }
 
@@ -126,13 +118,12 @@ extension AppModel {
     func signOutAll() {
         let credentials = [readOnlyCredentialName, operatorCredentialName].compactMap { $0 }
         guard !credentials.isEmpty else { return }
-        guard let credsPath = resolvedCredsPath() else { note("creds CLI not found.", isError: true); return }
         busyMessage = "Signing out…"
         Diagnostics.shared.event(.creds, "signout.all", fields: [.count("credentials", credentials.count)], level: .notice)
         Task.detached(priority: .userInitiated) { [weak self] in
-            let backend = CredsdBackend(runner: SystemCommandRunner(), credsPath: credsPath)
+            let client = CredsdClient.live()
             // sign out every credential even when an earlier one fails, then judge them together.
-            let outcomes = credentials.map { backend.signOut(credential: $0) }
+            let outcomes = credentials.map { client.signOut(credential: $0) }
             let hardFailure = outcomes.contains { !$0.isSignedOut }
             await MainActor.run { [weak self] in
                 guard let self else { return }

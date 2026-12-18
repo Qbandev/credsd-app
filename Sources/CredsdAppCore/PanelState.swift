@@ -5,12 +5,8 @@ import Foundation
 public enum PanelErrorKind: Sendable, Equatable {
     case daemonNotRunning
     case credsNotInstalled
-    /// creds answered with a version this app does not support (it targets credsd 0.3.x).
+    /// creds answered with a version this app does not support (it targets credsd 0.4.x).
     case credsVersionUnsupported
-    /// Blocks only "Update account list"; daily Copy/Sign in still work.
-    case awsNotFound
-    /// The AWS CLI is older than 2.9.0 (or v1). Blocks only "Update account list".
-    case awsVersionUnsupported
     case couldNotLoadSettings
     case identityMismatch(name: String)
 }
@@ -19,32 +15,24 @@ public struct ErrorBanner: Sendable, Equatable {
     public let title: String
     public let detail: String?
     public let actionTitle: String?
-    /// True when the error blocks only the account-list update, not daily sign-in/copy.
-    public let blocksUpdateOnly: Bool
 
     public static func make(for kind: PanelErrorKind) -> ErrorBanner {
         switch kind {
         case .daemonNotRunning:
             return ErrorBanner(title: UIText.Errors.daemonNotRunning, detail: UIText.Errors.daemonNotRunningFix,
-                               actionTitle: UIText.Errors.tryAgain, blocksUpdateOnly: false)
+                               actionTitle: UIText.Errors.tryAgain)
         case .credsNotInstalled:
             return ErrorBanner(title: UIText.Errors.credsNotInstalled, detail: UIText.Errors.credsNotInstalledFix,
-                               actionTitle: UIText.Errors.howToInstall, blocksUpdateOnly: false)
+                               actionTitle: UIText.Errors.howToInstall)
         case .credsVersionUnsupported:
             return ErrorBanner(title: UIText.Errors.credsVersionUnsupported, detail: UIText.Errors.credsVersionUnsupportedFix,
-                               actionTitle: UIText.Errors.tryAgain, blocksUpdateOnly: false)
-        case .awsVersionUnsupported:
-            return ErrorBanner(title: UIText.Errors.awsVersionUnsupported, detail: UIText.Errors.awsVersionUnsupportedFix,
-                               actionTitle: UIText.Errors.tryAgain, blocksUpdateOnly: true)
-        case .awsNotFound:
-            return ErrorBanner(title: UIText.Errors.awsNotFound, detail: UIText.Errors.awsNotFoundFix,
-                               actionTitle: UIText.Errors.showDetails, blocksUpdateOnly: true)
+                               actionTitle: UIText.Errors.tryAgain)
         case .couldNotLoadSettings:
             return ErrorBanner(title: UIText.Errors.couldNotLoadSettings, detail: nil,
-                               actionTitle: nil, blocksUpdateOnly: false)
+                               actionTitle: nil)
         case .identityMismatch(let name):
             return ErrorBanner(title: UIText.Errors.identityMismatch(name: name), detail: nil,
-                               actionTitle: UIText.Errors.tryAgain, blocksUpdateOnly: false)
+                               actionTitle: UIText.Errors.tryAgain)
         }
     }
 }

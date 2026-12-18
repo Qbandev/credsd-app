@@ -20,7 +20,7 @@ final class ProductionHeuristicTests: XCTestCase {
     func testIsProductionStillReadsExplicitListOnly() {
         // The accessor does no name matching: a prod-looking name is NOT production until its id is
         // seeded into productionAccountIDs (which the app does on first discovery).
-        let integration = Integration(displayName: "d", startURL: "s", ssoRegion: "r", defaultRegion: "r",
+        let integration = Integration(displayName: "d", defaultRegion: "r",
                                       productionAccountIDs: ["111"], accountNames: ["111": "dev", "222": "prod"])
         XCTAssertTrue(integration.isProduction(accountID: "111"))
         XCTAssertFalse(integration.isProduction(accountID: "222"))

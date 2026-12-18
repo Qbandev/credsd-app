@@ -6,7 +6,7 @@ import AppKit
 #endif
 
 /// The outcome of a background action: a message and whether it is an error (— so a failed
-/// sso-session create or write is shown in red, not as success text).
+/// write is shown in red, not as success text).
 struct BackgroundOutcome: Sendable {
     let text: String
     let isError: Bool
@@ -88,19 +88,6 @@ extension AppModel {
         "creds CLI not found. Set \"credsBinaryPath\" to its full path in \(AppConfigStore.defaultConfigURL().path)."
     }
 
-    /// The message shown when no safe AWS CLI is found for Refresh-roles discovery. It names
-    /// which candidates were rejected and why, points to `credsd-app doctor` for the full report, and
-    /// — since there is no Settings field for the aws path — names `awsBinaryPath` and the real
-    /// `config.json` path to edit.
-    func awsNotFoundMessage() -> String {
-        let lookup = ExecutableLocator.lookupAws(
-            configuredPath: config.awsBinaryPath,
-            loginShellPATH: LoginShellPATH.cachedOrDefault())
-        let lines = lookup.rejectionSummaryLines
-        let detail = lines.isEmpty ? "" : "\nRejected: " + lines.joined(separator: "; ")
-        return "AWS CLI not found at a safe path. Run `credsd-app doctor` for the full report, or set \"awsBinaryPath\" to its full path in \(AppConfigStore.defaultConfigURL().path).\(detail)"
-    }
-
     // MARK: - sign-in (streaming device code + Cancel, 300s timeout)
 
     /// Runs `creds login` for one credential, surfacing the device code as credsd prints it and
@@ -147,11 +134,20 @@ extension AppModel {
             Task { @MainActor in
                 guard let self else { return }
                 if let display = self.deviceCodeTracker.consume(line) { self.deviceCode = display }
-                // an aws-login credential prints "Open this URL in a browser…" then the URL.
-                // Detect it across the two-line prompt and surface it for a Copy button; it is never
-                // opened, passed on, or logged (the result's stderr is redacted by CredsLogin).
+                // the default sign-in prints "Open this URL in a browser…" then the URL (a `--remote`
+                // credential prints a device code instead). Detect it across the two-line prompt, open
+                // it once through NSWorkspace (no argv, unlike an `open` child) when it is an AWS https
+                // URL, and keep it for a Copy button. It is never passed to another process or logged
+                // (the result's stderr is redacted by CredsLogin).
                 self.loginOutputBuffer += line + "\n"
-                if let url = DeviceCodePrompt.loginURL(inOutput: self.loginOutputBuffer) { self.loginURL = url }
+                // only while the sign-in is live: a line queued before Cancel must not reopen the browser
+                if self.isSigningIn, self.loginURL == nil,
+                   let url = DeviceCodePrompt.loginURL(inOutput: self.loginOutputBuffer) {
+                    self.loginURL = url
+                    #if canImport(AppKit)
+                    if let openable = DeviceCodePrompt.openableLoginURL(url) { NSWorkspace.shared.open(openable) }
+                    #endif
+                }
             }
         }
 
@@ -186,6 +182,13 @@ extension AppModel {
                     }
                     if pinBoundaryAfter { self.pinAgentBoundary(credential: credential, acceptedChange: acceptedBoundaryChange) }
                     self.refresh()
+                    // the tier that just signed in has no profiles yet (a new user, or a tier added later):
+                    // signing in is what discovery was waiting for, so look for them now, once per
+                    // credential per launch. It only reads credsd; nothing is written until Apply.
+                    if self.config.integration != nil, self.reviewPhase == nil, !self.tierHasProfiles(signedInTier),
+                       self.autoFoundAccountsFor.insert(credential).inserted {
+                        self.startAccountListUpdate()
+                    }
                     // if this sign-in was started to activate a row, activate it now.
                     if let intent = self.pendingActivateAfterSignIn, intent.tier == signedInTier {
                         self.pendingActivateAfterSignIn = nil
@@ -294,13 +297,11 @@ extension AppModel {
     }
 
     private func logoutCredential(credential: String, success: String, failure: String) {
-        guard let credsPath = resolvedCredsPath() else { note("creds CLI not found.", isError: true); return }
         busyMessage = "Signing out \(credential)…"
         Task.detached(priority: .userInitiated) { [weak self] in
-            let backend = CredsdBackend(runner: SystemCommandRunner(), credsPath: credsPath)
             let text: String
             let severity: AppModel.MessageSeverity
-            switch backend.signOut(credential: credential) {
+            switch CredsdClient.live().signOut(credential: credential) {
             case .signedOut:
                 text = success; severity = .info
             case .signedOutLocalOnly(let reason):
@@ -309,8 +310,8 @@ extension AppModel {
                 text = "\(success) The IAM Identity Center sign-out did not complete. \(reason)"
                 severity = .warning
             case .failed(let reason):
-                // exit 1 is every creds error (daemon unreachable, drift, lock timeout), so it is a
-                // failure: the session may still be live.
+                // daemon unreachable, drift, lock timeout: no answer that the session is gone, so
+                // it is a failure and the session may still be live.
                 text = "\(failure). \(reason)"; severity = .error
             }
             await MainActor.run { [weak self] in
@@ -412,35 +413,13 @@ extension AppModel {
         return []
     }
 
-    // MARK: - sso-session
-
-    /// Creates the managed sso-session block in ~/.aws/config so Refresh roles works without hand-editing.
-    func createSsoSessionBlock(for integration: Integration) {
-        guard let session = integration.ssoSessionName, !session.isEmpty else { return }
-        runOnBackground("Creating sso-session \(session)…") {
-            do {
-                let outcome = try SsoSessionCoordinator.ensureSession(
-                    sessionName: session, startURL: integration.startURL, ssoRegion: integration.ssoRegion,
-                    configURL: AWSConfigFile.configURL())
-                return BackgroundOutcome(
-                    text: "Created the sso-session block in ~/.aws/config." + (outcome.backupPath.map { " Backup: \($0)." } ?? ""),
-                    isError: false)
-            } catch {
-                return BackgroundOutcome(text: "Could not create the sso-session block: \(error)", isError: true)
-            }
-        }
-    }
-
-    /// M-D: on Edit, create the sso-session block when a name is set and no such block exists yet.
-    /// Persists an integration and ensures its sso-session block exists. The single path both the
-    /// Settings Add/Edit form and the first-run wizard save through (DRY), so they behave identically.
+    /// Persists an integration. The single path both the Settings Add/Edit form and the first-run
+    /// wizard save through (DRY), so they behave identically.
     func applyIntegration(_ saved: Integration) {
         var updated = config
         updated.integration = saved
         update(config: updated)
         note("Settings saved.") // the saving caller notes, not update(config:).
-        // Add and Edit both reuse an existing user-owned [sso-session <name>] rather than error.
-        ensureSsoSessionIfMissing(for: saved)
     }
 
     /// finish the first-run wizard. Build the integration from the collected entries (filling
@@ -451,8 +430,7 @@ extension AppModel {
     func completeSetup(from state: SetupWizardState) -> [IntegrationValidation.FieldError] {
         var draft = IntegrationValidation.blankDraft()
         draft.displayName = state.displayName
-        draft.startURL = state.startURL
-        draft.ssoRegion = state.ssoRegion
+        draft.defaultRegion = state.defaultRegion
         if !state.agentCredentialName.isEmpty {
             draft.readOnlyTier = CredentialTierConfig(credentialName: state.agentCredentialName)
         }
@@ -463,26 +441,36 @@ extension AppModel {
         let errors = IntegrationValidation.validate(draft)
         guard errors.isEmpty else { return errors }
         applyIntegration(draft)
-        // Start discovery directly: clicking "Save and Update account list" IS the consent, exactly
-        // like the panel's Update account list, which also calls `runRoleRefresh` directly. The view
-        // opens the review window to show progress.
-        runRoleRefresh(integration: draft)
+        // Start discovery directly when a tier is already signed in: clicking "Save and Update account
+        // list" IS the consent, exactly like the panel's Update account list, which also calls
+        // `runRoleRefresh` directly. The view opens the review window to show progress. With no
+        // session there is nothing to list, so the user lands on the empty panel, whose Sign in
+        // buttons start the discovery themselves once the sign-in completes. The check reads the
+        // `creds list` sessions by the draft's credential names, because `readOnlySignedIn` and
+        // `operatorSignedIn` are false until an integration exists.
+        let tierNames = [draft.readOnlyTier.resolvedName, draft.operatorTier.resolvedName].compactMap { $0 }
+        if tierNames.contains(where: { sessionStatuses[$0]?.isSignedIn ?? false }) { runRoleRefresh(integration: draft) }
         return []
-    }
-
-    func ensureSsoSessionIfMissing(for integration: Integration) {
-        guard let session = integration.ssoSessionName, !session.isEmpty else { return }
-        let existing = (try? String(contentsOf: AWSConfigFile.configURL(), encoding: .utf8)) ?? ""
-        if ManagedConfigBlock.containsSsoSession(sessionName: session, in: existing) { return }
-        createSsoSessionBlock(for: integration)
     }
 
     // MARK: - role refresh
 
+    /// Update account list from somewhere with no SwiftUI `openWindow` of its own (a finished
+    /// sign-in, Settings): starts the discovery and opens the review window. Does nothing while a
+    /// review is already on screen.
+    func startAccountListUpdate() {
+        guard let integration = config.integration, reviewPhase == nil else { return }
+        runRoleRefresh(integration: integration)
+        openWindowByID?(StandaloneReviewWindow.identifier)
+    }
+
+    private func tierHasProfiles(_ tier: CredentialTier) -> Bool {
+        accountGroups.contains { $0.roles.contains { (tier == .readOnly ? $0.readOnlyProfileName : $0.operatorProfileName) != nil } }
+    }
+
     func runRoleRefresh(integration: Integration) {
-        // reset the cancel flag and show live progress so the user can stop a long
-        // discovery (47 accounts). The sso token cleanup (server logout + scoped cache removal) runs
-        // in the discovery's defer on every exit, including cancel, so Cancel never leaves a session.
+        // reset the cancel flag and show live progress so the user can stop a long discovery
+        // (47 accounts). Discovery only reads the credsd socket, so a cancel leaves nothing to clean up.
         discoveryCancel.reset()
         isCancellingDiscovery = false
         lastWriteAddedCount = nil
@@ -495,21 +483,15 @@ extension AppModel {
             },
             isCancelled: { cancelFlag.isCancelled })
         Task.detached(priority: .userInitiated) { [weak self] in
-            guard let context = try? CredsdAppContext.live(), let discovery = context.discovery() else {
-                await MainActor.run { [weak self] in
-                    self?.endDiscovery()
-                    if let self { self.note(self.awsNotFoundMessage(), isError: true) }
-                }
-                return
-            }
-            guard let credsPath = context.credsPath else {
+            guard let credsPath = (try? CredsdAppContext.live())?.credsPath else {
                 await MainActor.run { [weak self] in
                     self?.endDiscovery()
                     if let self { self.note(self.credsNotFoundMessage(), isError: true) }
                 }
                 return
             }
-            let coordinator = RoleRefreshCoordinator(discovery: discovery, credsGetPath: credsPath, configURL: AWSConfigFile.configURL())
+            let coordinator = RoleRefreshCoordinator(discovery: CredsdSocketDiscovery(), credsGetPath: credsPath,
+                                                     configURL: AWSConfigFile.configURL())
             do {
                 let preview = try coordinator.prepare(integration: integration, control: control)
                 Diagnostics.shared.event(.roleRefresh, "refresh.result", fields: [
@@ -528,27 +510,23 @@ extension AppModel {
                         .count("configured", preview.reviewSummary.alreadyConfiguredCount),
                     ], level: .notice)
                 }
-            } catch DiscoveryError.cancelled(let signedOutSession) {
-                // User cancel is not an error: the token cleanup already ran in discovery's defer.
-                // only claim the SSO session was signed out when credsd-app did the login this run
-                // (and so ended the session); a reused session was left exactly as it was.
+            } catch DiscoveryError.cancelled {
+                // User cancel is not an error: discovery only read the socket, so nothing was written.
                 Diagnostics.shared.event(.roleRefresh, "review.cancel", level: .notice)
-                let sessionNote = signedOutSession
-                    ? "your SSO session was signed out."
-                    : "your SSO session was left as it was."
                 await MainActor.run { [weak self] in
                     self?.endDiscovery()
-                    self?.note("Update account list cancelled. No changes were written; \(sessionNote)")
+                    self?.note("Update account list cancelled. No changes were written.")
+                }
+            } catch let error as DiscoveryError {
+                // nothing signed in is an expected state, not a failure: say what to do.
+                Diagnostics.shared.event(.roleRefresh, "refresh.signin.required", level: .notice)
+                await MainActor.run { [weak self] in
+                    self?.endDiscovery()
+                    self?.note("\(error)", severity: .warning)
                 }
             } catch {
-                // the raw error can carry the sso-session name (e.g. in AWS CLI
-                // output), which must never reach the log in clear. Redact it before logging; the
-                // user-facing note below keeps full detail since it goes only to the user's own UI.
-                var loggedDetail = "\(error)"
-                if let session = integration.ssoSessionName, !session.isEmpty {
-                    loggedDetail = loggedDetail.replacingOccurrences(of: session, with: "<sso-session>")
-                }
-                Diagnostics.shared.event(.roleRefresh, "refresh.error", loggedDetail, level: .error)
+                // socket errors mask account ids in their description.
+                Diagnostics.shared.event(.roleRefresh, "refresh.error", "\(error)", level: .error)
                 await MainActor.run { [weak self] in
                     self?.endDiscovery()
                     self?.note("Update account list failed: \(error)", isError: true)
@@ -558,7 +536,7 @@ extension AppModel {
     }
 
     /// Cancels an in-flight discovery. The detached task observes the flag, stops issuing role reads,
-    /// and throws `DiscoveryError.cancelled`; the discovery's defer still signs the SSO session out.
+    /// and throws `DiscoveryError.cancelled`.
     func cancelDiscovery() {
         guard isDiscoveringRoles, !isCancellingDiscovery else { return }
         discoveryCancel.cancel()
@@ -600,21 +578,15 @@ extension AppModel {
         isWritingConfig = true
         roleRefreshPreview = nil
         Task.detached(priority: .userInitiated) { [weak self] in
-            guard let context = try? CredsdAppContext.live(), let discovery = context.discovery() else {
-                await MainActor.run { [weak self] in
-                    self?.busyMessage = nil
-                    self?.note("Could not load context.", isError: true)
-                }
-                return
-            }
-            guard let credsPath = context.credsPath else {
+            guard let credsPath = (try? CredsdAppContext.live())?.credsPath else {
                 await MainActor.run { [weak self] in
                     self?.busyMessage = nil
                     if let self { self.note(self.credsNotFoundMessage(), isError: true) }
                 }
                 return
             }
-            let coordinator = RoleRefreshCoordinator(discovery: discovery, credsGetPath: credsPath, configURL: AWSConfigFile.configURL())
+            let coordinator = RoleRefreshCoordinator(discovery: CredsdSocketDiscovery(), credsGetPath: credsPath,
+                                                     configURL: AWSConfigFile.configURL())
             do {
                 let outcome = try coordinator.apply(preview, keepingManagedProfileNames: keepNames, integrationID: integrationID)
                 await self?.finishRoleRefresh(integrationID: integrationID, accounts: accounts, added: addedCount,
@@ -686,7 +658,7 @@ extension AppModel {
     func managedBlockRemovalPreview(for integration: Integration) -> ManagedBlockRemovalPreview {
         let configURL = AWSConfigFile.configURL()
         let originalData = (try? Data(contentsOf: configURL)) ?? Data()
-        // The removal logic (UTF-8 decode, own block + sso-session block, masked diff, hasBlocks,
+        // The removal logic (UTF-8 decode, own block, masked diff, hasBlocks,
         // refusal) lives in Core's RemovalPlan so it is tested there; the view only renders this.
         let plan = RemovalPlan.make(configData: originalData, integration: integration, label: configURL.lastPathComponent)
         // a non-UTF-8 config is refused — nothing is written and the integration is NOT

@@ -7,7 +7,7 @@ import Foundation
 /// `allowed_roles` of each credential's table).
 ///
 /// the read is best effort and conservative. It parses only when `creds --version` is the
-/// supported 0.3.x line. When the file is missing or unreadable (e.g. a system install a user
+/// supported 0.4.x line. When the file is missing or unreadable (e.g. a system install a user
 /// cannot read), or a credential's table uses a quoted/dotted section name or an unrecognised key,
 /// that credential's allow-list is `unknown`: Refresh roles writes nothing for it and marks it in the
 /// preview, instead of guessing. A credential simply absent from a readable file is also treated as
@@ -82,7 +82,7 @@ public struct CredsAllowList: Sendable, Equatable {
         if isAgentTier && !isAgentIdentity {
             let detail = declaredType.map { "its identity_type is '\($0)', not 'agent'" }
                 ?? "it declares no identity_type, which credsd does only for human credentials"
-            return "credential '\(credential)' is configured as the Agent (read-only) tier, but \(detail)"
+            return "credential '\(credential)' is configured as the Agent tier, but \(detail)"
         }
         if !isAgentTier && isAgentIdentity {
             return "credential '\(credential)' is configured as the Personal tier, but its identity_type is 'agent'"
@@ -118,7 +118,7 @@ public struct CredsAllowList: Sendable, Equatable {
     public var hasAnyKnownList: Bool { !pairsByCredential.isEmpty }
 
     /// Reads the allowed pairs for `credentialNames`. Returns an all-unknown list when creds is not
-    /// the supported 0.3.x version or no `credentials.toml` is readable.
+    /// the supported 0.4.x version or no `credentials.toml` is readable.
     public static func load(
         credentialNames: [String],
         credsVersionOutput: String? = nil,
@@ -233,18 +233,18 @@ public struct CredsAllowList: Sendable, Equatable {
         return unquoted == name ? .suspicious : .none
     }
 
-    /// The keys credsd v0.3.0 actually writes into an `aws-idc-sso` credential table. A top-level key
+    /// The keys credsd v0.4.0 actually writes into an `aws-idc-sso` credential table. A top-level key
     /// outside this set makes the table unknown, so credsd-app never guesses the meaning of a shape
     /// it does not know. Only the keys upstream writes are listed — no speculative ones — so that a
     /// genuinely unexpected key is still caught.
-    /// Ref: https://github.com/aws/credential-daemon tag v0.3.0 —
+    /// Ref: https://github.com/aws/credential-daemon tag v0.4.0 —
     ///   `crates/credsd-core/src/config/credentials.rs` (the entry-level `tags`/`boundary_policy`,
     ///   written as an inline `tags = {…}` table) and the `SsoConfig` fields `start_url`,
-    ///   `sso_region`, `account_id`, `role_name`, `identity_type`, `allowed_roles` (plus the
-    ///   `type = "aws-idc-sso"` serde tag).
+    ///   `sso_region`, `account_id`, `role_name`, `identity_type`, `allowed_roles`, `remote`,
+    ///   `callback_port` (plus the `type = "aws-idc-sso"` serde tag).
     private static let recognisedKeys: Set<String> = [
         "type", "identity_type", "account_id", "role_name", "allowed_roles",
-        "boundary_policy", "start_url", "sso_region", "tags",
+        "boundary_policy", "start_url", "sso_region", "tags", "remote", "callback_port",
     ]
 
     private static let topLevelKey = try! NSRegularExpression(pattern: #"(?m)^\s*([A-Za-z0-9_]+)\s*="#)

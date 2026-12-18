@@ -1,37 +1,8 @@
 import Foundation
 
-/// What a `creds logout` run actually did. `creds` exits 1 for every error, so the exit code alone
-/// cannot say whether the session is gone: daemon unreachable, an unknown credential, a drifted
-/// config and a write-lock timeout (nothing deleted) all exit 1. The one exit 1 that still deleted
-/// the local session prints `warning: signed out of <name> here, but SSO did not end the session`
-/// (credential-daemon `main.rs`, `cmd_logout`; the same text in v0.3.0 and v0.4.0).
-public enum LogoutOutcome: Sendable, Equatable {
-    /// Exit 0: the local session is deleted (and SSO ended it, or there was nothing at SSO to end).
-    case signedOut
-    /// Exit 1 with the warning line: the local session is deleted, SSO may keep its own session live.
-    case signedOutLocalOnly(String)
-    /// Anything else, including a timeout or a launch error: the session may still be live.
-    case failed(String)
-
-    public var isSignedOut: Bool {
-        if case .failed = self { return false }
-        return true
-    }
-
-    public static func classify(_ result: CommandResult, credential: String) -> LogoutOutcome {
-        if result.exitCode == 0 { return .signedOut }
-        let reason = result.sanitizedCombined.trimmingCharacters(in: .whitespacesAndNewlines)
-        let stderr = result.standardError.drop(while: \.isWhitespace)
-        if result.exitCode == 1, stderr.hasPrefix("warning: signed out of \(credential) here") {
-            return .signedOutLocalOnly(reason)
-        }
-        return .failed(reason)
-    }
-}
-
 /// Drives the local credsd daemon through the `creds` CLI. Concrete on purpose: tests inject a
 /// fake `CommandRunner`, so no backend protocol is needed. It only ever runs `creds` subcommands
-/// (`list`, `boundary show`, `login`, `logout`); it never runs `creds get` and never reads any key
+/// (`list`, `boundary show`, `login`); it never runs `creds get` and never reads any key
 /// or token.
 public struct CredsdBackend: Sendable {
     private let runner: CommandRunner
@@ -143,25 +114,6 @@ public struct CredsdBackend: Sendable {
                                  fields: [.enumValue("outcome", outcome.reason), .exitCode(result.exitCode)],
                                  level: outcome == .saved ? .notice : .error)
         return outcome
-    }
-
-    public func logout(credential: String, timeout: TimeInterval? = nil) throws -> CommandResult {
-        Diagnostics.shared.event(.creds, "creds.logout.start", "credential=\(credential)", level: .notice)
-        let result = try runner.run(CommandSpec(executable: credsPath, arguments: ["logout", "--credential", credential],
-                                                timeout: timeout))
-        Diagnostics.shared.event(.creds, "creds.logout.end", fields: [.exitCode(result.exitCode)],
-                                 level: result.succeeded ? .notice : .error)
-        return result
-    }
-
-    /// `creds logout` classified (see `LogoutOutcome`). Never throws: a timeout or a launch error is a
-    /// `.failed`, so no caller can swallow it with `try?` and read it as signed out.
-    public func signOut(credential: String, timeout: TimeInterval? = nil) -> LogoutOutcome {
-        do {
-            return LogoutOutcome.classify(try logout(credential: credential, timeout: timeout), credential: credential)
-        } catch {
-            return .failed(AccountMasker.maskTwelveDigitIDs(in: "\(error)"))
-        }
     }
 
     /// The raw `creds --version` output (trimmed), or nil if creds is missing or did not respond.

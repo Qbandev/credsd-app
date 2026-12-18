@@ -4,9 +4,8 @@ The deep reference for how credsd-app protects credentials and your config. The 
 [`README.md`](https://github.com/Qbandev/credsd-app#readme) gives the short version; this file is the full account.
 
 - **No lasting secrets.** credsd-app never reads, logs, stores or displays access keys or session
-  tokens; credentials reach tools exclusively through credsd's `credential_process`. The one
-  exception is the short-lived SSO access token, which Update account list reads into memory to call
-  the AWS portal (see **Minimal SSO-token window** below) — never logged, stored or displayed.
+  tokens; credentials reach tools exclusively through credsd's `credential_process`. It never sees an
+  SSO token either: Update account list and sign-out ask the credsd daemon, which holds the session.
 - **Account IDs are masked.** Every 12-digit number is masked to `<acct>` in all UI, logs, diffs and
   error messages (`AccountMasker`).
 - **No `~/.aws/credentials` writes.** `safeWrite` refuses any path ending in `/credentials`.
@@ -19,55 +18,26 @@ The deep reference for how credsd-app protects credentials and your config. The 
   existing `[default]`'s region and output into it and shows a masked diff you confirm before it is
   written; routine activate and deactivate rewrite only the managed block and apply without a
   separate diff.
-- **No duplicate sections.** credsd-app refuses to add a managed `[sso-session …]` or `[profile …]`
+- **No duplicate sections.** credsd-app refuses to add a managed `[profile …]`
   whose name already exists *outside* its markers, because AWS tooling (botocore's strict config
   parser) rejects a config with a duplicate section and then fails every `aws`/SDK call. Update account list skips
   and reports the conflicting profiles.
-- **Processes, not shells.** `creds` and `aws` run via `Process` with absolute paths and argument
+- **Processes, not shells.** `creds` runs via `Process` with an absolute path and argument
   arrays — never through a shell. Profile names are validated against `[A-Za-z0-9._-]+` before use,
   so they can never inject shell text. credsd-app launches no terminal and sends no Apple Events.
-- **Two network paths, both user-triggered, no telemetry.** credsd-app sends no telemetry and makes no
-  background network calls. It uses the network in exactly two places. The first is **Update account
-  list**, which talks only to AWS: it calls the IAM Identity Center portal API (`ListAccounts` /
-  `ListAccountRoles`) over HTTPS, sending the SSO
-  access token only in the `x-amz-sso_bearer_token` header — never on a command line. The request
-  goes through a dedicated **ephemeral** `URLSession` (`urlCache = nil`, no cookie or credential
-  storage, `reloadIgnoringLocalAndRemoteCacheData`) that is invalidated right after use, so neither
-  the bearer token nor the account list is ever written to the on-disk URL cache.
-- **Minimal SSO-token window.** Update account list reads the short-lived SSO access token from `~/.aws/sso/cache`
-  (located by the AWS CLI's documented `sha1(sso-session name).json` convention) into a single
-  `Data` buffer credsd-app owns. It is never logged, stored or displayed. A token whose expiry is
-  missing or unparseable is treated as expired (fail closed). credsd-app cleans up **only a session it
-  created from nothing** — one with no cache file for the `sso-session` before this run: a `defer`
-  registered *before* sign-in always zeroes that exact buffer with `resetBytes`, and — **only when
-  credsd-app ran `aws sso login` itself for a session that had no prior cache** — it also calls the
-  IAM Identity Center portal **Logout** API to invalidate the token server-side and deletes just this
-  session's cache file (a scoped cleanup; credsd-app avoids `aws sso logout`, which is global and
-  would sign the user out of unrelated SSO sessions).
-  - **A session you already had is left signed in.** If `~/.aws/sso/cache` already holds a cache file
-    for the `sso-session` — one *your own* `aws sso login` created — credsd-app does **not** end it.
-    An **unexpired** token is read read-only and left untouched; an **expired** one
-    is refreshed by a single `aws sso login` and the **fresh token is kept** — credsd-app never
-    reverts or deletes it, so your next `aws` command does not have to sign in again. Either way your
-    AWS CLI session and any hand-written profiles that share this `sso-session` stay signed in.
-  - **Two consequences to know.** (1) When credsd-app signs in for an update **because no cache file
-    existed at all**, ending that session afterward means the very next `aws` command for that
-    `sso-session` runs `aws sso login` again. The Update account list sheet says so, and says it
-    leaves a session you already had alone. (2) credsd-app zeroes the one buffer it owns, but
-    Foundation makes copies it cannot reach — the JSON string the token was decoded from, and the
-    header string `URLRequest` builds — so a residual plaintext copy may live briefly on the heap
-    until it is freed and reused. This is an accepted limitation of doing this in Swift/Foundation
-    without a custom secure allocator.
-  - **No cached token?** If `~/.aws/sso/cache` has no unexpired token for the `sso-session`, Update account list
-    runs `aws sso login --sso-session <name>` to obtain one. Only when **no cache file existed at all**
-    does credsd-app own that session and clean it up as above; when a cache file was merely expired,
-    the refreshed session is the user's own and the fresh token is kept. If the login still leaves no
-    readable token, Update account list stops with a clear message naming the `sso-session` and asking
-    you to sign in with the AWS CLI, instead of failing silently.
-  - **Coming change.** This flow reads the token the **AWS CLI's** `aws sso login` leaves in the
-    cache. AWS has said it will move `aws sso login` into credsd (["coming soon"](https://aws.amazon.com/blogs/security/),
-    AWS Security Blog, 4 Dec 2026); when that lands, the cache this reads may move or disappear and
-    this Update account list path will need updating.
+- **One network path, opt-in, no telemetry.** credsd-app sends no telemetry and makes no background
+  network calls. Its only network call is the optional update check (below). It never calls AWS
+  itself: **Update account list** asks the local credsd daemon over its Unix socket for
+  `credential/accounts` and `credential/roles`, and the daemon uses the sign-in it already holds. The
+  socket is line-delimited JSON-RPC; the client reads at most 1 MiB per reply, times out every call,
+  and sends only a credential name and, for roles, an account id. No token crosses it. Update account
+  list never signs you in and reads only tiers that are already signed in; a tier that is signed out
+  is left untouched.
+- **The old `sso-session` block is removed on launch.** Earlier versions wrote a marked
+  `sso-session-*` block to `~/.aws/config` for the AWS CLI sign-in that discovery used. On launch the
+  app removes that block through the same backed-up, validated writer and says so once, unless a
+  profile you wrote still has `sso_session = <name>` pointing at it (then it stays). A
+  `[sso-session …]` section you wrote yourself has no credsd-app markers and is never touched.
 - **Touch ID protects every sign-in started from credsd-app.** Both tiers require Touch ID
   (LocalAuthentication, **biometrics only** — `deviceOwnerAuthenticationWithBiometrics`, no
   device-passcode fallback; it fails closed if biometrics are unavailable). The **Personal** tier
@@ -79,12 +49,16 @@ The deep reference for how credsd-app protects credentials and your config. The 
   cannot prevent that (see [Same-user limit](agent-boundary.md#same-user-limit)).
 - **Personal is signed out of credsd when the app is done with it.** On the time limit, when you
   deactivate Personal, when you switch to Agent, on quit, log out and power-off, and at launch, credsd-app
-  runs `creds logout` for the Personal credential, even when rewriting `[default]` fails. If that fails it is kept pending, for that credential even if you rename it in Settings (changing or removing the Personal credential in Settings signs the old one out), and retried (on
-  refresh, wake and launch), with one banner and notification per failure. Quit and power-off wait
-  about 7 seconds at most; launch is the backstop. Between a sign-in and the time limit, any process running as
+  asks credsd to sign the Personal credential out (`credential/logout` over the socket), even when
+  rewriting `[default]` fails. Only credsd's own answer counts: an error, a timeout or an unknown reply
+  is a failure, kept pending for that credential even if you rename it in Settings (changing or removing
+  the Personal credential in Settings signs the old one out), and retried
+  (on refresh, wake and launch), with one banner and notification per failure. If AWS could not end its
+  own session, the credential is still signed out locally and the app says the AWS session may stay
+  live. Quit and power-off wait 5 seconds at most; launch is the backstop. Between a sign-in and the time limit, any process running as
   you can still `creds get` Personal (see [Same-user limit](agent-boundary.md#same-user-limit)).
 - **No auto-update; the only other network path is the update check.** The app never updates itself.
-  The second (and last) network path is the optional **update check**: it reads only GitHub's
+  The only network path is the optional **update check**: it reads only GitHub's
   `/releases/latest` for `Qbandev/credsd-app` over HTTPS and never downloads or installs anything. It
   does **not** open any URL returned in that response — when a newer version exists, credsd-app builds
   the release-page URL itself from the fixed template

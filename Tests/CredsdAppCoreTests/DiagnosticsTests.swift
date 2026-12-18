@@ -54,10 +54,10 @@ final class DiagnosticsTests: XCTestCase {
     func testFileSinkCreatesPrivateFileAndWritesRedactedLine() throws {
         let dir = makeTempDir()
         let sink = try DiagnosticFileSink(directory: dir)
-        sink.write(level: .info, category: .sso, message: LogRedaction.redact("token aGVsbG9Xb3JsZFRoaXNJc0FMb25nVG9rZW4= account 123456789012"))
+        sink.write(level: .info, category: .creds, message: LogRedaction.redact("token aGVsbG9Xb3JsZFRoaXNJc0FMb25nVG9rZW4= account 123456789012"))
         let file = dir.appendingPathComponent("credsd-app.log")
         let contents = try String(contentsOf: file, encoding: .utf8)
-        XCTAssertTrue(contents.contains("INFO sso"))
+        XCTAssertTrue(contents.contains("INFO creds"))
         XCTAssertFalse(contents.contains("aGVsbG9Xb3JsZFRoaXNJc0FMb25nVG9rZW4="))
         XCTAssertFalse(contents.contains("123456789012"))
         let mode = (try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? NSNumber)?.intValue

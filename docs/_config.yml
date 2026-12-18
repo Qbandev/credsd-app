@@ -1,5 +1,5 @@
 # GitHub Pages site for credsd-app, built by GitHub's own Jekyll from this docs/ folder.
 # Settings > Pages > Build and deployment: "Deploy from a branch", branch main, folder /docs.
 title: credsd-app
-description: AWS sign-in and profile switching from your Mac's menu bar, with a read-only tier for AI agents.
+description: AWS sign-in and profile switching from your Mac's menu bar, with a policy-limited tier for AI agents.
 theme: jekyll-theme-cayman

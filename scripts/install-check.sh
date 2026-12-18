@@ -60,7 +60,7 @@ FAKE_CREDS="$HOME/bin/creds"
 cat > "$FAKE_CREDS" <<'FAKE'
 #!/bin/sh
 case "$1" in
-  --version|-V) echo "creds 0.3.0"; exit 0 ;;
+  --version|-V) echo "creds 0.4.0"; exit 0 ;;
   config) echo "$HOME/.config/creds/config.toml"; exit 0 ;;
   list)   printf '%s\n' '[{"name":"agent","kind":"session_credentials","status":"no session","tags":{}},{"name":"operator","kind":"session_credentials","status":"no session","tags":{}}]'; exit 0 ;;
   boundary) exit 0 ;;
@@ -134,10 +134,7 @@ cat > "$CFG" <<JSON
   "integration" : {
     "id" : "example-org",
     "displayName" : "Example Org",
-    "startURL" : "https://example.awsapps.com/start",
-    "ssoRegion" : "us-east-1",
     "defaultRegion" : "us-east-1",
-    "ssoSessionName" : "example-org",
     "readOnlyTier" : { "credentialName" : "agent" },
     "operatorTier" : { "credentialName" : "operator" },
     "productionAccountIDs" : [],
@@ -155,8 +152,8 @@ MODE="$(stat -f '%Lp' "$CFG")"
 python3 - "$CFG" <<'PY' || fail "(d) config.json contains unexpected or secret-looking fields."
 import json, sys
 cfg = json.load(open(sys.argv[1]))
-allowed_top = {"integration","credsBinaryPath","awsBinaryPath","saveDiagnosticLog","lastRoleRefreshAt"}
-allowed_integ = {"id","displayName","startURL","ssoRegion","defaultRegion","ssoSessionName","readOnlyTier","operatorTier","productionAccountIDs","accountNames","agentBoundaryDigest"}
+allowed_top = {"integration","credsBinaryPath","saveDiagnosticLog","lastRoleRefreshAt"}
+allowed_integ = {"id","displayName","defaultRegion","readOnlyTier","operatorTier","productionAccountIDs","accountNames","agentBoundaryDigest"}
 assert set(cfg) <= allowed_top, f"unexpected top-level keys: {set(cfg)-allowed_top}"
 assert set(cfg.get("integration", {})) <= allowed_integ, "unexpected integration keys"
 blob = json.dumps(cfg).lower()

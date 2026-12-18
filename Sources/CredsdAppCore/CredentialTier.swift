@@ -6,7 +6,7 @@ import Foundation
 public enum TierLabel {
     public static let agent = "Agent"
     public static let `operator` = "Personal"
-    public static let agentDescription = "Agent: read-only access for AI agents and scripts"
+    public static let agentDescription = "Agent: for AI agents, within its policy"
     public static let operatorDescription = "Personal: your own permissions. Touch ID, plus typing prd on production accounts."
 }
 

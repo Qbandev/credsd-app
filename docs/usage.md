@@ -8,24 +8,31 @@ How the app works day to day. For a one-minute overview, see the [README](https:
   plain-words legend, **Activate all** and **Sign out** per tier, and a scrollable account list. It
   fits 50+ accounts, and a search field appears past 10.
 - **Flat account list.** Accounts are listed as the portal returns them, grouped by name. Click an
-  account to expand its roles. Each role offers **Agent** (read-only) and/or **Personal** (your own
+  account to expand its roles. Each role offers **Agent** (within its policy) and/or **Personal** (your own
   permissions), each showing the exact profile name after sign-in.
 - **Copy and use.** Clicking a tier signs that credential in if needed, then shows the profile name
   with copy buttons for `export AWS_PROFILE=<profile>` and `--profile <profile>` (shell-quoted and
   validated). Nothing is written to any shell file.
-- **Device-code sign-in.** When credsd needs an IAM Identity Center sign-in, the app shows the device
-  code and verification host so you can check that the browser shows the same code. The code is never
-  logged.
+- **Sign-in link or device code.** The default credsd sign-in prints a link: the app opens it in
+  your browser when it is an AWS `https` link, and shows it as selectable text with a **Copy**
+  button in case it did not open. It never passes the link to another program. A
+  credential set up with `--remote` uses a device code instead: `creds` opens the verification page
+  and the app shows the code and host so you can check that the browser shows the same code. Neither
+  the link nor the code is logged.
 - **Status** comes from `creds list --format json`. It refreshes at launch, when the panel or Settings
   opens, after an action, and on a light timer of at most once every 5 minutes.
 - **Production marks.** A production-marked account shows a red **PRD** tag and asks you to type
   `prd` on a Personal sign-in. A newly found account whose name contains `prod` or `prd` starts
   marked. You can mark or unmark any account (unmarking also needs `prd`), and a later update never
   re-marks an account you unmarked.
-- **Update account list** (on demand) signs in to the portal only to read your accounts and roles,
-  writes the Agent and Personal profiles into `~/.aws/config`, then signs the portal session back
-  out. It creates no AWS credentials, is not needed for daily use, and never runs on its own. The
-  panel shows when it last ran.
+- **Update account list** asks credsd for the accounts and roles of each tier that is signed in and,
+  after you review them, writes the Agent and Personal profiles into `~/.aws/config`. It never signs
+  you in: sign in to Agent or Personal first. A tier that is signed out keeps its profiles untouched,
+  and the review says which tier to sign in. It runs on its own the first time you sign in to a tier
+  that has no profiles yet (once per app launch), and opens the review. After that it runs only when
+  you ask: **Update now** in the panel footer, **Update account list** in the footer's ⋯ menu, or the
+  button in **Settings → Profiles**. It creates no AWS credentials and is not needed for daily use.
+  The panel shows when it last ran.
 
 ![Personal profile active with its time limit](screenshots/panel-personal-timebox-light.png)
 
@@ -33,7 +40,7 @@ How the app works day to day. For a one-minute overview, see the [README](https:
 
 | Tier (label) | Purpose | Prompt |
 |---|---|---|
-| **Agent** (`agent`) | Read-only access for AI agents and scripts, within the [boundary](agent-boundary.md) | Touch ID |
+| **Agent** (`agent`) | Access for AI agents and scripts, limited by the [boundary](agent-boundary.md) | Touch ID |
 | **Personal** (`operator`) | Your own permissions | Touch ID, plus typed `prd` for a production-marked account |
 
 Both tiers need Touch ID to sign in. The labels are *Agent* and *Personal*. The credsd credential
@@ -54,15 +61,15 @@ builds this line in one place (`CredentialProcessLine`), which validates every v
 
 Until an integration is set up, the panel shows a stepped wizard with **Back** and **Next**:
 
-1. **Tools.** Confirms that `creds` and `aws` were found. If one is missing, install it and click
-   **Re-check**.
-2. **Integration.** A display name, your IAM Identity Center **start URL** and **SSO region**
-   (prefilled from an existing `sso-session` if there is one).
+1. **Tools.** Confirms that `creds` was found. If it is missing, install it and click **Re-check**.
+2. **Integration.** A display name and your **default region** (for example `us-east-1`), which new
+   profiles use.
 3. **Credentials.** Pick the credsd credential for each tier. The suggestion comes from each
    credential's `identity_type`. At least one tier is required.
-4. **Review.** **Save and Update account list** saves the settings, creates the matching
-   `sso-session` block if it is missing, and runs the first Update account list. You can change
-   everything later in **Settings → Integration**.
+4. **Review.** **Save and find my accounts** saves the settings and, if you are signed in, runs the
+   first Update account list. If not, use **Sign in** on the panel's Agent or Personal card and the
+   first Update account list runs when it completes (or click **Find my accounts** if you were
+   already signed in). You can change everything later in **Settings → Profiles**.
 
 Profiles you wrote by hand in `~/.aws/config` show up below the portal accounts, read-only and
 labeled. The app never signs in or writes to them.

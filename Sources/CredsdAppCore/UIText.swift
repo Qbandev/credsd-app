@@ -11,7 +11,7 @@ public enum UIText {
     // MARK: Tier cards (panel top)
     public enum Card {
         public static let agentTitle = "Agent"
-        public static let agentDescription = "Read-only for AI agents and scripts"
+        public static let agentDescription = "For AI agents, within its policy"
         public static let personalTitle = "Personal"
         public static let personalDescription = "Your own AWS permissions"
 
@@ -48,6 +48,9 @@ public enum UIText {
     public enum DeviceCode {
         public static let label = "Code"
         public static let checkBrowser = "Check that your browser shows the same code."
+        /// Shown with the sign-in link when `creds login` prints a URL instead of a code. The app
+        /// opens the link itself, so this only matters when the browser did not open.
+        public static let openLink = "Finish signing in in your browser. If it did not open, copy this link."
         public static let copy = "Copy"
     }
 
@@ -82,14 +85,14 @@ public enum UIText {
         public static let tagProduction = "PRD"
         public static let tagYours = "hand-written"
         /// a .help tooltip for every badge, so a new user can learn what each one means.
-        public static let tagAgentHelp = "Read-only credential, for AI agents and scripts."
+        public static let tagAgentHelp = "Agent credential, for AI agents. What it can do is set by its policy."
         public static let tagPersonalHelp = "Your own AWS permissions."
         public static let tagProductionHelp = "Marked production. Personal sign-in here asks you to type prd."
         public static let tagYoursHelp = "A profile you wrote yourself in ~/.aws/config. credsd-app reads it but never changes it."
-        /// shown on a role that has a Personal profile but no Agent (read-only) twin, so the
+        /// shown on a role that has a Personal profile but no Agent twin, so the
         /// missing green option is explained instead of silently absent.
         public static let noAgentProfile = "No Agent"
-        public static let noAgentProfileHelp = "Read-only role, so no Agent profile is needed"
+        public static let noAgentProfileHelp = "No Agent profile for this role"
         /// shown when more than one profile of a tier points at the same account and role, so the
         /// row says which one it shows and that the others are still in ~/.aws/config.
         public static let duplicateProfiles = "Duplicate"
@@ -131,7 +134,9 @@ public enum UIText {
         public static let neverUpdated = "Account list never updated"
         /// shown instead of a stale "updated …" when there are no accounts yet.
         public static let notUpdatedYet = "Account list not updated yet"
-        public static let update = "Update"
+        public static let update = "Update account list"
+        /// the link next to "Account list updated …" in the panel footer.
+        public static let updateNow = "Update now"
         /// panel footer item that opens the resizable main window.
         public static let openWindow = "Open window"
         public static let settings = "Settings…"
@@ -142,7 +147,7 @@ public enum UIText {
     // MARK: Empty state
     public enum Empty {
         public static let title = "No accounts yet"
-        public static let body = "Find the AWS accounts and roles you can use. Your browser opens to sign in."
+        public static let body = "Sign in above and credsd-app finds the AWS accounts and roles you can use. Already signed in? Press Find my accounts."
         public static let findMyAccounts = "Find my accounts"
     }
 
@@ -154,13 +159,8 @@ public enum UIText {
         public static let credsNotInstalled = "creds is not installed"
         public static let credsNotInstalledFix = "Install credsd to sign in."
         public static let howToInstall = "How to install"
-        public static let awsNotFound = "AWS CLI not found"
-        public static let awsNotFoundFix = "Needed only to update your account list."
         public static let credsVersionUnsupported = "This creds version is not supported"
-        public static let credsVersionUnsupportedFix = "credsd-app needs credsd 0.3.x. Install that version, then try again."
-        public static let awsVersionUnsupported = "AWS CLI is too old"
-        public static let awsVersionUnsupportedFix = "Update to AWS CLI v2.9.0 or later to update your account list."
-        public static let showDetails = "Show details"
+        public static let credsVersionUnsupportedFix = "credsd-app needs credsd 0.4.x. Install that version, then try again."
         public static let couldNotLoadSettings = "Could not load settings"
         /// Shown when a profile rename collides with any section already in ~/.aws/config.
         public static let nameAlreadyUsedInConfig = "That name is already used in ~/.aws/config."
@@ -181,7 +181,7 @@ public enum UIText {
     // MARK: Review window (Update account list)
     public enum Review {
         public static let title = "Update account list"
-        public static let starting = "Your browser opens to sign in. Nothing changes until you confirm."
+        public static let starting = "Reading your accounts from credsd. Nothing changes until you confirm."
         public static let findingAccounts = "Finding accounts…"
         public static func readingRoles(done: Int, total: Int) -> String { "Reading roles… \(done) of \(total) accounts" }
         public static let cancelling = "Cancelling…"
@@ -204,12 +204,17 @@ public enum UIText {
         }
         public static let showChanges = "Show changes to ~/.aws/config"
         public static let backupNote = "A backup is saved first. Only the credsd-app block changes."
-        public static let firstTimeSignOutNote = "If credsd-app has to sign in for this update, it signs that browser session out afterward. A sign-in you already had in the AWS CLI is left alone."
+        /// "Sign in Agent or Personal first, then update the account list." Update account list never signs in.
+        public static func signInFirst(tierNames: [String]) -> String {
+            "Sign in \(tierNames.isEmpty ? "first" : tierNames.joined(separator: " or ") + " first"), then update the account list."
+        }
+        /// shown for a tier that was not signed in, so its profiles were not updated.
+        public static func signInToUpdate(tierName: String) -> String { "Sign in \(tierName) to update its profiles." }
         public static let cancel = "Cancel"
-        public static func addProfiles(_ count: Int) -> String { "Add \(count) profiles" }
+        public static func addProfiles(_ count: Int) -> String { "Add \(count) \(count == 1 ? "profile" : "profiles")" }
         // managed profiles the latest discovery no longer returns are KEPT by default; this
         // opt-in section lets the user remove them explicitly.
-        public static func removeProfiles(_ count: Int) -> String { "Remove \(count) profiles" }
+        public static func removeProfiles(_ count: Int) -> String { "Remove \(count) \(count == 1 ? "profile" : "profiles")" }
         public static let removeProfilesExplain = "These managed profiles were not returned by the latest discovery. They are kept by default. Tick to remove them."
         public static let done = "Done"
         public static let writing = "Updating ~/.aws/config…"
@@ -227,16 +232,14 @@ public enum UIText {
         public enum Profiles {
             public static let signInGroup = "Sign-in"
             public static let identityCenter = "IAM Identity Center"
-            public static func ssoSessionDetail(name: String, region: String) -> String { "sso-session \(name) · \(region)" }
+            public static func defaultRegionDetail(region: String) -> String { "Default region · \(region)" }
             public static let change = "Change…"
             /// the sign-in card's remove control is a labeled button, not a bare icon.
             public static let removeIntegration = "Remove…"
-            public static let ssoRegion = "SSO region"
-            public static let startURL = "Start URL"
             public static let save = "Save"
             public static let cancel = "Cancel"
 
-            public static let agentGroup = "Agent · Read-only for AI agents and scripts"
+            public static let agentGroup = "Agent · For AI agents, within its policy"
             public static let personalGroup = "Personal · Your own AWS permissions"
             public static let credential = "Credential"
             /// the credsd credential name shown only as small secondary text in Settings; the
@@ -297,7 +300,7 @@ public enum UIText {
     public enum Wizard {
         public static let welcome = "Welcome to credsd-app"
 
-        public static let checkBody = "Agent is read-only, for AI agents and scripts. Personal is you, with your own permissions. Both sign in with Touch ID."
+        public static let checkBody = "Agent is for AI agents, within its policy. Personal is you, with your own permissions. Both sign in with Touch ID."
         public static let creds = "creds"
         public static let missing = "Missing"
         public static let showDetails = "Show details"
@@ -313,26 +316,21 @@ public enum UIText {
             public static let title = "Set up credsd-app"
             public static let credsName = "creds"
             public static let credsHint = "the credsd client"
-            public static let awsName = "aws"
-            public static let awsHint = "the AWS CLI"
             public static let installMissing = "Install the missing tool, then re-check. Run `credsd-app doctor` in Terminal to see exactly where credsd-app looked and why a candidate was rejected."
             public static let recheck = "Re-check"
             public static let found = "found"
             public static let notFound = "not found"
             public static let updateUnsupported = "Update the tool to a supported version, then re-check."
-            /// "reports 0.2.1, needs credsd 0.3.x (pre-release)".
+            /// "reports 0.2.1, needs credsd 0.4.x (pre-release)".
             public static func unsupportedVersion(reported: String, needed: String) -> String {
                 "reports \(reported), needs \(needed)"
             }
 
-            public static let integrationPrompt = "Describe your AWS IAM Identity Center sign-in."
+            public static let integrationPrompt = "Name this integration and pick the region your profiles use."
             public static let displayName = "Display name"
             public static let displayNamePrompt = "Org"
-            public static let startURL = "Start URL"
-            public static let startURLPrompt = "your Identity Center start URL"
-            public static let ssoRegion = "SSO region"
-            public static let ssoRegionPrompt = "us-east-1"
-            public static let prefilled = "Prefilled from an sso-session already in ~/.aws/config. Edit if needed."
+            public static let defaultRegion = "Default region"
+            public static let defaultRegionPrompt = "us-east-1"
 
             public static let credentialsPrompt = "Pick the credsd credential for each tier. At least one is required; suggestions come from `creds list`."
             public static func credentialField(_ tier: String) -> String { "\(tier) credential" }
@@ -343,7 +341,7 @@ public enum UIText {
             public static let reviewReady = "Ready to finish."
             public static let integrationRow = "Integration"
             // plain language that matches the panel's "Find my accounts".
-            public static let saveSummary = "Save writes the sign-in settings to ~/.aws/config, then opens your browser to find your accounts."
+            public static let saveSummary = "Save keeps these settings on this Mac. If you are already signed in to Agent or Personal, it then reads your accounts from credsd. If not, sign in from the menu bar panel and credsd-app finds them."
 
             public static let back = "Back"
             public static let next = "Next"
@@ -427,6 +425,9 @@ public enum UIText {
         /// One-line notice after launch self-repair rewrote an unparseable managed [default] block.
         public static let repairedManagedDefault =
             "Repaired a broken [default] in ~/.aws/config (left over from an earlier version) and set nothing active."
+        /// One-line notice after launch removed the sso-session block an earlier version wrote.
+        public static let removedSsoSessionBlock =
+            "Removed the sso-session block credsd-app added to ~/.aws/config. Updating your account list now asks credsd directly."
         /// Shown when activation is refused because the clicked profile has no credential_process to
         /// copy into [default] (missing section, or a section without the line). Nothing is changed.
         public static func noCredentialProcess(_ profile: String) -> String {
@@ -494,6 +495,7 @@ public enum UIText {
             A11y.dismissStatus,
             DeviceCode.label,
             DeviceCode.checkBrowser,
+            DeviceCode.openLink,
             DeviceCode.copy,
             Policy.changedOutside,
             Policy.statusUnavailable,
@@ -533,6 +535,7 @@ public enum UIText {
             Footer.neverUpdated,
             Footer.notUpdatedYet,
             Footer.update,
+            Footer.updateNow,
             Footer.openWindow,
             Footer.settings,
             Footer.signOutAll,
@@ -546,9 +549,6 @@ public enum UIText {
             Errors.credsNotInstalled,
             Errors.credsNotInstalledFix,
             Errors.howToInstall,
-            Errors.awsNotFound,
-            Errors.awsNotFoundFix,
-            Errors.showDetails,
             Errors.couldNotLoadSettings,
             Errors.nameAlreadyUsedInConfig,
             Errors.identityMismatch(name: "agent-ro"),
@@ -558,6 +558,8 @@ public enum UIText {
             Gate.cancelledNothingChanged,
             Review.title,
             Review.starting,
+            Review.signInFirst(tierNames: ["Agent", "Personal"]),
+            Review.signInToUpdate(tierName: "Agent"),
             Review.findingAccounts,
             Review.readingRoles(done: 3, total: 9),
             Review.cancelling,
@@ -574,15 +576,12 @@ public enum UIText {
             Review.groupNotAllowed,
             Errors.credsVersionUnsupported,
             Errors.credsVersionUnsupportedFix,
-            Errors.awsVersionUnsupported,
-            Errors.awsVersionUnsupportedFix,
             Wizard.Setup.updateUnsupported,
-            Wizard.Setup.unsupportedVersion(reported: "aws-cli/2.8.0", needed: "AWS CLI v2.9.0 or later"),
+            Wizard.Setup.unsupportedVersion(reported: "0.3.0", needed: "credsd 0.4.x (pre-release)"),
             Review.whyNotAllowed,
             Review.notAllowedTitle(count: 3, byTier: [(TierLabel.agent, 2), (TierLabel.operator, 1)]),
             Review.showChanges,
             Review.backupNote,
-            Review.firstTimeSignOutNote,
             Review.cancel,
             Review.addProfiles(4),
             Review.removeProfiles(2),
@@ -597,10 +596,8 @@ public enum UIText {
             Settings.paneGeneral,
             Settings.Profiles.signInGroup,
             Settings.Profiles.identityCenter,
-            Settings.Profiles.ssoSessionDetail(name: "my-sso", region: sampleRegion),
+            Settings.Profiles.defaultRegionDetail(region: sampleRegion),
             Settings.Profiles.change,
-            Settings.Profiles.ssoRegion,
-            Settings.Profiles.startURL,
             Settings.Profiles.save,
             Settings.Profiles.cancel,
             Settings.Profiles.agentGroup,
@@ -654,8 +651,6 @@ public enum UIText {
             Wizard.Setup.title,
             Wizard.Setup.credsName,
             Wizard.Setup.credsHint,
-            Wizard.Setup.awsName,
-            Wizard.Setup.awsHint,
             Wizard.Setup.installMissing,
             Wizard.Setup.recheck,
             Wizard.Setup.found,
@@ -663,11 +658,8 @@ public enum UIText {
             Wizard.Setup.integrationPrompt,
             Wizard.Setup.displayName,
             Wizard.Setup.displayNamePrompt,
-            Wizard.Setup.startURL,
-            Wizard.Setup.startURLPrompt,
-            Wizard.Setup.ssoRegion,
-            Wizard.Setup.ssoRegionPrompt,
-            Wizard.Setup.prefilled,
+            Wizard.Setup.defaultRegion,
+            Wizard.Setup.defaultRegionPrompt,
             Wizard.Setup.credentialsPrompt,
             Wizard.Setup.credentialField(TierLabel.agent),
             Wizard.Setup.agentPrompt,
@@ -717,6 +709,7 @@ public enum UIText {
             ActiveProfile.noCredentialProcess(sampleName),
             ActiveProfile.activationFailed(sampleName, reason: "sample"),
             ActiveProfile.repairedManagedDefault,
+            ActiveProfile.removedSsoSessionBlock,
             ActiveProfile.shellOverrideHelpLabel,
             ActiveProfile.personalTimeBoxExpired,
             ActiveProfile.personalTimeBoxSigningOut,

@@ -80,12 +80,13 @@ It is organisation-agnostic: no org, account ID, SSO start URL, role, or profile
   side effect of activating a row.
 - **Deactivate leaves nothing dangling.** Deactivation empties the managed `[default]`; it also runs
   on session loss, Personal time-box expiry, and app quit / logout / shutdown. Personal is also signed
-  out of credsd (`creds logout`) on time-box expiry, deactivate, switch to Agent, quit / power-off and
+  out of credsd (`credential/logout` over the socket) on time-box expiry, deactivate, switch to Agent, quit / power-off and
   launch, fail closed with a pending flag that is retried. Messages must be
   honest — never claim "no AWS access" when another default-credential source still applies.
-- **Network only on explicit user action, no telemetry.** The only network paths are Update account
-  list (AWS portal, user-triggered) and the optional update check (reads the GitHub release only;
-  builds the release-page URL from a fixed template, never from the API response).
+- **Network only on explicit user action or opt-in, no telemetry.** The only network path is the
+  optional update check (reads the GitHub release only; builds the release-page URL from a fixed
+  template, never from the API response). Update account list and sign-out talk only to the local
+  credsd socket; the app never calls AWS itself.
 
 ## Commit and release rules
 

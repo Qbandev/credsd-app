@@ -5,8 +5,6 @@ final class GroupingAndShellTests: XCTestCase {
     private func makeConfig(productionAccountIDs: [String] = []) -> AppConfig {
         let integration = Integration(
             displayName: "Org",
-            startURL: "https://example.awsapps.com/start",
-            ssoRegion: "us-east-1",
             defaultRegion: "us-east-1",
             readOnlyTier: CredentialTierConfig(credentialName: "agent"),
             operatorTier: CredentialTierConfig(credentialName: "operator"),
@@ -36,8 +34,7 @@ final class GroupingAndShellTests: XCTestCase {
     // Validation rejects a credential name reused across tiers.
     func testValidationRejectsDuplicateCredentialNames() {
         let integration = Integration(
-            displayName: "Org", startURL: "https://example.awsapps.com/start",
-            ssoRegion: "us-east-1", defaultRegion: "us-east-1",
+            displayName: "Org", defaultRegion: "us-east-1",
             readOnlyTier: CredentialTierConfig(credentialName: "dup"),
             operatorTier: CredentialTierConfig(credentialName: "dup")
         )

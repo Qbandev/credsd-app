@@ -58,6 +58,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // [default] (e.g. a line missing the credential_process key), rewrite it deactivated
                 // so the AWS CLI parses the file again, with a one-line notice.
                 AppModel.current?.repairManagedDefaultIfInvalid()
+                // and drop the sso-session block an earlier version wrote for the AWS CLI sign-in.
+                AppModel.current?.removeLegacySsoSessionBlocks()
                 // nothing is active at launch — empty any [default] a previous run left active,
                 // so a fresh session starts with no AWS access until the user clicks a profile.
                 AppModel.current?.deactivateActiveProfileSynchronously()
@@ -187,15 +189,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .token("picked", creds.picked?.source.rawValue ?? "none"),
             .path("path", creds.path ?? "none"),
             .count("rejected", creds.candidates.filter { !$0.acceptable }.count),
-        ], level: .notice)
-        let aws = ExecutableLocator.lookupAws(
-            configuredPath: config.awsBinaryPath,
-            loginShellPATH: LoginShellPATH.cachedOrDefault()
-        )
-        Diagnostics.shared.event(.app, "aws.lookup.result", fields: [
-            .token("picked", aws.picked?.source.rawValue ?? "none"),
-            .path("path", aws.path ?? "none"),
-            .count("rejected", aws.rejected.count),
         ], level: .notice)
     }
 }

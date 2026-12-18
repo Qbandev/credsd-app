@@ -65,7 +65,7 @@ two ways, and both run `creds boundary set` under the hood:
   below so you can edit it), **Load policy JSON…** (checks the file locally, then applies it), and
   **Remove…** (asks you to confirm first). Agent must be signed in, because creds checks the policy
   with AWS using that session.
-- **With creds directly**, using credsd 0.3.0:
+- **With creds directly**, using credsd 0.4.x:
 
 ```bash
 creds boundary set --credential <agent credential name> --policy file://<path-to-policy.json>
@@ -202,7 +202,7 @@ creds bootstrap --credential <name> aws-idc-sso --start-url <https://…/start> 
 provider subcommand; `--start-url`, `--sso-region`, `--identity-type` and `--allow-role` belong to
 that subcommand and come **after** it.
 
-`--identity-type agent` creates the credential as an **Agent** credential (the read-only tier this
+`--identity-type agent` creates the credential as an **Agent** credential (the tier this
 app calls *Agent*). `--allow-role` **replaces** the credential's stored allowed list — it is not
 additive — so pass every pair you want on each run. For a **bounded** Agent credential, the role
 must itself allow `sts:GetScopedCredentials`; without it credsd refuses with `SCOPE_DENIED` and

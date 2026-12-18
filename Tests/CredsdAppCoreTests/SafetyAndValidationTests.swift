@@ -92,33 +92,6 @@ final class SafetyAndValidationTests: XCTestCase {
             "/usr/local/bin/creds get --credential a --credential b --format credential-process"))
     }
 
-    func testSHA1MatchesKnownVectors() {
-        // Standard SHA-1 test vectors; used only to locate the AWS SSO cache file.
-        XCTAssertEqual(SHA1.hexDigest(""), "da39a3ee5e6b4b0d3255bfef95601890afd80709")
-        XCTAssertEqual(SHA1.hexDigest("abc"), "a9993e364706816aba3e25717850c26c9cd0d89d")
-    }
-
-    // One table for start-URL validation (merges the two start-URL tests): the two accepted shapes
-    // pass; a non-https scheme, a non-AWS host, an uppercase host, and shell/newline injection fail.
-    func testStartURLValidationTable() {
-        let valid = [
-            "https://example.awsapps.com/start",
-            "https://example.awsapps.com/start/",
-            "https://start.us-east-1.signin.aws/directory/d-123",
-        ]
-        for url in valid { XCTAssertTrue(IntegrationValidation.isValidStartURL(url), "should accept \(url)") }
-        let invalid = [
-            "http://example.awsapps.com/start",
-            "https://example.com/start",
-            "https://EXAMPLE.awsapps.com/start",
-            "https://example.awsapps.com/start\n",
-            "https://example.awsapps.com/start evil",
-            "https://example.awsapps.com/start;rm -rf /",
-            "https://example.awsapps.com/start$(whoami)",
-        ]
-        for url in invalid { XCTAssertFalse(IntegrationValidation.isValidStartURL(url), "should reject \(url.debugDescription)") }
-    }
-
     func testRegionValidation() {
         XCTAssertTrue(IntegrationValidation.isValidRegion("us-east-1"))
         XCTAssertTrue(IntegrationValidation.isValidRegion("eu-west-2"))
@@ -129,11 +102,10 @@ final class SafetyAndValidationTests: XCTestCase {
     }
 
     func testIntegrationValidationReportsErrors() {
-        let bad = Integration(displayName: "", startURL: "ftp://x", ssoRegion: "x", defaultRegion: "y")
+        let bad = Integration(displayName: "", defaultRegion: "y")
         let errors = IntegrationValidation.validate(bad)
         XCTAssertTrue(errors.contains(.emptyDisplayName))
-        XCTAssertTrue(errors.contains(.invalidStartURL))
-        XCTAssertTrue(errors.contains(.invalidSSORegion))
+        XCTAssertTrue(errors.contains(.invalidDefaultRegion))
         XCTAssertTrue(errors.contains(.noTierConfigured))
     }
 
@@ -141,15 +113,13 @@ final class SafetyAndValidationTests: XCTestCase {
     // distinct names validate cleanly.
     func testRefusesSameCredentialNameForBothTiers() {
         let shared = Integration(
-            displayName: "Acme", startURL: "https://example.awsapps.com/start",
-            ssoRegion: "us-east-1", defaultRegion: "us-east-1",
+            displayName: "Acme", defaultRegion: "us-east-1",
             readOnlyTier: CredentialTierConfig(credentialName: "same"),
             operatorTier: CredentialTierConfig(credentialName: "same"))
         XCTAssertTrue(IntegrationValidation.validate(shared).contains(.duplicateCredentialName("same")))
 
         let distinct = Integration(
-            displayName: "Acme", startURL: "https://example.awsapps.com/start",
-            ssoRegion: "us-east-1", defaultRegion: "us-east-1",
+            displayName: "Acme", defaultRegion: "us-east-1",
             readOnlyTier: CredentialTierConfig(credentialName: "agent"),
             operatorTier: CredentialTierConfig(credentialName: "operator"))
         XCTAssertFalse(IntegrationValidation.validate(distinct).contains {
@@ -160,20 +130,17 @@ final class SafetyAndValidationTests: XCTestCase {
     // applyDefaults fills only blank fields on save; typed values are kept.
     func testApplyDefaultsTable() {
         let blank = IntegrationValidation.applyDefaults(
-            Integration(displayName: "Acme Corp", startURL: "https://example.awsapps.com/start",
-                        ssoRegion: "us-east-1", defaultRegion: ""))
-        XCTAssertEqual(blank.defaultRegion, "us-east-1", "empty default region copies the SSO region")
-        XCTAssertEqual(blank.ssoSessionName, "acme-corp", "empty session becomes a slug of the display name")
+            Integration(displayName: "Acme Corp", defaultRegion: ""))
+        XCTAssertEqual(blank.defaultRegion, "", "the default region is required, so it is never invented")
+        XCTAssertTrue(IntegrationValidation.validate(blank).contains(.invalidDefaultRegion))
         XCTAssertEqual(blank.readOnlyTier.resolvedName, "agent")
         XCTAssertEqual(blank.operatorTier.resolvedName, "operator")
 
         let typed = IntegrationValidation.applyDefaults(
-            Integration(displayName: "Acme Corp", startURL: "https://example.awsapps.com/start",
-                        ssoRegion: "us-east-1", defaultRegion: "eu-west-1", ssoSessionName: "mine",
+            Integration(displayName: "Acme Corp", defaultRegion: "eu-west-1",
                         readOnlyTier: CredentialTierConfig(credentialName: "ro"),
                         operatorTier: CredentialTierConfig(credentialName: "op")))
         XCTAssertEqual(typed.defaultRegion, "eu-west-1", "a typed default region is kept")
-        XCTAssertEqual(typed.ssoSessionName, "mine", "a typed session name is kept")
         XCTAssertEqual(typed.readOnlyTier.resolvedName, "ro")
         XCTAssertEqual(typed.operatorTier.resolvedName, "op")
     }

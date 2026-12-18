@@ -56,16 +56,12 @@ struct FirstRunView: View {
         // ImageRenderer does not run onAppear, so in snapshot mode read tool presence straight from
         // the fixture facts instead of the seeded wizard state.
         let credsFound = state.credsFound || (PanelRenderMode.isSnapshot && model.setupFacts.credsFound)
-        let awsFound = state.awsFound || (PanelRenderMode.isSnapshot && model.setupFacts.awsFound)
         let credsIssue = credsFound ? ToolVersionIssue.creds(state.credsVersionOutput ?? model.setupFacts.credsVersion) : nil
-        let awsIssue = awsFound ? ToolVersionIssue.aws(state.awsVersionOutput ?? model.setupFacts.awsVersion) : nil
         return VStack(alignment: .leading, spacing: 6) {
             toolRow(found: credsFound, name: UIText.Wizard.Setup.credsName, hint: UIText.Wizard.Setup.credsHint,
                     versionIssue: credsIssue)
-            toolRow(found: awsFound, name: UIText.Wizard.Setup.awsName, hint: UIText.Wizard.Setup.awsHint,
-                    versionIssue: awsIssue)
-            if !(credsFound && awsFound) || credsIssue != nil || awsIssue != nil {
-                Text(!(credsFound && awsFound) ? UIText.Wizard.Setup.installMissing : UIText.Wizard.Setup.updateUnsupported)
+            if !credsFound || credsIssue != nil {
+                Text(!credsFound ? UIText.Wizard.Setup.installMissing : UIText.Wizard.Setup.updateUnsupported)
                     .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if PanelRenderMode.isSnapshot {
                     Text(UIText.Wizard.Setup.recheck).buttonStyleTag(tint: .accentColor)
@@ -97,14 +93,8 @@ struct FirstRunView: View {
             Text(UIText.Wizard.Setup.integrationPrompt).font(.caption).foregroundStyle(.secondary)
             labeledField(UIText.Wizard.Setup.displayName, text: $model.setupWizard.displayName,
                          prompt: UIText.Wizard.Setup.displayNamePrompt)
-            labeledField(UIText.Wizard.Setup.startURL, text: $model.setupWizard.startURL,
-                         prompt: UIText.Wizard.Setup.startURLPrompt)
-            labeledField(UIText.Wizard.Setup.ssoRegion, text: $model.setupWizard.ssoRegion,
-                         prompt: UIText.Wizard.Setup.ssoRegionPrompt)
-            if prefilledFromExistingSession {
-                Text(UIText.Wizard.Setup.prefilled)
-                    .font(.caption2).foregroundStyle(.secondary)
-            }
+            labeledField(UIText.Wizard.Setup.defaultRegion, text: $model.setupWizard.defaultRegion,
+                         prompt: UIText.Wizard.Setup.defaultRegionPrompt)
         }
     }
 
@@ -185,31 +175,23 @@ struct FirstRunView: View {
     }
 
     /// Opens the standalone review window (discovery progress → results) and closes the setup window
-    /// behind it, so the new user lands on the first Update account list.
+    /// behind it, so the new user lands on the first Update account list. Without a session no
+    /// discovery started, so only the setup window closes and the panel's Sign in buttons take over.
     private func startReviewAfterSetup() {
         #if canImport(AppKit)
-        openWindow(id: StandaloneReviewWindow.identifier)
+        if model.reviewPhase != nil { openWindow(id: StandaloneReviewWindow.identifier) }
         dismissWindow(id: SetupWindow.identifier)
         #endif
     }
 
     // MARK: - seeding from discovered facts
 
-    private var prefilledFromExistingSession: Bool {
-        guard let detected = model.setupFacts.detectedStartURL else { return false }
-        return state.startURL == detected
-    }
-
     /// Copies the latest discovered facts into the wizard without clobbering anything the user typed:
     /// tool presence always tracks reality, but a text field is only prefilled while still empty.
     private func applyFacts() {
         let facts = model.setupFacts
         model.setupWizard.credsFound = facts.credsFound
-        model.setupWizard.awsFound = facts.awsFound
         model.setupWizard.credsVersionOutput = facts.credsVersion
-        model.setupWizard.awsVersionOutput = facts.awsVersion
-        if state.startURL.isEmpty, let url = facts.detectedStartURL { model.setupWizard.startURL = url }
-        if state.ssoRegion.isEmpty, let region = facts.detectedSsoRegion { model.setupWizard.ssoRegion = region }
         let suggestion = SetupWizard.suggestedCredentialNames(
             discovered: facts.discoveredCredentialNames,
             identityType: { facts.identityTypes[$0] })

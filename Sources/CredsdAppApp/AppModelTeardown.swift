@@ -18,17 +18,16 @@ extension AppModel {
         let targets = only ?? PersonalTeardown.signOutTargets(pending: config.pendingPersonalSignOut,
                                                               current: operatorCredentialName, fresh: reason != .retry)
         guard !targets.isEmpty else { return }
-        // record the intent first, even while a run is in flight or the CLI is missing: it must never be lost
+        // record the intent first, even while a run is in flight: it must never be lost
         setPendingPersonalSignOut(config.pendingPersonalSignOut + targets.filter { !config.pendingPersonalSignOut.contains($0) })
         guard !personalSignOutInFlight else { return }
         let known = Set(config.pendingPersonalSignOut)
-        guard let credsPath = resolvedCredsPath() else { reportPersonalSignOutFailure(); return }
         personalSignOutInFlight = true
         Diagnostics.shared.event(.creds, "teardown.personal", fields: [.token("reason", reason.rawValue)], level: .notice)
         Task.detached(priority: .userInitiated) { [weak self] in
-            let backend = CredsdBackend(runner: SystemCommandRunner(), credsPath: credsPath)
+            let client = CredsdClient.live()
             let confirmed = targets.filter {
-                backend.signOut(credential: $0, timeout: PersonalTeardown.backgroundLogoutTimeout).isSignedOut
+                client.signOut(credential: $0, timeout: PersonalTeardown.backgroundLogoutTimeout).isSignedOut
             }
             await MainActor.run { [weak self] in
                 guard let self else { return }
@@ -49,8 +48,8 @@ extension AppModel {
         }
     }
 
-    /// One banner and one notification per failure episode, not one per retry. Used for a failed logout
-    /// and for a missing or rejected CLI alike, so the session is never left live without a warning.
+    /// One banner and one notification per failure episode, not one per retry, so a session that
+    /// could not be signed out is never left live without a warning.
     private func reportPersonalSignOutFailure() {
         guard !config.pendingPersonalSignOut.isEmpty, !personalSignOutFailureNotified else { return }
         personalSignOutFailureNotified = true
@@ -70,15 +69,14 @@ extension AppModel {
                                                       current: operatorCredentialName, fresh: true)
         guard !targets.isEmpty else { return }
         setPendingPersonalSignOut(targets)
-        guard let credsPath = resolvedCredsPath() else { return }
-        let backend = CredsdBackend(runner: SystemCommandRunner(), credsPath: credsPath)
+        let client = CredsdClient.live()
         // one budget for the whole exit, the current credential first, not exitCap per credential
         let deadline = Date().addingTimeInterval(PersonalTeardown.exitCap)
         var confirmed: [String] = []
         for credential in targets {
             let left = deadline.timeIntervalSinceNow
             guard left > 0 else { break }
-            if backend.signOut(credential: credential, timeout: left).isSignedOut { confirmed.append(credential) }
+            if client.signOut(credential: credential, timeout: left).isSignedOut { confirmed.append(credential) }
         }
         confirmPersonalSignedOut(confirmed)
     }

@@ -9,8 +9,6 @@ public struct RoleRefreshPreview: Sendable, Equatable {
     public let configURL: URL
     /// The config's content hash at prepare time, used to detect edits before apply (TOCTOU).
     public let configHash: String
-    /// Non-fatal discovery warnings (e.g. the portal Logout failed), shown in the Refresh roles sheet.
-    public let warnings: [String]
     /// how many profiles were dropped because creds would refuse the pair (ROLE_NOT_ALLOWED).
     public let notAllowedCount: Int
     /// how many profiles were dropped because the credential's allow-list is unknown (unreadable
@@ -25,6 +23,12 @@ public struct RoleRefreshPreview: Sendable, Equatable {
     /// discovery no longer returns. They are KEPT by default (carried into `mergedConfig`); the
     /// review offers an explicit, opt-in "Remove N profiles" section to delete them. Sorted.
     public let removedProfileNames: [String]
+    /// configured tiers that were not signed in, so were not listed. Their profiles are left exactly
+    /// as they are, and the review says to sign in to update them.
+    public let unlistedTiers: [CredentialTier]
+    /// profiles of the unlisted tiers, carried into `mergedConfig` untouched. `apply` always keeps
+    /// them, whatever the review ticked, because they were never offered for adding or removal.
+    public let carriedProfileNames: [String]
 
     public init(
         accounts: [DiscoveredAccount],
@@ -33,12 +37,13 @@ public struct RoleRefreshPreview: Sendable, Equatable {
         skippedPairs: [String],
         configURL: URL,
         configHash: String,
-        warnings: [String],
         notAllowedCount: Int = 0,
         unknownAllowListCount: Int = 0,
         allowListAvailable: Bool = false,
         plannedProfiles: [ManagedConfigBlock.PlannedProfile] = [],
-        removedProfileNames: [String] = []
+        removedProfileNames: [String] = [],
+        unlistedTiers: [CredentialTier] = [],
+        carriedProfileNames: [String] = []
     ) {
         self.accounts = accounts
         self.mergedConfig = mergedConfig
@@ -46,12 +51,13 @@ public struct RoleRefreshPreview: Sendable, Equatable {
         self.skippedPairs = skippedPairs
         self.configURL = configURL
         self.configHash = configHash
-        self.warnings = warnings
         self.notAllowedCount = notAllowedCount
         self.unknownAllowListCount = unknownAllowListCount
         self.allowListAvailable = allowListAvailable
         self.plannedProfiles = plannedProfiles
         self.removedProfileNames = removedProfileNames
+        self.unlistedTiers = unlistedTiers
+        self.carriedProfileNames = carriedProfileNames
     }
 
     public var hasChanges: Bool { !maskedDiff.hasPrefix("No changes") }
@@ -122,9 +128,9 @@ public struct ReviewSummary: Sendable, Equatable {
     }
 }
 
-/// Coordinates "Refresh roles": discover, build a managed-block merge and masked diff preview,
-/// then (only after the user confirms) write with a timestamped backup. Discovery is the only
-/// network path and runs only here, on an explicit user action.
+/// Coordinates "Update account list": discover, build a managed-block merge and masked diff preview,
+/// then (only after the user confirms) write with a timestamped backup. Discovery reads the local
+/// credsd socket and runs only here, on an explicit user action.
 public struct RoleRefreshCoordinator: Sendable {
     public enum RoleRefreshError: Error, Equatable, CustomStringConvertible {
         case credsNotExecutable(String)
@@ -141,7 +147,7 @@ public struct RoleRefreshCoordinator: Sendable {
     private let configURL: URL
     /// the allow-list is injected (by credential names) so tests never read the real credsd
     /// data dir. The default reads the non-secret `credentials.toml` best effort, after confirming
-    /// `creds --version` is the supported 0.3.x line.
+    /// `creds --version` is the supported 0.4.x line.
     private let loadAllowList: @Sendable ([String]) -> CredsAllowList
 
     public init(
@@ -171,8 +177,23 @@ public struct RoleRefreshCoordinator: Sendable {
         guard FileManager.default.isExecutableFile(atPath: credsGetPath) else {
             throw RoleRefreshError.credsNotExecutable(credsGetPath)
         }
-        let discovered = try discovery.discoverAccounts(integration: integration, control: control)
-        let accounts = discovered.accounts
+        // each signed-in tier is listed with its own credential, and its profiles come only from its
+        // own listing. A tier that is not signed in is not listed and its profiles are left alone.
+        var listed: [CredentialTier: [DiscoveredAccount]] = [:]
+        var unlisted: [CredentialTier] = []
+        for tier in [CredentialTier.readOnly, .operator] {
+            guard let credential = integration.credentialName(for: tier) else { continue }
+            do {
+                listed[tier] = try discovery.discoverAccounts(credential: credential, control: control)
+            } catch CredsdSocketError.reauthRequired {
+                unlisted.append(tier)
+            } catch CredsdSocketError.credentialNotFound {
+                unlisted.append(tier)
+            }
+        }
+        guard !listed.isEmpty else { throw DiscoveryError.signInRequired(tiers: unlisted) }
+        var seen = Set<String>()
+        let accounts = [CredentialTier.readOnly, .operator].flatMap { listed[$0] ?? [] }.filter { seen.insert($0.accountID).inserted }
         // read the config bytes ONCE and hash exactly those bytes, so the preview's hash
         // matches the bytes that were merged, not a second (possibly different) read.
         let existingData = (try? Data(contentsOf: configURL)) ?? Data()
@@ -196,7 +217,7 @@ public struct RoleRefreshCoordinator: Sendable {
             .subtracting(ManagedConfigBlock.managedProfileNames(in: configWithoutOwnBlock))
         // the integration block never writes `[default]`; `[default]` is owned by the
         // ActiveDefault engine (click-to-activate), so Refresh roles no longer decides a managed default.
-        let rendered = ManagedConfigBlock.render(accounts: accounts, integration: integration, credsGetPath: credsGetPath,
+        let rendered = ManagedConfigBlock.render(accountsByTier: listed, integration: integration, credsGetPath: credsGetPath,
                                                  reservedSectionNames: reserved, existingPairs: existingPairs,
                                                  allowList: allowList, previouslyManagedNames: oldOwnNames)
         // A profile in this integration's OLD block that the latest discovery no longer returns would
@@ -205,6 +226,13 @@ public struct RoleRefreshCoordinator: Sendable {
         // window offers an explicit, opt-in "Remove N profiles" section to delete them.
         let newOwnNames = ManagedConfigBlock.managedProfileNames(in: rendered.text)
         let removedNames = oldOwnNames.subtracting(newOwnNames)
+        // an unlisted tier was not read, so its profiles are carried as they are and never offered for
+        // removal; only a listed tier's no-longer-returned profiles are.
+        let unlistedCredentials = Set(unlisted.compactMap { integration.credentialName(for: $0) })
+        let unlistedProfileNames = Set(AWSConfigParser.parse(existingConfig)
+            .filter { $0.credentialName.map(unlistedCredentials.contains) == true }.map(\.name))
+        let removableNames = removedNames.subtracting(unlistedProfileNames)
+        let carriedNames = removedNames.intersection(unlistedProfileNames)
         let keptStaleSections = ManagedConfigBlock.managedProfileSections(
             integrationID: integration.id, named: removedNames, in: existingConfig)
         let renderedText = ManagedConfigBlock.insertingSectionsBeforeEndMarker(
@@ -218,12 +246,13 @@ public struct RoleRefreshCoordinator: Sendable {
             skippedPairs: rendered.skipped,
             configURL: configURL,
             configHash: AWSConfigFile.contentHash(of: existingData),
-            warnings: discovered.warnings,
             notAllowedCount: rendered.notAllowedCount,
             unknownAllowListCount: rendered.unknownAllowListCount,
             allowListAvailable: allowList.hasAnyKnownList,
             plannedProfiles: rendered.plannedProfiles,
-            removedProfileNames: removedNames.sorted()
+            removedProfileNames: removableNames.sorted(),
+            unlistedTiers: unlisted,
+            carriedProfileNames: carriedNames.sorted()
         )
     }
 
@@ -239,7 +268,8 @@ public struct RoleRefreshCoordinator: Sendable {
         var contents = preview.mergedConfig
         if let keep, let integrationID {
             contents = ManagedConfigBlock.keepingManagedProfiles(
-                in: contents, integrationID: integrationID, keepProfileNames: keep)
+                in: contents, integrationID: integrationID,
+                keepProfileNames: keep.union(preview.carriedProfileNames))
         }
         return try AWSConfigFile.safeWrite(
             newContents: contents,

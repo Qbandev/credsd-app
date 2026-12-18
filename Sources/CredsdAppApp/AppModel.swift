@@ -89,8 +89,7 @@ final class AppModel: ObservableObject {
     /// The hand-written ~/.aws/config profiles credsd-app does not manage, shown read-only and
     /// clearly labeled. Both the panel and Settings render this same list.
     @Published var unmanagedProfiles: [UnmanagedProfile] = []
-    /// Facts the first-run wizard seeds itself from: whether the two CLIs were found, a
-    /// prefill from an existing sso-session, and the credsd credentials `creds list` reported with
+    /// Facts the first-run wizard seeds itself from: whether creds was found and the credsd credentials `creds list` reported with
     /// their declared identity types (for the Agent/Personal suggestion).
     @Published var setupFacts = SetupFacts()
     /// the first-run wizard's state lives on the model, not in the view, so it survives the
@@ -113,7 +112,7 @@ final class AppModel: ObservableObject {
     @Published var personalActivationExpiry: Date?
     /// The one-shot timer that fires at `personalActivationExpiry` to end the Personal session.
     var timeBoxTimer: Timer?
-    /// True while a Personal `creds logout` runs off the main actor, so a second trigger does not start another.
+    /// True while a Personal sign-out runs off the main actor, so a second trigger does not start another.
     var personalSignOutInFlight = false
     /// True once this failure episode has shown its banner and notification, so retries stay quiet.
     var personalSignOutFailureNotified = false
@@ -143,11 +142,15 @@ final class AppModel: ObservableObject {
     /// tier credential name → notice, for credentials whose declared identity_type
     /// contradicts their configured tier. The sign-in path refuses these (fail closed).
     @Published var identityTypeMismatches: [String: String] = [:]
-    /// the aws-login sign-in URL (for an aws-login credential), shown as selectable text
-    /// with a Copy button. Never opened, never passed to another process, never logged.
+    /// the sign-in URL `creds login` prints for the default flow, shown as selectable text with a
+    /// Copy button. The app opens it once through NSWorkspace when it is an AWS https URL; it is
+    /// never passed to another process and never logged.
     @Published var loginURL: String?
     /// Accumulates streamed sign-in stderr so the two-line aws-login URL prompt can be detected.
     var loginOutputBuffer = ""
+    /// credentials whose first sign-in this launch already looked for accounts, so a tier with no
+    /// profiles (none allowed) does not reopen the review on every sign-in.
+    var autoFoundAccountsFor: Set<String> = []
 
     /// The running `creds login`, kept so Cancel can terminate the child. Not published.
     var activeLogin: CredsLogin?
@@ -279,12 +282,8 @@ final class AppModel: ObservableObject {
     /// the detached refresh boundary.
     struct SetupFacts: Sendable, Equatable {
         var credsFound = false
-        var awsFound = false
-        /// raw creds --version and aws --version output, when read (nil when missing or silent).
+        /// raw creds --version output, when read (nil when missing or silent).
         var credsVersion: String?
-        var awsVersion: String?
-        var detectedStartURL: String?
-        var detectedSsoRegion: String?
         var discoveredCredentialNames: [String] = []
         var identityTypes: [String: String] = [:]
     }
@@ -343,10 +342,8 @@ final class AppModel: ObservableObject {
         let agentCredential = context.readOnlyCredential
         let agentReadout = agentCredential.map { context.backend.boundaryReadout(credential: $0) } ?? .unknown
         let credsVersion = context.backend.version()
-        // cached per binary (path, size, modification date), so a refresh does not start Python each time.
-        let awsVersion = context.awsPath.flatMap { AwsCliVersion.cachedRead(awsPath: $0) }
         let preflight = Preflight.run(config: context.config, health: snapshot?.health ?? context.backend.health(),
-                                      credsVersionOutput: credsVersion, awsVersionOutput: awsVersion)
+                                      credsVersionOutput: credsVersion)
         // read each managed tier credential's declared type from credentials.toml (never from
         // `creds list` kind) and flag any that is known and not aws-idc-sso.
         let tierNames = context.config.managedCredentials().map(\.name)
@@ -363,8 +360,7 @@ final class AppModel: ObservableObject {
         }
         // facts the first-run wizard seeds from. Identity types come from the SAME
         // credentials.toml read rule the tier checks use, but for every credential `creds list`
-        // reported, so the wizard can suggest which name is the Agent tier. The sso-session prefill
-        // reads any session already in ~/.aws/config.
+        // reported, so the wizard can suggest which name is the Agent tier.
         let discoveredNames = sessions.map(\.name)
         let discoveryAllowList = CredsAllowList.load(credentialNames: discoveredNames, credsVersionOutput: credsVersion)
         var identityTypes: [String: String] = [:]
@@ -374,14 +370,9 @@ final class AppModel: ObservableObject {
         // the active profile is read back from credsd-app's managed active-default block, so it
         // reflects the file on disk (nil when credsd-app does not own `[default]` or nothing is active).
         let activeProfileName = ActiveDefault.activeProfileName(in: configText)
-        let detectedSession = SsoSessionReader.firstUsable(in: configText)
         let setupFacts = SetupFacts(
             credsFound: context.credsPath != nil,
-            awsFound: context.awsPath != nil,
             credsVersion: credsVersion,
-            awsVersion: awsVersion,
-            detectedStartURL: detectedSession?.startURL,
-            detectedSsoRegion: detectedSession?.ssoRegion,
             discoveredCredentialNames: discoveredNames,
             identityTypes: identityTypes)
 

@@ -3,11 +3,11 @@ import XCTest
 
 /// credsd-app reads each credential's served (account, role) pairs from credentials.toml, best
 /// effort, so Refresh roles never writes a profile creds would refuse with ROLE_NOT_ALLOWED. The read is
-/// version-gated (only credsd 0.3.x) and conservative: an unreadable file, an unsupported version,
+/// version-gated (only credsd 0.4.x) and conservative: an unreadable file, an unsupported version,
 /// a quoted/dotted section name or an unrecognised key makes a credential's allow-list unknown.
 /// Account ids in the fixtures are synthetic; the test NAMES carry none.
 final class CredsAllowListTests: XCTestCase {
-    private static let supportedVersion = "creds 0.3.1"
+    private static let supportedVersion = "creds 0.4.1"
 
     /// A unique temp home with `Library/Application Support/credsd/callers/<uid>/credentials.toml`
     /// holding `body`, or no file when `body` is nil. Removed at teardown.
@@ -107,7 +107,7 @@ final class CredsAllowListTests: XCTestCase {
         surprise_field = "what is this"
         """
 
-        // Known allowed / not-allowed from a clean 0.3.x file.
+        // Known allowed / not-allowed from a clean 0.4.x file.
         let known = try load(cleanBody, credentials: ["agent"])
         XCTAssertEqual(known.decision(credential: "agent", accountID: "111111111111", role: "ReadOnly"), .allowed)
         XCTAssertEqual(known.decision(credential: "agent", accountID: "111111111111", role: "Admin"), .notAllowed)
@@ -134,7 +134,23 @@ final class CredsAllowListTests: XCTestCase {
             .decision(credential: "agent", accountID: "111111111111", role: "ReadOnly"), .unknown)
     }
 
-    // the keys credsd 0.3.0 actually writes — including an inline `tags = { … }` table and
+    // a `--remote` credential (device-code flow) and one with a fixed loopback port carry the 0.4.0
+    // keys `remote` and `callback_port`; they must stay known, or their profiles would be dropped.
+    func testRemoteAndCallbackPortKeysAreRecognised() throws {
+        for extra in ["remote = true", "callback_port = 8765"] {
+            let body = """
+            [agent]
+            type = "aws-idc-sso"
+            account_id = "111111111111"
+            role_name = "ReadOnly"
+            \(extra)
+            """
+            XCTAssertEqual(try load(body, credentials: ["agent"])
+                .decision(credential: "agent", accountID: "111111111111", role: "ReadOnly"), .allowed, extra)
+        }
+    }
+
+    // the keys credsd 0.4.0 actually writes — including an inline `tags = { … }` table and
     // `identity_type` — are recognised, so a real credential parses as known; a key upstream does
     // NOT write (e.g. `enabled`) is unrecognised and makes the table unknown rather than guessed.
     func testRecognisesEveryUpstreamKeyIncludingTags() throws {

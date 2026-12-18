@@ -175,6 +175,9 @@ struct PanelContent: View {
             if state.isFirstRun {
                 PanelFirstRunPrompt(openSetup: openSetup)
             } else if state.isEmpty {
+                // discovery needs a credsd sign-in, so the empty state carries the Sign in buttons
+                PanelTierCards(onGate: { activeGate = $0 })
+                if model.isSigningIn { PanelDeviceCodeBanner() }
                 PanelEmptyState(onUpdate: onUpdate)
             } else {
                 PanelTierCards(onGate: { activeGate = $0 })
@@ -254,7 +257,8 @@ struct MainPanelView: View {
             // leaves an empty translucent frame around the panel. Measure the content here, before the
             // height cap (a flexible frame fills whatever the window offers), and fit the window to it,
             // keeping its top edge under the menu bar.
-            .background(GeometryReader { proxy in PanelWindowFitter(contentHeight: proxy.size.height) })
+            // (not in the headless renderer: it draws an NSViewRepresentable as an opaque placeholder)
+            .background { if !PanelRenderMode.isSnapshot { GeometryReader { proxy in PanelWindowFitter(contentHeight: proxy.size.height) } } }
             #endif
             // keep the popover within a sensible height; the list scrolls inside this bound. The
             // panel may grow up to ~80% of the screen so the account list shows many rows. In a
@@ -1214,7 +1218,8 @@ private struct PanelToast: View {
     }
 }
 
-/// The device code shown while a sign-in is running, with Cancel and the aws-login sign-in URL copy.
+/// What a running sign-in shows: the device code (a `--remote` credential), or the sign-in link with
+/// Copy (the default flow, where `creds` prints a URL and opens nothing; the app opens it itself).
 private struct PanelDeviceCodeBanner: View {
     @EnvironmentObject var model: AppModel
     var body: some View {
@@ -1228,7 +1233,8 @@ private struct PanelDeviceCodeBanner: View {
                     Text(host).font(.caption2).foregroundStyle(.secondary)
                 }
             } else {
-                Text(UIText.Card.signingIn).font(.caption2).foregroundStyle(.secondary)
+                Text(model.loginURL == nil ? UIText.Card.signingIn : UIText.DeviceCode.openLink)
+                    .font(.caption2).foregroundStyle(.secondary)
             }
             if let url = model.loginURL {
                 HStack(spacing: 6) {
@@ -1301,6 +1307,13 @@ private struct PanelFooter: View {
             // never show a stale "Updated …" when there are no accounts yet.
             Text(updatedText)
                 .font(.caption2).foregroundStyle(.secondary)
+            // the update is also here, not only in the ⋯ menu, so it is easy to find
+            if let integration = model.config.integration, !PanelRenderMode.isSnapshot {
+                Button(UIText.Footer.updateNow) { onUpdate(integration) }
+                    .buttonStyle(.plain).font(.caption2).foregroundStyle(Color.accentColor)
+                    .disabled(model.isBusy || model.reviewPhase != nil)
+                    .help(UIText.Settings.Profiles.updateTooltip)
+            }
             Spacer()
             if PanelRenderMode.isSnapshot {
                 // ImageRenderer draws a live Menu as an opaque placeholder; show its trigger glyph.
@@ -1313,7 +1326,7 @@ private struct PanelFooter: View {
                 }
                 if let integration = model.config.integration {
                     Button(UIText.Footer.update) { onUpdate(integration) }
-                        .disabled(model.isBusy)
+                        .disabled(model.isBusy || model.reviewPhase != nil)
                         .help(UIText.Settings.Profiles.updateTooltip)
                 }
                 Button(UIText.Footer.settings) { openSettings() }
@@ -1346,8 +1359,7 @@ private struct PanelFooter: View {
 
 #if canImport(AppKit)
 /// Fits the menu-bar panel's window to the measured content height (see PanelWindowFit). A zero-size
-/// view whose only job is to reach the hosting window. It never runs in the headless renderer, which
-/// has no window.
+/// view whose only job is to reach the hosting window. It is not attached in the headless renderer.
 private struct PanelWindowFitter: NSViewRepresentable {
     let contentHeight: CGFloat
 

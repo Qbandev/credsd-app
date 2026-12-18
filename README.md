@@ -1,6 +1,6 @@
 # credsd-app
 
-**AWS sign-in and profile switching from your Mac's menu bar, with a read-only tier for AI agents.**
+**AWS sign-in and profile switching from your Mac's menu bar, with a policy-limited tier for AI agents.**
 
 [![CI](https://github.com/Qbandev/credsd-app/actions/workflows/ci.yml/badge.svg)](https://github.com/Qbandev/credsd-app/actions/workflows/ci.yml)
 
@@ -15,12 +15,12 @@ with Touch ID, and gives you the exact profile name to use in any terminal.
 ## Why
 
 AI agents and scripts need AWS access, but they should not get your full permissions. credsd-app
-gives every role two profiles. **Agent** is read-only, for agents and scripts. **Personal** is your
+gives every role two profiles. **Agent** is for agents and scripts, within its policy. **Personal** is your
 own access. You choose which one a terminal or an agent uses, in one click.
 
 ## Highlights
 
-- **Two tiers per role.** Agent (read-only) and Personal (your permissions), side by side.
+- **Two tiers per role.** Agent (within its policy) and Personal (your permissions), side by side.
 - **Touch ID on every sign-in.** Personal sign-ins to accounts you mark as production also ask you to type `prd`.
 - **Works in any shell.** Copy `export AWS_PROFILE=<profile>` or `--profile <profile>`. Your dotfiles
   are never touched.
@@ -40,14 +40,13 @@ Review it against your own accounts, then apply it in **Settings â†’ Profiles â†
 `creds boundary set`. The app calls the boundary **Policy**. Until one is set, Settings shows "No policy
 yet. Agent can do everything its role allows."
 
-No organization, account, role or start URL is built into the app. Everything comes from your own
+No organization, account or role is built into the app. Everything comes from your own
 `~/.aws/config` and credsd setup. A boundary limits the Agent credential, not other programs that run
 as you. See [docs/agent-boundary.md](docs/agent-boundary.md).
 
 ## Install
 
-You need macOS 14 or later, [credsd](https://github.com/aws/credential-daemon) 0.3.x, and the AWS CLI
-v2.9.0 or later (only to read your account list).
+You need macOS 14 or later and [credsd](https://github.com/aws/credential-daemon) 0.4.x (pre-release).
 
 ```bash
 git clone https://github.com/Qbandev/credsd-app.git && cd credsd-app
@@ -82,10 +81,13 @@ Qbandev/credsd-app/.github/workflows/release.yml`). The exact commands are in
 
 ## Quick start
 
-1. **Open credsd-app.** A short wizard checks the tools, asks for your IAM Identity Center start URL
-   and region, and picks your Agent and Personal credsd credentials. It ends by reading your
-   accounts and roles into `~/.aws/config`.
-2. **Sign in.** Expand an account and click **Agent** or **Personal** on a role. Confirm with Touch ID.
+1. **Open credsd-app.** A short wizard checks that `creds` is installed, asks for a display name and
+   your default region, and picks your Agent and Personal credsd credentials. If you are already signed
+   in, it ends by reading your accounts and roles from credsd into `~/.aws/config`. If not, the menu
+   bar panel shows **Sign in** for Agent and Personal, and credsd-app finds your accounts as soon as
+   one sign-in completes.
+2. **Sign in.** Click **Sign in** on the Agent or Personal card, or expand an account and click
+   **Agent** or **Personal** on a role. Confirm with Touch ID. Your browser opens the AWS page.
 3. **Use it.** Copy the profile it shows:
 
    ```bash

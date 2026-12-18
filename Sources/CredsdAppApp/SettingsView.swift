@@ -128,7 +128,6 @@ struct SettingsProfilesPane: View {
         SettingsPane {
             signInCard
             tierCard(UIText.Settings.Profiles.agentGroup, name: model.readOnlyCredentialName, isAgent: true)
-            SettingsAgentPolicyCard().environmentObject(model)
             tierCard(UIText.Settings.Profiles.personalGroup, name: operatorCredentialName, isAgent: false)
             giveBackCard
             handWrittenCard
@@ -152,12 +151,14 @@ struct SettingsProfilesPane: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(integration.displayName).font(.callout.weight(.medium))
                         Text(UIText.Settings.Profiles.identityCenter).font(.caption2).foregroundStyle(.secondary)
-                        // only the sso-session name and SSO region — never the start URL or its host.
-                        Text(UIText.Settings.Profiles.ssoSessionDetail(
-                            name: integration.ssoSessionName ?? integration.displayName, region: integration.ssoRegion))
+                        Text(UIText.Settings.Profiles.defaultRegionDetail(region: integration.defaultRegion))
                             .font(.caption2).foregroundStyle(.secondary)
                     }
                     Spacer()
+                    Button(UIText.Footer.update) { model.startAccountListUpdate() }
+                        .buttonStyle(PanelActionStyle())
+                        .disabled(model.isBusy || model.reviewPhase != nil)
+                        .help(UIText.Settings.Profiles.updateTooltip)
                     Button(UIText.Settings.Profiles.change) { isAddingNew = false; editing = integration }
                         .buttonStyle(PanelActionStyle())
                     // a labeled "Remove…" (not a bare trash icon) with the existing
@@ -192,7 +193,11 @@ struct SettingsProfilesPane: View {
                 }
                 Spacer()
             }
-            if !isAgent {
+            if isAgent {
+                // the policy limits Agent sessions only, so it sits inside the Agent card
+                Divider()
+                SettingsAgentPolicySection().environmentObject(model)
+            } else {
                 Text(UIText.Settings.Profiles.personalNote).font(.caption2).foregroundStyle(.secondary)
             }
         }
@@ -251,14 +256,16 @@ struct SettingsProfilesPane: View {
     }
 }
 
-/// The Agent policy card: status, Load JSON, Save template, Remove. Gated by the Agent tier being
+/// The Agent policy section, inside the Agent card: status, Load JSON, Save template, Remove. Gated by the Agent tier being
 /// signed in (AWS checks the policy using that session). Remove is confirmed, never silent.
-struct SettingsAgentPolicyCard: View {
+struct SettingsAgentPolicySection: View {
     @EnvironmentObject var model: AppModel
     @State private var confirmingRemove = false
 
     var body: some View {
-        SettingsCard(title: UIText.Settings.Profiles.policy, subtitle: statusText) {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(UIText.Settings.Profiles.policy).font(.caption.weight(.semibold))
+            Text(statusText).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 Button(hasPolicy ? UIText.Settings.Profiles.replacePolicy : UIText.Settings.Profiles.loadPolicy) { loadPolicy() }
                     .buttonStyle(PanelActionStyle(filled: !hasPolicy))
@@ -528,13 +535,12 @@ enum LoginItem {
     }
 }
 
-/// Add/edit the integration. First run asks only for the name, start URL and SSO region; everything
-/// else has a sensible default and lives under Advanced. Validation runs before saving.
+/// Add/edit the integration: the name and the default region. The credsd credential names are set in
+/// the first-run wizard and not edited here; a new integration gets the default names on save.
 struct IntegrationEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft: Integration
     @State private var errors: [IntegrationValidation.FieldError] = []
-    @State private var showAdvanced = false
     let isNew: Bool
     let onSave: (Integration) -> Void
 
@@ -549,24 +555,8 @@ struct IntegrationEditorView: View {
             Text(isNew ? "Add integration" : "Edit integration").font(.headline).padding(.bottom, 8)
             ScrollView {
                 Form {
-                    Section("Identity Center") {
-                        TextField("Display name", text: $draft.displayName)
-                        TextField("Start URL (https://…/start)", text: $draft.startURL)
-                        TextField("SSO region", text: $draft.ssoRegion)
-                    }
-                    // the defaults are shown as placeholders and filled in on save (never
-                    // from the first keystroke), so a value the user types is kept and an untouched
-                    // field is completed only when they save.
-                    DisclosureGroup("Advanced", isExpanded: $showAdvanced) {
-                        TextField("Default region", text: $draft.defaultRegion,
-                                  prompt: Text(draft.ssoRegion.isEmpty ? "filled in from the SSO region when you save" : draft.ssoRegion))
-                        TextField("SSO session name (for Update account list)", text: sessionBinding,
-                                  prompt: Text(sessionPlaceholder))
-                        TextField("\(TierLabel.agent) credential name", text: tierBinding(\.readOnlyTier),
-                                  prompt: Text(IntegrationValidation.defaultAgentCredentialName))
-                        TextField("\(TierLabel.operator) credential name", text: tierBinding(\.operatorTier),
-                                  prompt: Text(IntegrationValidation.defaultOperatorCredentialName))
-                    }
+                    TextField("Display name", text: $draft.displayName)
+                    TextField("Default region", text: $draft.defaultRegion, prompt: Text("us-east-1"))
                 }
             }
             if !errors.isEmpty {
@@ -583,29 +573,15 @@ struct IntegrationEditorView: View {
             .padding(.top, 8)
         }
         .padding(16)
-        .frame(width: 520, height: 460)
-    }
-
-    private var sessionBinding: Binding<String> {
-        Binding(get: { draft.ssoSessionName ?? "" }, set: { draft.ssoSessionName = $0.isEmpty ? nil : $0 })
-    }
-
-    /// The sso-session default shown as a placeholder: the slug of the display name (`slug` never
-    /// returns "", so there is no empty-string fallback).
-    private var sessionPlaceholder: String {
-        ManagedProfileGenerator.slug(accountName: draft.displayName, role: "")
-    }
-
-    private func tierBinding(_ keyPath: WritableKeyPath<Integration, CredentialTierConfig>) -> Binding<String> {
-        Binding(get: { draft[keyPath: keyPath].credentialName ?? "" }, set: { draft[keyPath: keyPath].credentialName = $0.isEmpty ? nil : $0 })
+        .frame(width: 520, height: 200)
     }
 
     private func save() {
-        // fill any blank editable default (default region, sso-session, tier names) here,
+        // fill any blank editable default (tier names) here,
         // then validate the completed draft.
         draft = IntegrationValidation.applyDefaults(draft)
         errors = IntegrationValidation.validate(draft)
-        guard errors.isEmpty else { showAdvanced = true; return }
+        guard errors.isEmpty else { return }
         onSave(draft)
         dismiss()
     }

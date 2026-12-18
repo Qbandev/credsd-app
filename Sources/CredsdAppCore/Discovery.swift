@@ -16,42 +16,22 @@ public struct DiscoveredAccount: Sendable, Equatable, Identifiable {
     }
 }
 
-/// The result of a discovery: the accounts found plus any non-fatal warnings to show the user.
-/// A warning (e.g. the portal Logout API failed) does not fail the Refresh roles; it is surfaced in the
-/// Refresh roles sheet and CLI so a token that could not be invalidated server-side is never hidden.
-public struct DiscoveryResult: Sendable, Equatable {
-    public let accounts: [DiscoveredAccount]
-    public let warnings: [String]
-    public init(accounts: [DiscoveredAccount], warnings: [String] = []) {
-        self.accounts = accounts
-        self.warnings = warnings
-    }
-}
-
 public enum DiscoveryError: Error, Equatable, CustomStringConvertible {
-    case notSupported(String)
-    case toolNotFound(String)
-    case commandFailed(String)
-    case invalidOutput(String)
-    case noAccessToken(String)
-    /// The user cancelled Refresh roles. Nothing is written to ~/.aws/config. `signedOutSession` is
-    /// true only when credsd-app itself logged in this run (and so its token cleanup ended the SSO
-    /// session on cancel); false when it reused an existing session, which is left as it was.
-    case cancelled(signedOutSession: Bool)
+    /// No tier is signed in, so there is nothing to list. Discovery never signs in. `tiers` are the
+    /// configured tiers that answered "no sign-in".
+    case signInRequired(tiers: [CredentialTier])
+    /// The user cancelled Update account list. Nothing is written to ~/.aws/config.
+    case cancelled
 
     public var description: String {
         switch self {
-        case .notSupported(let m): return m
-        case .toolNotFound(let m): return m
-        case .commandFailed(let m): return AccountMasker.maskTwelveDigitIDs(in: m)
-        case .invalidOutput(let m): return AccountMasker.maskTwelveDigitIDs(in: m)
-        case .noAccessToken(let m): return m
+        case .signInRequired(let tiers): return UIText.Review.signInFirst(tierNames: tiers.map(\.displayName))
         case .cancelled: return "Update account list was cancelled."
         }
     }
 }
 
-/// Knobs and callbacks for a discovery run: how many account-role reads may
+/// Knobs and callbacks for a discovery run: how many role reads may
 /// be in flight at once, a progress callback (`completed` of `total` accounts), and a cancellation
 /// check polled between and within reads. All default to a sensible no-op so callers that do not
 /// need progress or cancellation stay simple.
@@ -63,7 +43,7 @@ public struct DiscoveryControl: Sendable {
     public let onProgress: @Sendable (_ completed: Int, _ total: Int) -> Void
     public let isCancelled: @Sendable () -> Bool
 
-    public init(maxConcurrentRoleRequests: Int = 8,
+    public init(maxConcurrentRoleRequests: Int = 2,
                 onProgress: @escaping @Sendable (_ completed: Int, _ total: Int) -> Void = { _, _ in },
                 isCancelled: @escaping @Sendable () -> Bool = { false }) {
         self.maxConcurrentRoleRequests = max(1, maxConcurrentRoleRequests)
@@ -72,21 +52,8 @@ public struct DiscoveryControl: Sendable {
     }
 }
 
-/// Discovers accounts and their roles for an integration. The app triggers this only on an explicit
-/// user action. This protocol is one of two deliberate seams kept for alternative implementations:
-/// creds 0.3.0 exposes no account/role discovery (`creds list` returns only name, kind and status),
-/// so the AWS IAM Identity Center path is the only implementation today, but a native creds
-/// implementation can be slotted in behind this protocol when creds adds discovery.
-/// Ref: https://github.com/aws/credential-daemon/blob/v0.3.0/docs/reference/commands.md
+/// Lists the accounts and roles one signed-in credential holds. The app triggers this only on an
+/// explicit user action, and it never signs in. The seam lets tests stand in for the credsd socket.
 public protocol AccountDiscovery: Sendable {
-    var sourceName: String { get }
-    func isAvailable(config: AppConfig) -> Bool
-    func discoverAccounts(integration: Integration, control: DiscoveryControl) throws -> DiscoveryResult
-}
-
-public extension AccountDiscovery {
-    /// Convenience for callers that need neither progress nor cancellation.
-    func discoverAccounts(integration: Integration) throws -> DiscoveryResult {
-        try discoverAccounts(integration: integration, control: DiscoveryControl())
-    }
+    func discoverAccounts(credential: String, control: DiscoveryControl) throws -> [DiscoveredAccount]
 }

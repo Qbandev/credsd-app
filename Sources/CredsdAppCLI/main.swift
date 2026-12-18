@@ -35,22 +35,6 @@ func emitError(_ text: String) {
     FileHandle.standardError.write(Data((AccountMasker.maskTwelveDigitIDs(in: text) + "\n").utf8))
 }
 
-/// The `admin` group's members other than the current user (multi-admin warning). A Homebrew
-/// prefix is only as trustworthy as the set of people who can write it; when others are in `admin`,
-/// `doctor` warns. Returns an empty list when there is no `admin` group (e.g. on Linux).
-func adminGroupMembersOtherThanCurrentUser() -> [String] {
-    guard let group = getgrnam("admin") else { return [] }
-    var members: [String] = []
-    var cursor = group.pointee.gr_mem
-    while let entry = cursor?.pointee {
-        members.append(String(cString: entry))
-        cursor = cursor?.advanced(by: 1)
-    }
-    let currentUser = getpwuid(getuid()).map { String(cString: $0.pointee.pw_name) }
-    // exclude the current user AND root (always in admin on macOS, not a human co-admin).
-    return AdminGroup.otherMembers(members, currentUser: currentUser)
-}
-
 func doctor() throws {
     // A one-shot CLI, so resolve the login-shell PATH synchronously here (never on an app's main
     // actor) before building the context, which then reads it from the cache.
@@ -80,34 +64,6 @@ func doctor() throws {
     }
     emit("")
 
-    // the AWS CLI section — list every candidate checked (source, path, resolved target, picked
-    // or the exact rejection reason), run `aws --version` for the picked one, and warn when the admin
-    // group has members other than you (Homebrew gives no security guarantees if others can write its
-    // prefix). Refresh roles uses the AWS CLI for IAM Identity Center discovery, so a shadowed or
-    // rejected aws is as important to diagnose as a missing creds.
-    emit("AWS CLI path: \(context.awsPath ?? "none (no safe aws binary found)")")
-    let awsVersion = context.awsPath.flatMap { AwsCliVersion.read(awsPath: $0, runner: SystemCommandRunner()) }
-    if context.awsPath != nil {
-        emit("AWS CLI version: \(awsVersion ?? "unknown (aws did not respond)")")
-    }
-    emit("AWS CLI locations checked (in order):")
-    let awsLookup = context.awsLookup
-    for (index, candidate) in awsLookup.candidates.enumerated() {
-        let mark: String
-        if index == awsLookup.pickedIndex { mark = "-> picked\(candidate.resolvedPath.map { $0 == candidate.path ? "" : " (resolves to \($0))" } ?? "")" }
-        else if candidate.acceptable { mark = "   ok (unused)" }
-        else { mark = "   rejected: \(candidate.rejection?.reason ?? "not found or unsafe")" }
-        emit("  [\(candidate.source.label)] \(candidate.path) \(mark)")
-    }
-    if context.awsPath == nil {
-        emitError("No safe AWS CLI found in any location above. Install the AWS CLI, or set \"awsBinaryPath\" to its full path in \(context.configURL.path).")
-    }
-    let otherAdmins = adminGroupMembersOtherThanCurrentUser()
-    if !otherAdmins.isEmpty {
-        emitError("[warn] the admin group has other members (\(otherAdmins.joined(separator: ", "))). Homebrew gives no security guarantees when others can write its prefix; prefer the official AWS CLI pkg or set \"awsBinaryPath\" to a path only you can modify.")
-    }
-    emit("")
-
     // show the opt-in file-log state and where it writes, then the exact Unified Logging commands
     // to read events. Nothing showed in `log show` before because the default log type is not
     // persisted; events are now logged at `notice`, which Apple keeps on disk.
@@ -134,7 +90,7 @@ func doctor() throws {
     emit("")
 
     let report = Preflight.run(config: context.config, health: context.backend.health(),
-                               credsVersionOutput: credsVersion, awsVersionOutput: awsVersion)
+                               credsVersionOutput: credsVersion)
     for item in report.items {
         emit("[\(item.passed ? "ok  " : "FAIL")] \(item.title): \(item.detail)")
     }

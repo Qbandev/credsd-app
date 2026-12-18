@@ -5,36 +5,10 @@ final class DiscoveryParsingTests: XCTestCase {
     private func integration() -> Integration {
         Integration(
             displayName: "Org",
-            startURL: "https://example.awsapps.com/start",
-            ssoRegion: "us-east-1",
             defaultRegion: "us-east-2",
             readOnlyTier: CredentialTierConfig(credentialName: "agent"),
             operatorTier: CredentialTierConfig(credentialName: "operator")
         )
-    }
-
-    func testParseAccounts() throws {
-        let json = """
-        {"accountList":[
-          {"accountId":"123456789012","accountName":"Alpha","emailAddress":"a@example.com"},
-          {"accountId":"210987654321","accountName":"Beta"}
-        ]}
-        """
-        let accounts = try SsoOutputParser.parseAccounts(json)
-        XCTAssertEqual(accounts.map(\.accountName), ["Alpha", "Beta"])
-        XCTAssertEqual(accounts.first?.accountID, "123456789012")
-    }
-
-    func testParseRoleNames() throws {
-        let json = """
-        {"roleList":[{"roleName":"Admin","accountId":"1"},{"roleName":"ReadOnly","accountId":"1"}]}
-        """
-        XCTAssertEqual(try SsoOutputParser.parseRoleNames(json), ["Admin", "ReadOnly"])
-    }
-
-    func testParseInvalidThrows() {
-        XCTAssertThrowsError(try SsoOutputParser.parseAccounts("not json"))
-        XCTAssertThrowsError(try SsoOutputParser.parseRoleNames("{}"))
     }
 
     func testProfileSlugIsInjectionSafe() {

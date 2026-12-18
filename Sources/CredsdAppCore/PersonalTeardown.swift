@@ -3,9 +3,9 @@ import Foundation
 /// Pure rules for signing the Personal (operator) credential out of credsd. The app-target runner
 /// (`AppModelTeardown`) applies them; keeping them here makes them testable without SwiftUI.
 public enum PersonalTeardown {
-    /// How long quit and power-off wait for `creds logout` before giving up (the runner then spends up
-    /// to its 2 s drain timeout, so the main thread can block about 7 s). The launch-time sign-out is
-    /// the backstop for a logout that did not finish in time.
+    /// How long quit and power-off wait for the daemon's `credential/logout` answer before giving up,
+    /// so the main thread blocks at most this long. The launch-time sign-out is the backstop for a
+    /// logout that did not finish in time.
     public static let exitCap: TimeInterval = 5
 
     /// Power-off and quit fire back to back, so the exit teardown runs once inside this window. A
@@ -25,7 +25,8 @@ public enum PersonalTeardown {
         previous == .operator && next == .readOnly
     }
 
-    /// How long one background `creds logout` may run before it counts as failed and is retried.
+    /// How long one background `credential/logout` call may wait for the daemon before it counts as failed
+    /// and is retried.
     public static let backgroundLogoutTimeout: TimeInterval = 45
 
     /// The credentials one sign-out run covers, the current Personal credential first: everything still

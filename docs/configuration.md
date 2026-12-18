@@ -1,19 +1,27 @@
 # Requirements and configuration
 
-The deep reference for what credsd-app needs installed, where it looks for the `creds` and `aws`
-binaries, and the `config.json` file. The main [`README.md`](https://github.com/Qbandev/credsd-app#readme) links here.
+The deep reference for what credsd-app needs installed, where it looks for the `creds`
+binary, and the `config.json` file. The main [`README.md`](https://github.com/Qbandev/credsd-app#readme) links here.
 
 ## Requirements
 
 - macOS 14 or later.
-- credsd **0.3.x (pre-release)** — credsd-app targets the v0.3.0 output shapes (`creds list --format
-  json`, boundary output, `credentials.toml` layout), and `doctor` fails clearly on any other
-  version.
-- For **Update account list** only: the official AWS CLI v2.9.0 or later (the first release with `sso-session` support) and an `sso-session` block in `~/.aws/config`.
+- credsd **0.4.x (pre-release)** — credsd-app targets the v0.4.0 output shapes (`creds list --format
+  json`, boundary output, `credentials.toml` layout) and its local socket API, and `doctor` fails
+  clearly on any other version. credsd-app no longer needs the AWS CLI.
+
+## How credsd-app reaches the daemon
+
+**Update account list** and sign-out talk to the credsd daemon over its Unix socket (line-delimited
+JSON-RPC: `credential/accounts`, `credential/roles`, `credential/logout`), not through `creds`. The
+socket is the same one the `creds` client reaches: `~/Library/Application Support/credsd/credsd.sock`
+when that path is a socket, otherwise `/var/run/credsd/credsd.sock`. credsd-app does not pass
+`CREDSD_SOCKET` or the data-dir overrides to `creds`, and its own client ignores them too, so both
+always reach the same daemon.
 
 ## Where credsd-app looks for `creds`
 
-credsd-app finds the `creds` client in the locations the upstream v0.3.0 install documents, in this
+credsd-app finds the `creds` client in the locations the upstream v0.4.0 install documents, in this
 order, and uses the first one that is a regular, executable file (symlinks are followed) owned by
 you or root and not world-writable, under directories that are likewise not world-writable and
 group-writable only when root-owned with the `admin` group (gid 80) — the same ancestor rule credsd's
@@ -22,7 +30,7 @@ own installer applies:
 1. the **`credsBinaryPath` you set** in `config.json` (there is no Settings field for it — edit the
    file). It must be an **absolute path**; a relative value is ignored;
 2. a directory on the **PATH a login shell exposes** (so a Homebrew or custom install on your PATH is
-   found — credsd ships no Homebrew formula at v0.3.0, so this is the only way such an install is
+   found — credsd ships no Homebrew formula at v0.4.0, so this is the only way such an install is
    picked up);
 3. **`~/.local/bin/creds`** — the per-user ("Me only") pkg symlink;
 4. **`/usr/local/bin/creds`** — the all-users pkg symlink, and the macOS build-from-source install;
@@ -32,12 +40,10 @@ own installer applies:
 `credsd-app doctor` prints every location it checked and the one it picked, plus the reported `creds`
 version. If yours is elsewhere, set `credsBinaryPath` to its full (absolute) path in `config.json`
 (see [config.json](#configjson) below); there is no Settings field for it. (Locations are from the upstream
-install guide and pkg scripts at tag v0.3.0:
-[`docs/install.md`](https://github.com/aws/credential-daemon/blob/v0.3.0/docs/install.md),
-[`docs/getting-started.md`](https://github.com/aws/credential-daemon/blob/v0.3.0/docs/getting-started.md),
-and [`packaging/dist-scripts/postinstall`](https://github.com/aws/credential-daemon/blob/v0.3.0/packaging/dist-scripts/postinstall).
-There is no documented AWS-CLI-installs-credsd path in v0.3.0 — only a pre-announced, not-yet-shipped
-move of `aws sso login` into credsd — so credsd-app does not guess one.)
+install guide and pkg scripts at tag v0.4.0:
+[`docs/install.md`](https://github.com/aws/credential-daemon/blob/v0.4.0/docs/install.md),
+[`docs/getting-started.md`](https://github.com/aws/credential-daemon/blob/v0.4.0/docs/getting-started.md),
+and [`packaging/dist-scripts/postinstall`](https://github.com/aws/credential-daemon/blob/v0.4.0/packaging/dist-scripts/postinstall).)
 
 ## config.json
 
@@ -53,38 +59,7 @@ To point credsd-app at a `creds` client outside the searched locations, add a to
 for it — a relative value is ignored). The path still has to pass the safety checks above (regular
 executable owned by you or root, no world- or unsafe group-writable component) before it is used.
 
-## Where credsd-app looks for the AWS CLI
-
-The **AWS CLI** (used only by **Update account list**) is resolved with the **same rule as `creds` plus two
-narrow additions**, because the AWS CLI is commonly installed with Homebrew, which `creds`'s rule
-deliberately does not accept (credsd ships no Homebrew formula). It is searched in this order — the
-configured `awsBinaryPath`, then `/usr/local/bin`, `/opt/homebrew/bin`, `/usr/bin`, then the
-login-shell PATH — and works out of the box with the official AWS CLI pkg (`/usr/local/aws-cli`,
-root-owned, symlinked from `/usr/local/bin/aws`), Homebrew on Apple Silicon (`/opt/homebrew`), and
-Homebrew on Intel (`/usr/local`). The two additions over the `creds` rule are:
-
-- **Homebrew prefixes.** A group-writable ancestor directory is accepted — beyond the root-owned
-  `admin`-group case — only when it is owned by **you**, has group **admin**, is **not**
-  world-writable, sits inside a known Homebrew prefix (`/opt/homebrew`, or on Intel a Homebrew-managed
-  subdirectory of `/usr/local` such as `bin`, `Cellar`, `opt`, `lib`, …; `/usr/local` itself and its
-  parents must still pass the plain root rule), and that prefix is **really Homebrew** —
-  `<prefix>/bin/brew` exists and passes the same rule. A world-writable directory, a group-writable
-  directory with a non-`admin` group, and a group-writable directory owned by another user are **never**
-  accepted. These defaults match Homebrew's own ([default prefix](https://docs.brew.sh/Installation);
-  [default ownership/permissions and the `admin` group](https://docs.brew.sh/FAQ#what-are-the-default-ownership-and-permissions-used-by-homebrew)).
-- **Script interpreters.** Homebrew's `awscli` installs `aws` as a Python **script**. If the resolved
-  target is a script, its `#!` interpreter must be an **absolute** path (never an `/usr/bin/env`-style
-  shebang, which defers to an unvetted PATH) and must itself pass the AWS CLI rule. Homebrew's `aws`
-  uses an absolute Homebrew `python` path, so it passes.
-
-The `creds` rule is unchanged — it mirrors upstream credsd's installer exactly
-([`docs/install.md`](https://github.com/aws/credential-daemon/blob/v0.3.0/docs/install.md),
-`crates/credsd-daemon/src/install.rs` `ancestor_trusted`) — and still rejects a Homebrew chain. The
-AWS CLI can be pinned with a top-level `"awsBinaryPath"` key — an **absolute** path (a relative value
-is ignored) that passes the AWS CLI rule. `credsd-app doctor` prints an **AWS CLI** section listing
-every candidate it checked (source, path, resolved target, and picked or the exact rejection reason),
-runs `aws --version` for the picked one, and warns when the `admin` group has members other than you
-(Homebrew makes no security promise when others can write its prefix). If no safe `aws` is found,
-Update account list stops with a message naming which candidates were rejected and why, pointing to
-`credsd-app doctor` and this `config.json` path; the AWS CLI is not needed for day-to-day sign-in.
-(AWS CLI macOS install: [AWS Docs](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html#install-macos).)
+An older `config.json` keeps working: its `startURL`, `ssoSessionName` and `awsBinaryPath` keys are
+ignored, a stored `ssoRegion` fills an empty `defaultRegion`, and the old keys are gone the next time
+the app saves. **Downgrading** to a build from before this change after that loses the integration,
+because those builds reject an integration with no start URL and SSO region; set it up again.

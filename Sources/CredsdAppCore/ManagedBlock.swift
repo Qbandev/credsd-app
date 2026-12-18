@@ -90,14 +90,15 @@ public enum ManagedConfigBlock {
         }
     }
 
-    /// Builds the full managed block (markers + generated profiles) for discovered accounts. For
-    /// each (account, role) it writes up to two profiles — one per configured tier (read-only and
-    /// operator) — so each role row in the UI can offer Agent and/or Personal. A profile is skipped
+    /// Builds the full managed block (markers + generated profiles) for the accounts each signed-in
+    /// tier listed with its own credential. For each (account, role) it writes one profile per tier
+    /// that listed it (read-only and operator), so each role row in the UI can offer Agent and/or
+    /// Personal. A tier that was not listed contributes nothing. A profile is skipped
     /// and reported when a value is invalid, when its (credential, account, role) is already
     /// configured, or when its profile name would duplicate a section the user has outside the
     /// markers (which AWS tooling would reject).
     public static func render(
-        accounts: [DiscoveredAccount],
+        accountsByTier: [CredentialTier: [DiscoveredAccount]],
         integration: Integration,
         credsGetPath: String,
         reservedSectionNames: Set<String> = [],
@@ -118,42 +119,51 @@ public enum ManagedConfigBlock {
                 name: profile.name, tier: profile.tier, accountID: profile.accountID, accountName: accountName,
                 role: profile.role, region: profile.region, disposition: disposition))
         }
-        for account in accounts.sorted(by: { $0.accountName < $1.accountName }) {
-            for role in account.roles.sorted() {
-                let generated: [ManagedProfileGenerator.GeneratedProfile]
-                do {
-                    generated = try ManagedProfileGenerator.profiles(
-                        accountID: account.accountID, accountName: account.accountName, role: role,
-                        integration: integration, credsGetPath: credsGetPath, usedNames: &usedNames)
-                } catch {
-                    skipped.append("\(account.accountName) / \(role)")
-                    continue
+        // one entry per (account, role), with the tiers whose own listing held it.
+        struct Pair: Hashable { let accountID: String; let accountName: String; let role: String }
+        var tiersByPair: [Pair: Set<CredentialTier>] = [:]
+        for (tier, accounts) in accountsByTier {
+            for account in accounts {
+                for role in account.roles {
+                    tiersByPair[Pair(accountID: account.accountID, accountName: account.accountName, role: role), default: []].insert(tier)
                 }
-                for profile in generated {
-                    // a pair creds would refuse (ROLE_NOT_ALLOWED), or one whose allow-list is
-                    // unknown, is never written; each is counted so the preview can explain why.
-                    if let allowList {
-                        switch allowList.decision(credential: profile.credential, accountID: profile.accountID, role: profile.role) {
-                        case .allowed: break
-                        case .notAllowed: notAllowedCount += 1; plan(profile, account.accountName, .notAllowed); continue
-                        case .unknown: unknownAllowListCount += 1; plan(profile, account.accountName, .unknownAllowList); continue
-                        }
+            }
+        }
+        for pair in tiersByPair.keys.sorted(by: { ($0.accountName, $0.role, $0.accountID) < ($1.accountName, $1.role, $1.accountID) }) {
+            let generated: [ManagedProfileGenerator.GeneratedProfile]
+            do {
+                generated = try ManagedProfileGenerator.profiles(
+                    accountID: pair.accountID, accountName: pair.accountName, role: pair.role,
+                    integration: integration, credsGetPath: credsGetPath,
+                    tiers: tiersByPair[pair] ?? [], usedNames: &usedNames)
+            } catch {
+                skipped.append("\(pair.accountName) / \(pair.role)")
+                continue
+            }
+            for profile in generated {
+                // a pair creds would refuse (ROLE_NOT_ALLOWED), or one whose allow-list is
+                // unknown, is never written; each is counted so the preview can explain why.
+                if let allowList {
+                    switch allowList.decision(credential: profile.credential, accountID: profile.accountID, role: profile.role) {
+                    case .allowed: break
+                    case .notAllowed: notAllowedCount += 1; plan(profile, pair.accountName, .notAllowed); continue
+                    case .unknown: unknownAllowListCount += 1; plan(profile, pair.accountName, .unknownAllowList); continue
                     }
-                    let pairKey = ManagedConfigBlock.pairKey(credential: profile.credential, accountID: profile.accountID, role: profile.role)
-                    if existingPairs.contains(pairKey) {
-                        skipped.append("\(account.accountName) / \(role) (\(profile.tier.displayName) already configured)")
-                        plan(profile, account.accountName, .alreadyConfigured)
-                    } else if reservedSectionNames.contains("profile \(profile.name)") {
-                        skipped.append("\(account.accountName) / \(role) (\(profile.name) already exists)")
-                        plan(profile, account.accountName, .nameCollision)
-                    } else {
-                        // a profile already in credsd-app's own block that is still discovered is
-                        // re-rendered and marked .alreadyManaged (not .new), so the review treats it as
-                        // "already set up" and the keep-set always keeps it — unticking never deletes it.
-                        sections.append(profile.text)
-                        plan(profile, account.accountName,
-                             previouslyManagedNames.contains(profile.name) ? .alreadyManaged : .new)
-                    }
+                }
+                let pairKey = ManagedConfigBlock.pairKey(credential: profile.credential, accountID: profile.accountID, role: profile.role)
+                if existingPairs.contains(pairKey) {
+                    skipped.append("\(pair.accountName) / \(pair.role) (\(profile.tier.displayName) already configured)")
+                    plan(profile, pair.accountName, .alreadyConfigured)
+                } else if reservedSectionNames.contains("profile \(profile.name)") {
+                    skipped.append("\(pair.accountName) / \(pair.role) (\(profile.name) already exists)")
+                    plan(profile, pair.accountName, .nameCollision)
+                } else {
+                    // a profile already in credsd-app's own block that is still discovered is
+                    // re-rendered and marked .alreadyManaged (not .new), so the review treats it as
+                    // "already set up" and the keep-set always keeps it — unticking never deletes it.
+                    sections.append(profile.text)
+                    plan(profile, pair.accountName,
+                         previouslyManagedNames.contains(profile.name) ? .alreadyManaged : .new)
                 }
             }
         }
@@ -165,21 +175,29 @@ public enum ManagedConfigBlock {
                         plannedProfiles: plannedProfiles)
     }
 
-    /// A managed `[sso-session <name>]` block, so first run can create the sso-session that Refresh roles
-    /// needs without the user hand-editing ~/.aws/config. credsd-app owns only this marked block.
-    /// Ref: https://docs.aws.amazon.com/cli/latest/userguide/sso-configure-profile-token.html
-    public static func ssoSessionBlockID(sessionName: String) -> String { "sso-session-\(sessionName)" }
-
-    public static func renderSsoSession(sessionName: String, startURL: String, ssoRegion: String) -> String {
-        let id = ssoSessionBlockID(sessionName: sessionName)
-        return [
-            beginMarker(integrationID: id),
-            "[sso-session \(sessionName)]",
-            "sso_start_url = \(startURL)",
-            "sso_region = \(ssoRegion)",
-            "sso_registration_scopes = sso:account:access",
-            endMarker(integrationID: id),
-        ].joined(separator: "\n")
+    /// Earlier versions wrote a separate `sso-session-<name>` marked block holding an
+    /// `[sso-session <name>]` section for the AWS CLI sign-in that discovery used. Discovery now asks
+    /// credsd, so those blocks are dead weight: returns `config` without them, or nil when there is
+    /// nothing to remove. A block is kept when a profile outside it still points at its session
+    /// (`sso_session = <name>`), since removing it would break that hand-written profile. Hand-written
+    /// `[sso-session]` sections carry no credsd-app markers and are never touched.
+    public static func removingLegacySsoSessionBlocks(from config: String) -> String? {
+        let affixes = beginMarker(integrationID: "\u{1}").components(separatedBy: "\u{1}")
+        let idPrefix = affixes[0] + "sso-session-"
+        var result = config
+        for line in config.components(separatedBy: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard trimmed.hasPrefix(idPrefix), trimmed.hasSuffix(affixes[1]) else { continue }
+            let id = String(trimmed.dropFirst(affixes[0].count).dropLast(affixes[1].count))
+            let session = String(id.dropFirst("sso-session-".count))
+            let withoutBlock = removeManagedBlock(integrationID: id, from: result)
+            let referenced = withoutBlock.components(separatedBy: "\n").contains { raw in
+                let line = INILine.keyValue(raw)
+                return line?.key == "sso_session" && line?.value == session
+            }
+            if !referenced { result = withoutBlock }
+        }
+        return result == config ? nil : result
     }
 
     /// Removes the marked block for `integrationID` (begin marker … end marker, inclusive), leaving
@@ -208,16 +226,10 @@ public enum ManagedConfigBlock {
     }
 
     /// M-E: the section names credsd-app must not emit for this integration — every section anywhere
-    /// EXCEPT inside this integration's own managed block (so other credsd-app blocks, the sso-session
-    /// block and orphan blocks are all reserved), which stops a re-refresh producing a duplicate.
+    /// EXCEPT inside this integration's own managed block (so other credsd-app blocks and orphan
+    /// blocks are all reserved), which stops a re-refresh producing a duplicate.
     public static func reservedSectionNames(excludingIntegrationID integrationID: String, in config: String) -> Set<String> {
         allSectionNames(in: removeManagedBlock(integrationID: integrationID, from: config))
-    }
-
-    /// Whether a `[sso-session <name>]` section exists anywhere in `config` (M-D: Edit creates one
-    /// only when it is missing).
-    public static func containsSsoSession(sessionName: String, in config: String) -> Bool {
-        allSectionNames(in: config).contains("sso-session \(sessionName)")
     }
 
     /// The profile NAMES credsd-app owns: those declared INSIDE any credsd-app managed block,
@@ -293,7 +305,7 @@ public enum ManagedConfigBlock {
 
     /// (review-window checkboxes): returns `config` with every `[profile X]` section INSIDE this
     /// integration's managed block whose profile name is NOT in `keepProfileNames` removed, leaving
-    /// the markers, the `[sso-session]` section, any managed `[default]`, and every line outside the
+    /// the markers, any managed `[default]`, and every line outside the
     /// block untouched. Lets the review window write only the NEW profiles the user ticked without
     /// re-discovering or re-rendering. Profile names are unique, so dropping by name is unambiguous.
     public static func keepingManagedProfiles(in config: String, integrationID: String,
@@ -310,7 +322,7 @@ public enum ManagedConfigBlock {
         for raw in lines[(beginIndex + 1)..<endIndex] {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if let section = INIHeader.sectionName(from: line) {
-                // Keep the sso-session block and a managed [default]; drop only an unticked [profile X].
+                // Keep a managed [default]; drop only an unticked [profile X].
                 dropping = section.hasPrefix("profile ")
                     && !keepProfileNames.contains(AWSConfigParser.profileName(fromSection: section))
             }
@@ -415,7 +427,7 @@ public enum ManagedProfileGenerator {
         public let text: String
     }
 
-    /// The profiles for a single account/role pair: one per configured tier (read-only, operator).
+    /// The profiles for a single account/role pair: one per configured tier in `tiers` (read-only, operator).
     /// The read-only profile name gets a `-ro` suffix. Validates the account id, role and credential
     /// names before rendering, dedupes names against `usedNames`, and throws on any invalid value so
     /// the caller can skip and report it. The `credential_process` line always comes from the one
@@ -426,6 +438,7 @@ public enum ManagedProfileGenerator {
         role: String,
         integration: Integration,
         credsGetPath: String,
+        tiers: Set<CredentialTier> = Set(CredentialTier.allCases),
         usedNames: inout Set<String>
     ) throws -> [GeneratedProfile] {
         try ConfigValueValidator.validateAccountID(accountID)
@@ -433,12 +446,12 @@ public enum ManagedProfileGenerator {
         let base = slug(accountName: accountName, role: role)
         var result: [GeneratedProfile] = []
         // Operator first (the primary profile keeps the plain slug), then read-only with `-ro`.
-        if let op = integration.operatorTier.resolvedName {
+        if tiers.contains(.operator), let op = integration.operatorTier.resolvedName {
             result.append(try make(tier: .operator, credential: op, base: base, suffix: nil,
                                     accountID: accountID, role: role, integration: integration,
                                     credsGetPath: credsGetPath, usedNames: &usedNames))
         }
-        if let ro = integration.readOnlyTier.resolvedName {
+        if tiers.contains(.readOnly), let ro = integration.readOnlyTier.resolvedName {
             result.append(try make(tier: .readOnly, credential: ro, base: base, suffix: "ro",
                                     accountID: accountID, role: role, integration: integration,
                                     credsGetPath: credsGetPath, usedNames: &usedNames))

@@ -1,13 +1,24 @@
 import XCTest
 @testable import CredsdAppCore
 
+extension ManagedConfigBlock {
+    /// Test shorthand: both tiers listed the same accounts, the common case.
+    static func render(
+        accounts: [DiscoveredAccount], integration: Integration, credsGetPath: String,
+        reservedSectionNames: Set<String> = [], existingPairs: Set<String> = [],
+        allowList: CredsAllowList? = nil, previouslyManagedNames: Set<String> = []
+    ) -> Rendered {
+        render(accountsByTier: [.readOnly: accounts, .operator: accounts], integration: integration,
+               credsGetPath: credsGetPath, reservedSectionNames: reservedSectionNames,
+               existingPairs: existingPairs, allowList: allowList, previouslyManagedNames: previouslyManagedNames)
+    }
+}
+
 final class ManagedConfigBlockTests: XCTestCase {
     private func integration() -> Integration {
         Integration(
             id: "int-1",
             displayName: "Test",
-            startURL: "https://example.awsapps.com/start",
-            ssoRegion: "us-east-1",
             defaultRegion: "us-east-2",
             readOnlyTier: CredentialTierConfig(credentialName: "agent"),
             operatorTier: CredentialTierConfig(credentialName: "operator")
@@ -111,7 +122,7 @@ final class ManagedConfigBlockTests: XCTestCase {
 
     func testAssertNoSectionConflictThrowsOnDuplicateSsoSession() {
         let existing = "[sso-session corp]\nsso_region = us-east-1\n"
-        let block = ManagedConfigBlock.renderSsoSession(sessionName: "corp", startURL: "https://example.awsapps.com/start", ssoRegion: "us-east-1")
+        let block = "[sso-session corp]\nsso_region = us-east-1\n"
         XCTAssertThrowsError(try ManagedConfigBlock.assertNoSectionConflict(newBlock: block, existingConfig: existing)) {
             XCTAssertEqual($0 as? ManagedBlockError, .sectionConflict(["sso-session corp"]))
         }
@@ -166,39 +177,70 @@ final class ManagedConfigBlockTests: XCTestCase {
         XCTAssertEqual(profiles.first { $0.tier == .readOnly }?.name, "alpha-ro-ro")
     }
 
-    // M-D: Edit creates an sso-session block only when one does not already exist.
-    func testContainsSsoSessionDetectsExistingBlock() {
-        let config = "[sso-session corp]\nsso_region = us-east-1\n"
-        XCTAssertTrue(ManagedConfigBlock.containsSsoSession(sessionName: "corp", in: config))
-        XCTAssertFalse(ManagedConfigBlock.containsSsoSession(sessionName: "other", in: config))
-    }
-
-    // RemovalPlan removes BOTH this integration's profile block and its sso-session block, while the
-    // outer hand-written lines stay byte-identical. With no blocks present, hasBlocks is false.
-    func testRemovalPlanRemovesBothBlocksAndKeepsOuterLinesByteIdentical() {
+    // RemovalPlan removes this integration's profile block and leaves the outer hand-written lines
+    // byte-identical. With no blocks present, hasBlocks is false.
+    func testRemovalPlanRemovesTheBlockAndKeepsOuterLinesByteIdentical() {
         let integration = Integration(
-            id: "int-1", displayName: "Test", startURL: "https://example.awsapps.com/start",
-            ssoRegion: "us-east-1", defaultRegion: "us-east-2", ssoSessionName: "corp",
+            id: "int-1", displayName: "Test", defaultRegion: "us-east-2",
             readOnlyTier: CredentialTierConfig(credentialName: "agent"),
             operatorTier: CredentialTierConfig(credentialName: "operator"))
         let outer = "[profile keep-me]\nregion = eu-west-1\n"
-        let sessionBlock = try! ManagedConfigBlock.merge(
-            existingConfig: outer,
-            newBlock: ManagedConfigBlock.renderSsoSession(sessionName: "corp", startURL: integration.startURL, ssoRegion: "us-east-1"),
-            integrationID: ManagedConfigBlock.ssoSessionBlockID(sessionName: "corp"))
-        let profileBlock = render(accounts, integration)
         let config = try! ManagedConfigBlock.merge(
-            existingConfig: sessionBlock, newBlock: profileBlock, integrationID: "int-1")
+            existingConfig: outer, newBlock: render(accounts, integration), integrationID: "int-1")
 
         let plan = RemovalPlan.make(configText: config, integration: integration)
         XCTAssertTrue(plan.hasBlocks)
-        // Removing both managed blocks restores the outer hand-written lines byte-for-byte.
-        XCTAssertEqual(plan.newConfig, outer, "removing both blocks leaves the outer lines byte-identical")
+        XCTAssertEqual(plan.newConfig, outer, "removing the block leaves the outer lines byte-identical")
 
         let empty = RemovalPlan.make(configText: outer, integration: integration)
         XCTAssertFalse(empty.hasBlocks)
         XCTAssertEqual(empty.newConfig, outer, "with no blocks the config is untouched")
         XCTAssertTrue(empty.maskedDiff.contains("No credsd-app blocks to delete"))
+    }
+
+    // The launch migration removes the `sso-session-*` block earlier versions wrote, and only that.
+    private func legacySessionBlock(_ name: String) -> String {
+        [ManagedConfigBlock.beginMarker(integrationID: "sso-session-\(name)"),
+         "[sso-session \(name)]",
+         "sso_start_url = https://example.awsapps.com/start",
+         "sso_region = us-east-1",
+         ManagedConfigBlock.endMarker(integrationID: "sso-session-\(name)")].joined(separator: "\n")
+    }
+
+    func testLegacySsoSessionBlockIsRemovedAndOtherLinesAreKept() {
+        let outer = "[profile keep-me]\nregion = eu-west-1\n"
+        let config = outer + "\n" + legacySessionBlock("corp") + "\n"
+        let cleaned = ManagedConfigBlock.removingLegacySsoSessionBlocks(from: config)
+        XCTAssertNotNil(cleaned)
+        XCTAssertFalse(cleaned?.contains("sso-session") ?? true)
+        XCTAssertTrue(cleaned?.hasPrefix(outer) ?? false, "the hand-written lines are untouched")
+    }
+
+    func testLegacySsoSessionBlockIsKeptWhileAProfileStillReferencesIt() {
+        for reference in ["sso_session = corp", "sso_session: corp", "SSO_SESSION=corp"] {
+            let config = "[profile hand]\n\(reference)\n\n" + legacySessionBlock("corp") + "\n"
+            XCTAssertNil(ManagedConfigBlock.removingLegacySsoSessionBlocks(from: config), reference)
+        }
+    }
+
+    func testLegacySsoSessionRemovalLeavesHandWrittenSessionsAndUnmarkedConfigAlone() {
+        XCTAssertNil(ManagedConfigBlock.removingLegacySsoSessionBlocks(from: "[sso-session corp]\nsso_region = us-east-1\n"),
+                     "an unmarked sso-session is the user's and is never touched")
+        XCTAssertNil(ManagedConfigBlock.removingLegacySsoSessionBlocks(from: "[profile a]\nregion = us-east-1\n"))
+        let integrationBlock = render(accounts, integration())
+        XCTAssertNil(ManagedConfigBlock.removingLegacySsoSessionBlocks(from: integrationBlock),
+                     "the integration's own block is not an sso-session block")
+    }
+
+    func testLegacySsoSessionBlockIsKeptWhileAProfileStillUsesIt() {
+        let config = legacySessionBlock("corp") + "\n\n[profile mine]\nsso_session = corp\nsso_account_id = 123456789012\n"
+        XCTAssertNil(ManagedConfigBlock.removingLegacySsoSessionBlocks(from: config),
+                     "removing it would break a profile that references the session")
+        let both = legacySessionBlock("corp") + "\n\n" + legacySessionBlock("old")
+            + "\n\n[profile mine]\nsso_session = corp\n"
+        let cleaned = ManagedConfigBlock.removingLegacySsoSessionBlocks(from: both)
+        XCTAssertTrue(cleaned?.contains("[sso-session corp]") ?? false)
+        XCTAssertFalse(cleaned?.contains("[sso-session old]") ?? true, "an unreferenced one is still removed")
     }
 
     // render emits only the pairs creds will serve, and counts the rest (ROLE_NOT_ALLOWED).
