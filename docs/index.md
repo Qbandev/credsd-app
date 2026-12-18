@@ -20,7 +20,7 @@ with Touch ID, and gives you the exact profile name to use in any terminal.
 ## Reference
 
 - [Security model](security.md): what the app touches, and what it never does.
-- [Configuration](configuration.md): requirements, where it finds `creds` and `aws`, and `config.json`.
+- [Configuration](configuration.md): requirements, where it finds `creds`, and `config.json`.
 - [Troubleshooting](troubleshooting.md): logs and common problems.
 - [Releasing](releasing.md): how releases are cut, for maintainers.
 

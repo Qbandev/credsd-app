@@ -1,7 +1,7 @@
 # Agent boundary (recommended)
 
-**In short:** the Agent tier is only as read-only as the boundary on its credsd credential. This repo
-ships one example boundary,
+**In short:** the Agent tier can do what its role allows, limited by the boundary on its credsd
+credential. This repo ships one example boundary,
 [`examples/agent-boundary-readonly.example.json`](https://github.com/Qbandev/credsd-app/blob/main/examples/agent-boundary-readonly.example.json).
 It is a starting point, not a policy for your organization. Review it against your own accounts and
 apply it yourself. The app calls the boundary **Policy** (Settings → Profiles → Policy). Until one
@@ -22,9 +22,10 @@ It is **not** an IAM *permissions boundary* (which is attached to an IAM user or
 **not** a session policy you pass yourself on an `AssumeRole` call — credsd attaches it for you. The
 role must itself allow `sts:GetScopedCredentials` or credsd refuses with `SCOPE_DENIED`. (Ref: the
 credsd boundary / scope-down docs at [aws/credential-daemon](https://github.com/aws/credential-daemon).)
-Giving the Agent credential a read-only scope-down policy is the recommended way to narrow "read-only
-access for AI agents and scripts" from a convention toward an enforced ceiling on the credential —
-but read the **Same-user limit** below for what it does and does not stop.
+Giving the Agent credential a scope-down policy, such as the read-only example below, is the
+recommended way to turn "access for AI agents and scripts, within its policy" into an enforced
+ceiling on the credential — but read the **Same-user limit** below for what it does and does not
+stop.
 
 "Read-only" here means **read-only for AWS control-plane APIs, and only within the scope-down
 policy**: the policy caps the AWS API actions the credential may call. It does **not** reach
@@ -62,9 +63,9 @@ credsd-app ships **no org-specific policy** and never sets a boundary on its own
 two ways, and both run `creds boundary set` under the hood:
 
 - **In the app.** **Settings → Profiles → Policy** has **Save template…** (writes the example policy
-  below so you can edit it), **Load policy JSON…** (checks the file locally, then applies it), and
-  **Remove…** (asks you to confirm first). Agent must be signed in, because creds checks the policy
-  with AWS using that session.
+  below so you can edit it), **Load policy JSON…** (checks the file locally, then applies it; it
+  reads **Replace…** once a policy is set), and **Remove…** (asks you to confirm first). Agent must
+  be signed in, because creds checks the policy with AWS using that session.
 - **With creds directly**, using credsd 0.4.x:
 
 ```bash
@@ -82,15 +83,21 @@ before you apply it:
 aws accessanalyzer validate-policy --policy-type IDENTITY_POLICY --policy-document file://<path-to-policy.json>
 ```
 
-In the panel, the Agent row is a **status indicator only** — it never gates a sign-in (both tiers
-always use Touch ID). After a Touch-ID-gated Agent sign-in the app **pins** the boundary digest
-`creds boundary show` reports. Before the first pin the row shows **"Boundary set"**; once a digest
-is pinned and still matches it shows **"Boundary confirmed"**. The row shows **amber "No boundary"**
-(with a *How to add a boundary* link) when creds reports none, and **amber "Boundary
-changed"** if the pinned digest later changes. A changed boundary is **not** re-pinned silently: the
-amber state clears only after you sign Agent in again, where the gate tells you the boundary changed
-and signing in accepts the new one. When the daemon is unreachable or no Agent credential is
-configured, the boundary is simply not applicable (never amber).
+The boundary status is shown in **Settings → Profiles → Policy**, as a status line only — it never
+gates a sign-in (both tiers always use Touch ID). After a Touch-ID-gated Agent sign-in the app
+**pins** the boundary digest `creds boundary show` reports. The line reads:
+
+- "Policy saved. Agent sessions are now limited by it." when a policy is set and matches the pin (or
+  none is pinned yet).
+- "Policy changed outside credsd-app. Review in Settings." when the digest no longer matches the pin.
+- "No policy yet. Agent can do everything its role allows." when creds reports none, and also when
+  the daemon is unreachable or no Agent credential is configured.
+- "Policy status unavailable" when `creds boundary show` fails.
+
+A changed boundary is **not** re-pinned silently. While it is changed, clicking an Agent row does not
+activate it, and the panel says to review the boundary in Settings first. The changed state clears
+only after you sign Agent in again, where the gate tells you the boundary changed and signing in
+accepts the new one.
 
 ## The example policy
 
@@ -166,7 +173,7 @@ process running as **you**: while you are signed in, any program under your user
 `creds get` for the Personal credential and obtain your full permissions, and `creds login` can be
 started by any such process (it can even be started by a `creds get` that needs a fresh session).
 credsd is **not a sandbox** and does not isolate one process from another of the same user — that is
-explicit in the upstream threat model (credsd v0.3.0). The Agent boundary and Touch ID raise the bar
+explicit in the upstream threat model (credsd v0.4.0). The Agent boundary and Touch ID raise the bar
 for a *click* in credsd-app; they do not stop other local code acting as you.
 
 credsd-app narrows the window for Personal: it signs Personal out of credsd when the time limit runs

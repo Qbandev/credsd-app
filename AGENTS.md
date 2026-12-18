@@ -12,8 +12,8 @@ It is organisation-agnostic: no org, account ID, SSO start URL, role, or profile
 ## Project layout
 
 - `Sources/CredsdAppCore/` — all logic: INI parsing/validation, the managed `[default]` block,
-  role-refresh, SSO discovery, config read/write, gates, UI strings. Pure and platform-neutral;
-  **builds and tests on Linux and macOS**.
+  role-refresh, account discovery over the credsd socket, config read/write, gates, UI strings. Pure
+  and platform-neutral; **builds and tests on Linux and macOS**.
 - `Sources/CredsdAppCLI/` — the `credsd-app` CLI (`doctor`). Thin; builds on Linux and macOS.
 - `Sources/CredsdAppApp/` — the SwiftUI menu-bar app (`CredsdAppApp`). **macOS only — does not build
   on Linux** (SwiftUI/AppKit). Holds `AppModel*`, the panel/settings views, and `ScreenSnapshots`.
@@ -54,9 +54,9 @@ It is organisation-agnostic: no org, account ID, SSO start URL, role, or profile
   `~/Applications` (or `/Applications` with `--system`) and opens it. `--skip-tests` builds without
   running tests (needed when XCTest is unavailable). On a Command-Line-Tools-only Mac the SDK is
   chosen by `scripts/sdk-select.sh`.
-- **Render the UI without launching (macOS only):** `./scripts/render-local.sh ./screens` renders
-  every screen (light + dark) via SwiftUI `ImageRenderer`; add `--docs` to also refresh the curated
-  light screenshots under `docs/screenshots/`.
+- **Render the UI without launching (macOS only):** `./scripts/render-local.sh "$TMPDIR/credsd-screens"`
+  renders every screen (light + dark) via SwiftUI `ImageRenderer` into a folder outside the repo; add
+  `--docs` to also refresh the curated light screenshots under `docs/screenshots/`.
 - **Headless renders:** native `Table`/`Toggle`/`Picker`/`Button` draw as opaque placeholders under
   `ImageRenderer`. New settings/controls that must appear in renders use the snapshot-safe styles
   (`PanelActionStyle`, `SettingsChoiceRow`, plain shapes) and branch on `PanelRenderMode.isSnapshot`.

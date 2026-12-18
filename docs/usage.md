@@ -5,8 +5,8 @@ How the app works day to day. For a one-minute overview, see the [README](https:
 ## The panel
 
 - **Menu-bar item** with small dots that show which tiers are signed in, and one compact panel: a
-  plain-words legend, **Activate all** and **Sign out** per tier, and a scrollable account list. It
-  fits 50+ accounts, and a search field appears past 10.
+  card per tier with a plain-words description and **Sign in** or **Sign out**, and a scrollable
+  account list. It fits 50+ accounts, and a search field appears once there is at least one profile.
 - **Flat account list.** Accounts are listed as the portal returns them, grouped by name. Click an
   account to expand its roles. Each role offers **Agent** (within its policy) and/or **Personal** (your own
   permissions), each showing the exact profile name after sign-in.
@@ -34,6 +34,8 @@ How the app works day to day. For a one-minute overview, see the [README](https:
   button in **Settings → Profiles**. It creates no AWS credentials and is not needed for daily use.
   The panel shows when it last ran.
 
+![The Update account list review window](screenshots/review-results-light.png)
+
 ![Personal profile active with its time limit](screenshots/panel-personal-timebox-light.png)
 
 ## The two tiers
@@ -44,8 +46,9 @@ How the app works day to day. For a one-minute overview, see the [README](https:
 | **Personal** (`operator`) | Your own permissions | Touch ID, plus typed `prd` for a production-marked account |
 
 Both tiers need Touch ID to sign in. The labels are *Agent* and *Personal*. The credsd credential
-names behind them are `agent` and `operator` by default, and you can change them. For each account
-and role, Update account list writes both profiles. Each profile uses:
+names behind them are `agent` and `operator` by default. You pick them in the first-run wizard, and
+Settings shows them but does not change them. For each account and role, Update account list writes
+both profiles. Each profile uses:
 
 ```
 credential_process = creds get --credential <tier> --account <id> --role <role> --format credential-process
@@ -69,7 +72,8 @@ Until an integration is set up, the panel shows a stepped wizard with **Back** a
 4. **Review.** **Save and find my accounts** saves the settings and, if you are signed in, runs the
    first Update account list. If not, use **Sign in** on the panel's Agent or Personal card and the
    first Update account list runs when it completes (or click **Find my accounts** if you were
-   already signed in). You can change everything later in **Settings → Profiles**.
+   already signed in). Later, **Settings → Profiles → Change…** edits the display name and default
+   region. The credential names stay as you picked them here.
 
 Profiles you wrote by hand in `~/.aws/config` show up below the portal accounts, read-only and
 labeled. The app never signs in or writes to them.
@@ -144,7 +148,6 @@ usually stays well under 60 MB.
 
 ## Not in this version
 
-- Native account discovery through `creds`, once credsd offers it.
 - An importer for an existing setup.
 - Launching a terminal, a break-glass write tier for agents, and more than one integration were
   explored and left out to keep the app focused.

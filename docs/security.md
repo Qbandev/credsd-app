@@ -51,8 +51,8 @@ The deep reference for how credsd-app protects credentials and your config. The 
   deactivate Personal, when you switch to Agent, on quit, log out and power-off, and at launch, credsd-app
   asks credsd to sign the Personal credential out (`credential/logout` over the socket), even when
   rewriting `[default]` fails. Only credsd's own answer counts: an error, a timeout or an unknown reply
-  is a failure, kept pending for that credential even if you rename it in Settings (changing or removing
-  the Personal credential in Settings signs the old one out), and retried
+  is a failure, kept pending for that credential (removing the integration in Settings signs it out
+  too), and retried
   (on refresh, wake and launch), with one banner and notification per failure. If AWS could not end its
   own session, the credential is still signed out locally and the app says the AWS session may stay
   live. Quit and power-off wait 5 seconds at most; launch is the backstop. Between a sign-in and the time limit, any process running as
@@ -93,8 +93,8 @@ exact settings are in [releasing.md](releasing.md).
   signed tags), so a release published by hand never becomes the starting point: each merge comes from a merged pull request with green required
   checks, and every commit it brings in is GitHub-verified.
 - **Build provenance.** Each release zip has a GitHub artifact attestation. Check it with
-  `gh attestation verify <zip> -R Qbandev/credsd-app --source-ref refs/tags/vX.Y.Z --signer-workflow
-  Qbandev/credsd-app/.github/workflows/release.yml`.
+  `gh attestation verify credsd-app-vX.Y.Z-macos-arm64.zip -R Qbandev/credsd-app --source-ref
+  refs/tags/vX.Y.Z --signer-workflow Qbandev/credsd-app/.github/workflows/release.yml`.
 - **SHA-pinned actions and least-privilege tokens.** Every action is pinned to a full commit SHA, and
   the CI container image to a digest. Workflows start from `permissions: {}`, and only the job that
   publishes a release gets `contents: write`, plus the `id-token` and `attestations` write it needs
