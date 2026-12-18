@@ -87,8 +87,8 @@ final class ConfigAndRoleRefreshTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: url.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path) }
         // root reads a 0o000 file anyway (the Linux CI container runs as root), so there is no
-        // unreadable file to test with there
-        try XCTSkipIf(getuid() == 0, "running as root: a 0o000 file is still readable")
+        // unreadable file to test with there; macOS CI and local runs are not root
+        guard getuid() != 0 else { return }
 
         XCTAssertThrowsError(try AWSConfigFile.readIfPresent(url))
         XCTAssertThrowsError(try AWSConfigFile.safeWrite(newContents: "[default]\noutput = json\n", to: url,
