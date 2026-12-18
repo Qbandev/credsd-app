@@ -111,7 +111,7 @@ public enum Gate {
                 typedConfirmationWord: "prd",
                 requiresTouchID: true)
         case .activateDefault(let tier, let account, let role, let isProduction):
-            // Agent is one click: activating read-only access as the default needs no confirmation.
+            // Agent is one click: activating Agent access as the default needs no confirmation.
             if tier == .agent {
                 return PrivilegedActionGate(
                     title: "Activate \(account) / \(role)",

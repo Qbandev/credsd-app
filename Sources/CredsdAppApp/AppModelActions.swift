@@ -84,7 +84,7 @@ extension AppModel {
         }
         // fail closed if the credential's declared identity_type contradicts its tier (the
         // Agent tier must be identity_type "agent"; Personal must not be). A mismatch means the
-        // read-only assumption behind the Agent tier is not what credsd will actually serve, so do
+        // agent identity behind the Agent tier is not what credsd will actually serve, so do
         // NOT start a sign-in. (The map is empty when the identity_type is unknown, so an unreadable
         // credentials.toml never blocks a legitimate sign-in.)
         if let mismatch = identityTypeMismatches[credential] {

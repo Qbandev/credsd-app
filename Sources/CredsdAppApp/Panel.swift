@@ -709,7 +709,7 @@ private struct PanelProfileList: View {
     }
 
     /// Flattens the grouped accounts into one row per profile (tier + account + role), in account
-    /// then tier order (read-only before operator), which `AccountGroup`/`RoleEntry` already sort.
+    /// then tier order (Agent before Personal), which `AccountGroup`/`RoleEntry` already sort.
     static func rows(from groups: [AccountGroup]) -> [PanelProfileRow] {
         var out: [PanelProfileRow] = []
         for group in groups {

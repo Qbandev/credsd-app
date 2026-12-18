@@ -29,7 +29,7 @@ public struct CredsAllowList: Sendable, Equatable {
     public let typesByCredential: [String: String]
 
     /// credential name → the `identity_type` value its table declares (`agent` for the
-    /// read-only Agent tier, a non-`agent` value such as `user` for a human/Personal tier), when the
+    /// Agent tier, a non-`agent` value such as `user` for a human/Personal tier), when the
     /// table was readable and parseable. Used to fail a sign-in closed if a credential's declared
     /// identity_type contradicts the tier it is configured as.
     public let identityTypesByCredential: [String: String]

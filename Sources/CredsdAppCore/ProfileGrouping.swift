@@ -79,8 +79,8 @@ public struct AccountGroup: Sendable, Equatable, Identifiable {
         self.roles = roles
     }
 
-    /// the profile ROWS this account contributes — one per existing tier profile (read-only
-    /// and/or operator) across its roles — matching the panel's one-row-per-profile list, so a count
+    /// the profile ROWS this account contributes — one per existing tier profile (Agent
+    /// and/or Personal) across its roles — matching the panel's one-row-per-profile list, so a count
     /// built from this can never disagree with the visible rows.
     public var profileRowCount: Int {
         roles.reduce(0) {
@@ -198,7 +198,7 @@ public enum ProfileGrouping {
 
     /// Groups classified profiles by account (exactly as the portal returns them — no env/org
     /// headers, no name guessing), sorted alphabetically by account name. Within an account, the
-    /// read-only and operator profiles for the same role are paired into one `RoleEntry`.
+    /// Agent and Personal profiles for the same role are paired into one `RoleEntry`.
     public static func group(_ classified: [ClassifiedProfile], managedProfileNames: Set<String> = []) -> [AccountGroup] {
         // The app-owned [default] (the active-default block) mirrors the active profile's
         // credential_process, so it names the same account and role. It is not a profile of its own:

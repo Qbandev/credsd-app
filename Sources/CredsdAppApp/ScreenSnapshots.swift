@@ -111,7 +111,7 @@ enum ScreenSnapshots {
             // a Personal row whose role has no Agent twin shows the explaining label.
             Shot(name: "panel-no-agent-twin", size: CGSize(width: 380, height: 480),
                  view: AnyView(MainPanelView().environmentObject(Fixtures.noAgentTwin()))),
-            // Clipping repro: long account names + a read-only-no-twin Personal row carrying the
+            // Clipping repro: long account names + a no-Agent-twin Personal row carrying the
             // production and hand-written badges, both tiers expired. Every row must stay in-panel.
             Shot(name: "panel-clip-repro", size: CGSize(width: 380, height: 820),
                  view: AnyView(MainPanelView().environmentObject(Fixtures.clipRepro()))),
@@ -212,7 +212,7 @@ enum Fixtures {
         model.agentSignedIn = true
         model.agentStatus = .active
         model.operatorSignedIn = false
-        // the app writes the read-only twin with a `-ro` suffix (ManagedProfileGenerator
+        // the app writes the Agent twin with a `-ro` suffix (ManagedProfileGenerator
         // uses suffix "ro"), and the review screen already shows `-ro`, so every main-list fixture uses
         // `-ro` too — the two screens must never disagree on the suffix the app really writes.
         model.config.recentProfiles = ["payments-prod-adminrole-ro"]
@@ -374,7 +374,7 @@ enum Fixtures {
         return model
     }
 
-    /// Dark-mode clipping repro (bug on c160baa): long account names, a read-only-no-twin Personal row
+    /// Dark-mode clipping repro (bug on c160baa): long account names, a no-Agent-twin Personal row
     /// in the first screenful, both tiers expired, and the production + hand-written badges together —
     /// the combination that used to force the panel content wider than the panel and clip it on both
     /// sides. With FlowLayout badge wrapping and the pinned content width, every row stays in-panel.
