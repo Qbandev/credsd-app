@@ -257,7 +257,8 @@ struct MainPanelView: View {
             // leaves an empty translucent frame around the panel. Measure the content here, before the
             // height cap (a flexible frame fills whatever the window offers), and fit the window to it,
             // keeping its top edge under the menu bar.
-            .background(GeometryReader { proxy in PanelWindowFitter(contentHeight: proxy.size.height) })
+            // (not in the headless renderer: it draws an NSViewRepresentable as an opaque placeholder)
+            .background { if !PanelRenderMode.isSnapshot { GeometryReader { proxy in PanelWindowFitter(contentHeight: proxy.size.height) } } }
             #endif
             // keep the popover within a sensible height; the list scrolls inside this bound. The
             // panel may grow up to ~80% of the screen so the account list shows many rows. In a
@@ -1358,8 +1359,7 @@ private struct PanelFooter: View {
 
 #if canImport(AppKit)
 /// Fits the menu-bar panel's window to the measured content height (see PanelWindowFit). A zero-size
-/// view whose only job is to reach the hosting window. It never runs in the headless renderer, which
-/// has no window.
+/// view whose only job is to reach the hosting window. It is not attached in the headless renderer.
 private struct PanelWindowFitter: NSViewRepresentable {
     let contentHeight: CGFloat
 
