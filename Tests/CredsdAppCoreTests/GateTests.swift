@@ -20,8 +20,8 @@ final class GateTests: XCTestCase {
             (.operatorCopyProduction(account: "Beta", role: "Admin"), true, "prd"),
             // Agent activation is one click (no Touch ID, no typed word); Personal activation
             // needs Touch ID, and "prd" too only on production.
-            (.activateDefault(tier: .readOnly, account: "Alpha", role: "Admin", isProduction: false), false, ""),
-            (.activateDefault(tier: .readOnly, account: "Beta", role: "Admin", isProduction: true), false, ""),
+            (.activateDefault(tier: .agent, account: "Alpha", role: "Admin", isProduction: false), false, ""),
+            (.activateDefault(tier: .agent, account: "Beta", role: "Admin", isProduction: true), false, ""),
             (.activateDefault(tier: .operator, account: "Alpha", role: "Admin", isProduction: false), true, ""),
             (.activateDefault(tier: .operator, account: "Beta", role: "Admin", isProduction: true), true, "prd"),
         ]
@@ -87,10 +87,10 @@ final class GateTests: XCTestCase {
     func testProductionCopyGateOnlyForProductionOperatorProfiles() {
         let groups = [
             AccountGroup(accountID: "p", accountDisplayName: "payments-prod", isProduction: true, roles: [
-                RoleEntry(roleName: "Admin", readOnlyProfileName: "pay-agent", operatorProfileName: "pay-personal"),
+                RoleEntry(roleName: "Admin", agentProfileName: "pay-agent", operatorProfileName: "pay-personal"),
             ]),
             AccountGroup(accountID: "d", accountDisplayName: "data-dev", isProduction: false, roles: [
-                RoleEntry(roleName: "Admin", readOnlyProfileName: "dev-agent", operatorProfileName: "dev-personal"),
+                RoleEntry(roleName: "Admin", agentProfileName: "dev-agent", operatorProfileName: "dev-personal"),
             ]),
         ]
         XCTAssertEqual(ProfileCopyGate.productionGate(forProfileName: "pay-personal", in: groups),

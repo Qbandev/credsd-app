@@ -127,7 +127,7 @@ public enum IntegrationValidation {
         // The id is written into the managed-block marker, so it must be launch-safe.
         if !ProfileNameValidator.isValid(integration.id) { errors.append(.invalidID) }
         if !isValidRegion(integration.defaultRegion) { errors.append(.invalidDefaultRegion) }
-        let tierNames = [integration.readOnlyTier, integration.operatorTier].compactMap(\.resolvedName)
+        let tierNames = [integration.agentTier, integration.operatorTier].compactMap(\.resolvedName)
         for name in tierNames where !ConfigValueValidator.isValidCredentialName(name) {
             errors.append(.invalidCredentialName(name))
         }
@@ -136,7 +136,7 @@ public enum IntegrationValidation {
         for name in tierNames where !seen.insert(name).inserted {
             errors.append(.duplicateCredentialName(name))
         }
-        if !integration.readOnlyTier.isUsed && !integration.operatorTier.isUsed {
+        if !integration.agentTier.isUsed && !integration.operatorTier.isUsed {
             errors.append(.noTierConfigured)
         }
         return errors
@@ -163,8 +163,8 @@ public enum IntegrationValidation {
     /// default; it is required.
     public static func applyDefaults(_ integration: Integration) -> Integration {
         var result = integration
-        if result.readOnlyTier.resolvedName == nil {
-            result.readOnlyTier = CredentialTierConfig(credentialName: defaultAgentCredentialName)
+        if result.agentTier.resolvedName == nil {
+            result.agentTier = CredentialTierConfig(credentialName: defaultAgentCredentialName)
         }
         if result.operatorTier.resolvedName == nil {
             result.operatorTier = CredentialTierConfig(credentialName: defaultOperatorCredentialName)
@@ -186,7 +186,7 @@ public enum ProfileOverrideValidation {
         public var description: String {
             switch self {
             case .invalidName: return "Profile name must use only letters, numbers, dot, underscore or hyphen."
-            case .reservedName: return "'default' is reserved — use the new-terminal control instead."
+            case .reservedName: return "'default' is reserved. To make a profile the default, activate it."
             case .duplicateName: return UIText.Errors.nameAlreadyUsedInConfig
             case .invalidRegion: return "Region must look like 'us-east-1'."
             }
@@ -207,5 +207,28 @@ public enum ProfileOverrideValidation {
             errors.append(.invalidRegion)
         }
         return errors
+    }
+
+    /// One role's Agent and Personal names and its region, checked together so the editor saves both or
+    /// neither. A nil name is a tier the role does not have. `currentAgentName`/`currentPersonalName`
+    /// are the role's own profile names now, so retyping one is not a collision. A blank field keeps
+    /// that tier's current name, and the two tiers may not end up with the same name.
+    public static func validateRole(agentName: String?, personalName: String?, region: String,
+                                    allNames: Set<String>,
+                                    currentAgentName: String?, currentPersonalName: String?) -> [FieldError] {
+        let others = allNames.subtracting([currentAgentName, currentPersonalName].compactMap { $0 })
+        var errors = validate(profileName: "", region: region, otherProfileNames: others)
+        for name in [agentName, personalName].compactMap({ $0 }) {
+            errors += validate(profileName: name, region: "", otherProfileNames: others)
+        }
+        func effective(_ typed: String?, _ current: String?) -> String? {
+            guard let typed else { return nil }
+            let value = typed.trimmingCharacters(in: .whitespaces)
+            return value.isEmpty ? current : value
+        }
+        if let agent = effective(agentName, currentAgentName), agent == effective(personalName, currentPersonalName) {
+            errors.append(.duplicateName)
+        }
+        return errors.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
     }
 }

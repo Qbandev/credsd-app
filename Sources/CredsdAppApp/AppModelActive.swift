@@ -26,7 +26,7 @@ extension AppModel {
     func activeProfileInfo(for profileName: String) -> (tier: CredentialTier, account: String, role: String)? {
         for group in accountGroups {
             for role in group.roles {
-                if role.readOnlyProfileName == profileName { return (.readOnly, group.accountDisplayName, role.roleName) }
+                if role.agentProfileName == profileName { return (.agent, group.accountDisplayName, role.roleName) }
                 if role.operatorProfileName == profileName { return (.operator, group.accountDisplayName, role.roleName) }
             }
         }
@@ -40,7 +40,7 @@ extension AppModel {
         guard let info = activeProfileInfo(for: name) else {
             return UIText.ActiveProfile.headerUnknown(name)
         }
-        let tierLabel = info.tier == .readOnly ? TierLabel.agent : TierLabel.operator
+        let tierLabel = info.tier == .agent ? TierLabel.agent : TierLabel.operator
         return UIText.ActiveProfile.header(role: info.role, account: info.account, tier: tierLabel)
     }
 
@@ -77,13 +77,13 @@ extension AppModel {
         // a row click must never silently accept a changed Agent boundary — that is only ever
         // accepted through the explicit Agent sign-in. Refuse Agent activation while the boundary is
         // in the changed state so the user reviews it in Settings first.
-        if tier == .readOnly, agentBoundaryStatus == .changed {
+        if tier == .agent, agentBoundaryStatus == .changed {
             note(UIText.ActiveProfile.agentBoundaryChangedBlocksActivation, isError: true)
             return
         }
         // treat an unknown status as signed-in (don't force a sign-in on a transient or
         // daemon-unreachable read), matching the auto-deactivate rule.
-        let status = tier == .readOnly ? readOnlyStatus : operatorStatus
+        let status = tier == .agent ? agentStatus : operatorStatus
         let needsSignIn = !(status.isSignedIn || status == .unknown)
 
         if needsSignIn {
@@ -91,15 +91,15 @@ extension AppModel {
             // per-tier SIGN-IN gate (Touch ID) — not the one-click activate-default gate. For Agent it
             // must NOT auto-accept or re-pin a changed boundary: that is only ever accepted through the
             // explicit Agent sign-in, never as a side effect of clicking a row to activate.
-            let signInAction: PrivilegedAction = tier == .readOnly
+            let signInAction: PrivilegedAction = tier == .agent
                 ? .agentSignIn(target: "\(accountName) / \(roleName)",
                                boundaryChanged: agentBoundaryStatus == .changed)
                 : .operatorSignIn(account: accountName, role: roleName, isProduction: isProduction)
             let perform: () -> Void = { [weak self] in
                 guard let self else { return }
-                self.pendingActivateAfterSignIn = ActivationIntent(profileName: profileName, tier: tier, region: region)
-                if tier == .readOnly { self.activateAgent(acceptBoundaryChange: false) }
-                else { self.activatePersonal() }
+                let intent = ActivationIntent(profileName: profileName, tier: tier, region: region)
+                if tier == .agent { self.activateAgent(acceptBoundaryChange: false, activateAfter: intent) }
+                else { self.activatePersonal(activateAfter: intent) }
             }
             // the per-tier sign-in gate's own text speaks only of signing in, but this click will
             // also make the profile the default for new terminals — append that so consent is honest.
@@ -141,7 +141,7 @@ extension AppModel {
             return nil
         }
         let derived: CredentialTier?
-        if parsed.credential == readOnlyCredentialName { derived = .readOnly }
+        if parsed.credential == agentCredentialName { derived = .agent }
         else if parsed.credential == operatorCredentialName { derived = .operator }
         else { derived = nil }
         guard let derived, derived == expected else { return nil }
@@ -151,7 +151,7 @@ extension AppModel {
     /// After the gate passes: activate immediately when credsd-app already owns `[default]`, or ask
     /// the user to confirm the one-time takeover (showing the exact diff) when it does not yet.
     func beginActivation(profileName: String, tier: CredentialTier, region: String?) {
-        let read = readConfig()
+        guard let read = readConfig() else { return }
         if ActiveDefault.isOwned(configText: read.text) {
             performActivation(profileName: profileName, tier: tier, region: region, baseConfigText: read.text,
                               takeover: config.defaultTakeover ?? DefaultTakeover(originalDefaultSection: ""),
@@ -176,7 +176,7 @@ extension AppModel {
     func confirmTakeoverAndActivate() {
         guard let pending = pendingActivation else { return }
         pendingActivation = nil
-        let read = readConfig()
+        guard let read = readConfig() else { return }
         switch ActiveDefault.takeoverPlan(configText: read.text) {
         case .success(let plan):
             // Copy the profile's own credential_process verbatim from the config being edited; the
@@ -255,19 +255,32 @@ extension AppModel {
     /// gone, so a failed write neither signs out again nor refreshes at once (either would loop);
     /// the scheduled refresh or a wake retries it.
     func deactivateActiveProfile(reason: String? = nil, automatic: Bool = false) {
-        let read = readConfig()
+        guard let read = readConfig() else {
+            // [default] cannot be emptied, so at least end the Personal session it may point at
+            if !automatic, let name = activeProfileName, activeProfileInfo(for: name)?.tier == .operator {
+                signOutPersonalInBackground(reason: .deactivated)
+            }
+            return
+        }
         guard ActiveDefault.isOwned(configText: read.text),
               ActiveDefault.activeProfileName(in: read.text) != nil else {
             activeProfileName = nil
             return
         }
         let takeover = config.defaultTakeover ?? DefaultTakeover(originalDefaultSection: "")
-        let newText = ActiveDefault.deactivate(configText: read.text, takeover: takeover)
-        let base = honestDeactivationMessage()
         let wasPersonal = ActiveDefault.activeTier(in: read.text) == .operator
         let signOut: (() -> Void)? = wasPersonal ? { [weak self] in
             self?.signOutPersonalInBackground(reason: .deactivated)
         } : nil
+        let newText: String
+        do {
+            newText = try ActiveDefault.deactivate(configText: read.text, takeover: takeover)
+        } catch {
+            note("Could not update ~/.aws/config: \(error)", isError: true)
+            if !automatic { signOut?() }
+            return
+        }
+        let base = honestDeactivationMessage()
         writeConfig(newText, expectedHash: read.hash, persist: nil,
                     validation: .notWorseThan(previous: read.text),
                     successNote: reason.map { "\($0) \(base)" } ?? base,
@@ -318,7 +331,9 @@ extension AppModel {
     func expirePersonalTimeBox() {
         guard personalActivationExpiry != nil else { return }
         var detail = UIText.ActiveProfile.personalTimeBoxSigningOut
-        if activeProfileName != nil, ActiveDefault.activeTier(in: readConfig().text) == .operator {
+        // an unreadable config might still point [default] at Personal, so it takes the deactivate path
+        let personalActive = readConfig(noteFailure: false).map { ActiveDefault.activeTier(in: $0.text) == .operator } ?? true
+        if activeProfileName != nil, personalActive {
             guard deactivateActiveProfileSynchronously() || deactivateActiveProfileSynchronously() else {
                 note(UIText.ActiveProfile.personalTimeBoxExpiryWriteFailed, isError: true)
                 SystemNotifier.post(title: UIText.ActiveProfile.personalTimeBoxExpired,
@@ -368,9 +383,9 @@ extension AppModel {
         // prefer the tier recorded in the managed block, so a session loss can deactivate by tier
         // even when the active profile is not in the discovered row list (e.g. before a refresh, or a
         // hand-removed row); fall back to the row's tier when the block predates the marker.
-        let recordedTier = ActiveDefault.activeTier(in: readConfig().text)
+        let recordedTier = readConfig(noteFailure: false).flatMap { ActiveDefault.activeTier(in: $0.text) }
         guard let tier = recordedTier ?? activeProfileInfo(for: name)?.tier else { return }
-        let status = tier == .readOnly ? readOnlyStatus : operatorStatus
+        let status = tier == .agent ? agentStatus : operatorStatus
         // Keep it active while usable (active/expiring) or while the status is unknown (don't act on
         // a transient read); otherwise the session is gone, so deactivate.
         if status.isSignedIn || status == .unknown { return }
@@ -382,12 +397,12 @@ extension AppModel {
     /// synchronous write is cheap. A no-op when credsd-app does not own `[default]` or nothing is active.
     @discardableResult
     func deactivateActiveProfileSynchronously() -> Bool {
-        let read = readConfig()
+        guard let read = readConfig() else { return false }
         guard ActiveDefault.isOwned(configText: read.text),
               ActiveDefault.activeProfileName(in: read.text) != nil else { return false }
         let takeover = config.defaultTakeover ?? DefaultTakeover(originalDefaultSection: "")
-        let newText = ActiveDefault.deactivate(configText: read.text, takeover: takeover)
         do {
+            let newText = try ActiveDefault.deactivate(configText: read.text, takeover: takeover)
             // emptying [default] must not be blocked by a user's unrelated parse error elsewhere
             // in the file, so validate that this write introduces no NEW error, not the whole file.
             try AWSConfigFile.safeWrite(newContents: newText, to: AWSConfigFile.configURL(),
@@ -409,7 +424,7 @@ extension AppModel {
     /// the file is tiny and this must settle before the first terminal reads it.
     @discardableResult
     func repairManagedDefaultIfInvalid() -> Bool {
-        let read = readConfig()
+        guard let read = readConfig() else { return false }
         let takeover = config.defaultTakeover ?? DefaultTakeover(originalDefaultSection: "")
         guard let repaired = ActiveDefault.repairedConfigIfInvalid(configText: read.text, takeover: takeover) else {
             return false
@@ -433,7 +448,7 @@ extension AppModel {
     /// is nothing left to remove). A no-op when there is no such block.
     @discardableResult
     func removeLegacySsoSessionBlocks() -> Bool {
-        let read = readConfig()
+        guard let read = readConfig() else { return false }
         guard let cleaned = ManagedConfigBlock.removingLegacySsoSessionBlocks(from: read.text) else { return false }
         do {
             try AWSConfigFile.safeWrite(newContents: cleaned, to: AWSConfigFile.configURL(),
@@ -449,9 +464,16 @@ extension AppModel {
     // MARK: Give [default] back (Settings)
 
     /// Removes credsd-app's managed `[default]` block and restores the user's original `[default]`
-    /// verbatim, then stops managing it (clears the persisted takeover record).
+    /// verbatim, then stops managing it (clears the persisted takeover record). Like Deactivate, it
+    /// signs Personal out when Personal was the active profile, whether or not the write succeeds.
     func giveBackDefault() {
-        let read = readConfig()
+        guard let read = readConfig() else {
+            // [default] cannot be given back, so at least end the Personal session it may point at
+            if let name = activeProfileName, activeProfileInfo(for: name)?.tier == .operator {
+                signOutPersonalInBackground(reason: .deactivated)
+            }
+            return
+        }
         let takeover = config.defaultTakeover ?? DefaultTakeover(originalDefaultSection: "")
         var persisted = config
         persisted.defaultTakeover = nil
@@ -470,17 +492,27 @@ extension AppModel {
             return
         }
         let newText = ActiveDefault.giveBack(configText: read.text, takeover: takeover)
+        let signOut: (() -> Void)? = ActiveDefault.activeTier(in: read.text) == .operator ? { [weak self] in
+            self?.signOutPersonalInBackground(reason: .deactivated)
+        } : nil
         writeConfig(newText, expectedHash: read.hash, persist: persisted,
-                    successNote: UIText.ActiveProfile.gaveBack)
+                    successNote: UIText.ActiveProfile.gaveBack, afterSuccess: signOut, afterFailure: signOut)
         activeProfileName = nil
     }
 
     // MARK: Shared helpers
 
-    private func readConfig() -> (text: String, hash: String) {
-        let data = (try? Data(contentsOf: AWSConfigFile.configURL())) ?? Data()
-        let text = (try? AWSConfigFile.decodeText(data)) ?? ""
-        return (text, AWSConfigFile.contentHash(of: data))
+    /// The current `~/.aws/config` text and the hash of its bytes, or nil (with an error note unless
+    /// `noteFailure` is false) when the file exists but cannot be read or is not UTF-8. No write may
+    /// start from a guess: an unreadable file read as empty would be replaced by the managed block.
+    private func readConfig(noteFailure: Bool = true) -> (text: String, hash: String)? {
+        do {
+            let data = try AWSConfigFile.readIfPresent(AWSConfigFile.configURL())
+            return (try AWSConfigFile.decodeText(data), AWSConfigFile.contentHash(of: data))
+        } catch {
+            if noteFailure { note("Could not read ~/.aws/config, so nothing was changed: \(error.localizedDescription)", isError: true) }
+            return nil
+        }
     }
 
     /// Writes new `~/.aws/config` text off the main actor through `safeWrite` (backup + atomic), then

@@ -60,8 +60,10 @@ extension AppModel {
 
     /// Quit and power-off: deactivate `[default]`, then sign Personal out within `PersonalTeardown.exitCap`.
     /// Runs once per exit however many exit paths fire; the launch-time sign-out is the backstop when
-    /// this one times out.
+    /// this one times out. A sign-in still running is cancelled first: if its browser step finished
+    /// after the app quit, it would leave a Personal session with no app to end it.
     func signOutPersonalAtExit() {
+        if activeLogin != nil { cancelLogin() }
         guard PersonalTeardown.exitTeardownDue(lastRun: lastExitTeardownAt, now: Date()) else { return }
         lastExitTeardownAt = Date()
         _ = deactivateActiveProfileSynchronously()
@@ -89,6 +91,13 @@ extension AppModel {
                                                       daemonReachable: daemonReachable, statuses: sessionStatuses)
         confirmPersonalSignedOut(config.pendingPersonalSignOut.filter { !remaining.contains($0) })
         if !remaining.isEmpty { signOutPersonalInBackground(reason: .retry) }
+    }
+
+    /// Records a user's Personal sign-out before it runs, so a failed one is retried on refresh, wake
+    /// and launch like every other Personal sign-out.
+    func recordPendingPersonalSignOut(_ credential: String) {
+        guard !config.pendingPersonalSignOut.contains(credential) else { return }
+        setPendingPersonalSignOut(config.pendingPersonalSignOut + [credential])
     }
 
     /// These credentials are confirmed signed out: they leave the pending list, and a list that

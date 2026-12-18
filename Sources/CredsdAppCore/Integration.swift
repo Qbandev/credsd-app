@@ -37,12 +37,12 @@ public struct ProfileOverride: Codable, Sendable, Equatable {
 
 /// The user's single AWS IAM Identity Center integration. All fields come from the user; the app
 /// ships only example placeholders, never real values. Exactly two credential tiers are managed:
-/// a read-only credential and an operator credential.
+/// an Agent credential and a Personal (operator) credential.
 public struct Integration: Codable, Sendable, Equatable, Identifiable {
     public var id: String
     public var displayName: String
     public var defaultRegion: String
-    public var readOnlyTier: CredentialTierConfig
+    public var agentTier: CredentialTierConfig
     public var operatorTier: CredentialTierConfig
     /// Account ids treated as production. An account is production iff its id is in this list. The
     /// list is seeded once, when an account is first discovered, from `ProductionNameHeuristic` (a
@@ -70,7 +70,7 @@ public struct Integration: Codable, Sendable, Equatable, Identifiable {
         id: String = UUID().uuidString,
         displayName: String,
         defaultRegion: String,
-        readOnlyTier: CredentialTierConfig = CredentialTierConfig(),
+        agentTier: CredentialTierConfig = CredentialTierConfig(),
         operatorTier: CredentialTierConfig = CredentialTierConfig(),
         productionAccountIDs: [String] = [],
         accountNames: [String: String] = [:],
@@ -80,7 +80,7 @@ public struct Integration: Codable, Sendable, Equatable, Identifiable {
         self.id = id
         self.displayName = displayName
         self.defaultRegion = defaultRegion
-        self.readOnlyTier = readOnlyTier
+        self.agentTier = agentTier
         self.operatorTier = operatorTier
         self.productionAccountIDs = productionAccountIDs
         self.accountNames = accountNames
@@ -98,7 +98,7 @@ public struct Integration: Codable, Sendable, Equatable, Identifiable {
         let legacy = try decoder.container(keyedBy: LegacyKeys.self)
         let storedDefault = try c.decodeIfPresent(String.self, forKey: .defaultRegion) ?? ""
         defaultRegion = storedDefault.isEmpty ? ((try? legacy.decodeIfPresent(String.self, forKey: .ssoRegion)) ?? "") : storedDefault
-        readOnlyTier = try c.decodeIfPresent(CredentialTierConfig.self, forKey: .readOnlyTier) ?? CredentialTierConfig()
+        agentTier = try c.decodeIfPresent(CredentialTierConfig.self, forKey: .agentTier) ?? CredentialTierConfig()
         operatorTier = try c.decodeIfPresent(CredentialTierConfig.self, forKey: .operatorTier) ?? CredentialTierConfig()
         productionAccountIDs = try c.decodeIfPresent([String].self, forKey: .productionAccountIDs) ?? []
         accountNames = try c.decodeIfPresent([String: String].self, forKey: .accountNames) ?? [:]
@@ -109,11 +109,19 @@ public struct Integration: Codable, Sendable, Equatable, Identifiable {
         profileOverrides = try c.decodeIfPresent([String: ProfileOverride].self, forKey: .profileOverrides) ?? [:]
     }
 
+    /// `agentTier` is stored as "readOnlyTier", its name before the Agent rename, so every saved
+    /// config.json keeps working.
+    private enum CodingKeys: String, CodingKey {
+        case id, displayName, defaultRegion, operatorTier, productionAccountIDs, accountNames,
+             agentBoundaryDigest, profileOverrides
+        case agentTier = "readOnlyTier"
+    }
+
     private enum LegacyKeys: String, CodingKey { case ssoRegion }
 
     public func credentialName(for tier: CredentialTier) -> String? {
         switch tier {
-        case .readOnly: return readOnlyTier.resolvedName
+        case .agent: return agentTier.resolvedName
         case .operator: return operatorTier.resolvedName
         }
     }
@@ -123,7 +131,7 @@ public struct Integration: Codable, Sendable, Equatable, Identifiable {
     /// UI never under-states a credential's power.
     public func tier(forCredentialName name: String) -> CredentialTier? {
         if name == operatorTier.resolvedName { return .operator }
-        if name == readOnlyTier.resolvedName { return .readOnly }
+        if name == agentTier.resolvedName { return .agent }
         return nil
     }
 

@@ -71,7 +71,7 @@ enum ScreenSnapshots {
             let content = PanelContent(layout: .panel,
                                        activeGate: .constant(nil),
                                        editingRow: .constant(nil),
-                                       openSettings: {}, onUpdate: { _ in }, openSetup: {},
+                                       openSettings: {}, openSetup: {},
                                        openMainWindow: nil)
                 .environmentObject(model)
             let renderer = ImageRenderer(content: content)
@@ -108,10 +108,10 @@ enum ScreenSnapshots {
             // remaining time ("Signed in · 59m left"); on expiry the app deactivates and signs out.
             Shot(name: "panel-personal-timebox", size: CGSize(width: 380, height: 680),
                  view: AnyView(MainPanelView().environmentObject(Fixtures.personalTimeBoxActive())), inDocs: true),
-            // a Personal row whose role has no Agent (read-only) twin shows the explaining label.
+            // a Personal row whose role has no Agent twin shows the explaining label.
             Shot(name: "panel-no-agent-twin", size: CGSize(width: 380, height: 480),
                  view: AnyView(MainPanelView().environmentObject(Fixtures.noAgentTwin()))),
-            // Clipping repro: long account names + a read-only-no-twin Personal row carrying the
+            // Clipping repro: long account names + a no-Agent-twin Personal row carrying the
             // production and hand-written badges, both tiers expired. Every row must stay in-panel.
             Shot(name: "panel-clip-repro", size: CGSize(width: 380, height: 820),
                  view: AnyView(MainPanelView().environmentObject(Fixtures.clipRepro()))),
@@ -201,7 +201,7 @@ enum Fixtures {
         let integration = Integration(
             displayName: "Acme SSO",
             defaultRegion: "eu-west-1",
-            readOnlyTier: CredentialTierConfig(credentialName: "agent-ro"),
+            agentTier: CredentialTierConfig(credentialName: "agent-ro"),
             operatorTier: CredentialTierConfig(credentialName: "me-op"),
             productionAccountIDs: ["acctProd"],
             accountNames: ["acctProd": "payments-prod", "acctDev": "data-staging"])
@@ -209,27 +209,27 @@ enum Fixtures {
         config.integration = integration
         config.lastRoleRefreshAt = Date(timeIntervalSinceNow: -7200)
         model.config = config
-        model.readOnlySignedIn = true
-        model.readOnlyStatus = .active
+        model.agentSignedIn = true
+        model.agentStatus = .active
         model.operatorSignedIn = false
-        // the app writes the read-only twin with a `-ro` suffix (ManagedProfileGenerator
+        // the app writes the Agent twin with a `-ro` suffix (ManagedProfileGenerator
         // uses suffix "ro"), and the review screen already shows `-ro`, so every main-list fixture uses
         // `-ro` too — the two screens must never disagree on the suffix the app really writes.
         model.config.recentProfiles = ["payments-prod-adminrole-ro"]
         model.accountGroups = [
             AccountGroup(accountID: "acctProd", accountDisplayName: "payments-prod", isProduction: true, roles: [
                 RoleEntry(roleName: "AdminRole",
-                          readOnlyProfileName: "payments-prod-adminrole-ro",
+                          agentProfileName: "payments-prod-adminrole-ro",
                           operatorProfileName: "payments-prod-adminrole", region: "eu-west-1"),
                 RoleEntry(roleName: "ReadOnly",
-                          readOnlyProfileName: "payments-prod-readonly-ro",
+                          agentProfileName: "payments-prod-readonly-ro",
                           operatorProfileName: nil, region: "eu-west-1"),
             ]),
             AccountGroup(accountID: "acctDev", accountDisplayName: "data-staging", isProduction: false, roles: [
                 RoleEntry(roleName: "Developer",
-                          readOnlyProfileName: "data-staging-developer-ro",
+                          agentProfileName: "data-staging-developer-ro",
                           operatorProfileName: "data-staging-developer",
-                          readOnlyIsHandWritten: true, operatorIsHandWritten: true, region: "us-east-1"),
+                          agentIsHandWritten: true, operatorIsHandWritten: true, region: "us-east-1"),
             ]),
         ]
         return model
@@ -247,12 +247,12 @@ enum Fixtures {
     /// and the banner shows the sign-in link with Copy. Fake, non-start-URL link.
     static func signingIn() -> AppModel {
         let model = signedUp()
-        model.readOnlySignedIn = false
+        model.agentSignedIn = false
         model.operatorSignedIn = false
         model.isSigningIn = true
         // only the Agent tier is signing in, so only its card shows the single Cancel; Personal
         // keeps its normal Sign in.
-        model.signingInTier = .readOnly
+        model.signingInTier = .agent
         // Publish-safe: an example link, so the render can ship in docs/screenshots without exposing
         // a real sign-in URL.
         model.loginURL = "https://example.awsapps.com/authorize?example=1"
@@ -275,11 +275,11 @@ enum Fixtures {
         let planned: [ManagedConfigBlock.PlannedProfile] = [
             .init(name: "payments-prod-adminrole", tier: .operator, accountID: "acctProd",
                   accountName: "payments-prod", role: "AdminRole", region: "eu-west-1", disposition: .new),
-            .init(name: "payments-prod-adminrole-ro", tier: .readOnly, accountID: "acctProd",
+            .init(name: "payments-prod-adminrole-ro", tier: .agent, accountID: "acctProd",
                   accountName: "payments-prod", role: "AdminRole", region: "eu-west-1", disposition: .new),
             .init(name: "data-staging-developer", tier: .operator, accountID: "acctDev",
                   accountName: "data-staging", role: "Developer", region: "us-east-1", disposition: .new),
-            .init(name: "data-staging-readonly-ro", tier: .readOnly, accountID: "acctDev",
+            .init(name: "data-staging-readonly-ro", tier: .agent, accountID: "acctDev",
                   accountName: "data-staging", role: "ReadOnly", region: "us-east-1", disposition: .alreadyConfigured),
             .init(name: "payments-prod-billing", tier: .operator, accountID: "acctProd",
                   accountName: "payments-prod", role: "Billing", region: "eu-west-1", disposition: .notAllowed),
@@ -323,12 +323,12 @@ enum Fixtures {
         return model
     }
 
-    /// an Agent (read-only) profile is active — the row carries the checkmark/Active badge and
+    /// an Agent profile is active — the row carries the checkmark/Active badge and
     /// the header reads "Active: … (Agent), …". Uses a non-production profile so it stays one-click.
     static func agentActive() -> AppModel {
         let model = signedUp()
-        model.readOnlySignedIn = true
-        model.readOnlyStatus = .active
+        model.agentSignedIn = true
+        model.agentStatus = .active
         model.activeProfileName = "data-staging-developer-ro"
         return model
     }
@@ -358,7 +358,7 @@ enum Fixtures {
         return model
     }
 
-    /// a single account whose one role has a Personal profile but no Agent (read-only) twin, so the
+    /// a single account whose one role has a Personal profile but no Agent twin, so the
     /// "No Agent profile: read-only role" label renders on that row.
     static func noAgentTwin() -> AppModel {
         let model = signedUp()
@@ -367,21 +367,21 @@ enum Fixtures {
         model.config.recentProfiles = []
         model.accountGroups = [
             AccountGroup(accountID: "acctOps", accountDisplayName: "ops-tooling", isProduction: false, roles: [
-                RoleEntry(roleName: "BreakGlass", readOnlyProfileName: nil,
+                RoleEntry(roleName: "BreakGlass", agentProfileName: nil,
                           operatorProfileName: "ops-tooling-breakglass", region: "eu-west-1"),
             ]),
         ]
         return model
     }
 
-    /// Dark-mode clipping repro (bug on c160baa): long account names, a read-only-no-twin Personal row
+    /// Dark-mode clipping repro (bug on c160baa): long account names, a no-Agent-twin Personal row
     /// in the first screenful, both tiers expired, and the production + hand-written badges together —
     /// the combination that used to force the panel content wider than the panel and clip it on both
     /// sides. With FlowLayout badge wrapping and the pinned content width, every row stays in-panel.
     static func clipRepro() -> AppModel {
         let model = signedUp()
-        model.readOnlySignedIn = true
-        model.readOnlyStatus = .expired
+        model.agentSignedIn = true
+        model.agentStatus = .expired
         model.operatorSignedIn = true
         model.operatorStatus = .expired
         model.config.recentProfiles = []
@@ -391,11 +391,11 @@ enum Fixtures {
                          isProduction: true, roles: [
                 // Personal-only role (no Agent twin) that is also hand-written: Personal + PRD +
                 // hand-written + "No Agent" badges on one row — the worst case for row width.
-                RoleEntry(roleName: "WidgetOrganizationsAccessManager", readOnlyProfileName: nil,
+                RoleEntry(roleName: "WidgetOrganizationsAccessManager", agentProfileName: nil,
                           operatorProfileName: "acme-organizations-production-widgetorganizationsaccessmanager",
                           operatorIsHandWritten: true, region: "eu-west-1"),
                 RoleEntry(roleName: "DatabaseMigrationOperator",
-                          readOnlyProfileName: "acme-organizations-production-databasemigrationoperator-ro",
+                          agentProfileName: "acme-organizations-production-databasemigrationoperator-ro",
                           operatorProfileName: "acme-organizations-production-databasemigrationoperator",
                           region: "eu-west-1"),
             ]),
@@ -403,10 +403,10 @@ enum Fixtures {
                          accountDisplayName: "data-platform-staging-eu-central-1",
                          isProduction: false, roles: [
                 RoleEntry(roleName: "Developer",
-                          readOnlyProfileName: "data-platform-staging-developer-ro",
+                          agentProfileName: "data-platform-staging-developer-ro",
                           operatorProfileName: "data-platform-staging-developer", region: "eu-central-1"),
                 RoleEntry(roleName: "ReadOnly",
-                          readOnlyProfileName: "data-platform-staging-readonly-ro",
+                          agentProfileName: "data-platform-staging-readonly-ro",
                           operatorProfileName: nil, region: "eu-central-1"),
             ]),
         ]
@@ -428,7 +428,7 @@ enum Fixtures {
         +output = json
         +# <<< credsd-app managed block (default) <<<
         """
-        return PendingActivation(profileName: "data-staging-developer-ro", tier: .readOnly, region: "eu-west-1",
+        return PendingActivation(profileName: "data-staging-developer-ro", tier: .agent, region: "eu-west-1",
                                  takeoverDiff: diff, profilesSourcingDefault: ["build-agent"])
     }
 
@@ -475,8 +475,8 @@ enum Fixtures {
     static func realistic() -> AppModel {
         let model = signedUp()
         model.setupFacts = AppModel.SetupFacts(credsFound: true)
-        model.readOnlyStatus = .active
-        model.readOnlySignedIn = true
+        model.agentStatus = .active
+        model.agentSignedIn = true
         model.operatorStatus = .expired
         model.operatorSignedIn = false
         model.agentBoundaryStatus = .confirmed
@@ -521,17 +521,17 @@ enum Fixtures {
                     : shortRoles[globalRole % shortRoles.count]
                 let base = "\(slug(displayName))-\(slug(roleName))"
                 // match the `-ro` suffix the app really writes (and the review screen).
-                let readOnlyName = "\(base)-ro"
+                let agentName = "\(base)-ro"
                 let hasOperator = globalRole % 10 < 3
                 let handWritten = globalRole % 7 == 0
                 roles.append(RoleEntry(
                     roleName: roleName,
-                    readOnlyProfileName: readOnlyName,
+                    agentProfileName: agentName,
                     operatorProfileName: hasOperator ? base : nil,
-                    readOnlyIsHandWritten: handWritten,
+                    agentIsHandWritten: handWritten,
                     operatorIsHandWritten: handWritten && hasOperator,
                     region: index % 2 == 0 ? "eu-west-1" : "us-east-1"))
-                if recent.count < 5, roleOffset == 0 { recent.append(readOnlyName) }
+                if recent.count < 5, roleOffset == 0 { recent.append(agentName) }
                 globalRole += 1
             }
             groups.append(AccountGroup(accountID: accountID, accountDisplayName: displayName,

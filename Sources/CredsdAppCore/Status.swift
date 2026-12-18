@@ -3,11 +3,11 @@ import Foundation
 /// A non-secret snapshot of whether each managed tier is signed in, for the panel's per-tier status
 /// dots and the sign-out controls. Signed in = a managed credential of that tier is active/expiring.
 public struct StatusSnapshot: Sendable, Equatable {
-    public let readOnlySignedIn: Bool
+    public let agentSignedIn: Bool
     public let operatorSignedIn: Bool
 
-    public init(readOnlySignedIn: Bool, operatorSignedIn: Bool) {
-        self.readOnlySignedIn = readOnlySignedIn
+    public init(agentSignedIn: Bool, operatorSignedIn: Bool) {
+        self.agentSignedIn = agentSignedIn
         self.operatorSignedIn = operatorSignedIn
     }
 }
@@ -19,7 +19,7 @@ public enum StatusBuilder {
         func signedIn(_ tier: CredentialTier) -> Bool {
             managed.filter { $0.tier == tier }.contains { session($0.name)?.isSignedIn ?? false }
         }
-        return StatusSnapshot(readOnlySignedIn: signedIn(.readOnly), operatorSignedIn: signedIn(.operator))
+        return StatusSnapshot(agentSignedIn: signedIn(.agent), operatorSignedIn: signedIn(.operator))
     }
 
     /// the most-usable session status among a tier's managed credentials, so the tier card can
@@ -102,10 +102,10 @@ public enum Preflight {
 
     public static let tierExplanation = """
     credsd-app manages two credsd credential tiers (both always require Touch ID):
-      • \(TierLabel.agentDescription) Touch ID protects each sign-in. credsd's boundary for it is \
-    shown only as a status ("Boundary set"/"Boundary confirmed", or an amber "No boundary"/"Boundary changed"), never as a prompt-free pass.
+      • \(TierLabel.agentDescription) (credsd's boundary). Settings shows \
+    "No policy yet" until one is set, and the Agent card warns when the policy changed outside credsd-app.
       • \(TierLabel.operatorDescription)
-    Profiles use credential_process = creds get … --format credential-process. Refresh roles generates one \
+    Profiles use credential_process = creds get … --format credential-process. Update account list writes one \
     \(TierLabel.agent) and one \(TierLabel.operator) profile per account/role. Nothing is written to any shell file.
     """
 }

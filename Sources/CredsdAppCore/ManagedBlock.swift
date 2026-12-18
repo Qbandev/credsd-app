@@ -100,7 +100,7 @@ public enum ManagedConfigBlock {
 
     /// Builds the full managed block (markers + generated profiles) for the accounts each signed-in
     /// tier listed with its own credential. For each (account, role) it writes one profile per tier
-    /// that listed it (read-only and operator), so each role row in the UI can offer Agent and/or
+    /// that listed it (Agent and Personal), so each role row in the UI can offer Agent and/or
     /// Personal. A tier that was not listed contributes nothing. A profile is skipped
     /// and reported when a value is invalid, when its (credential, account, role) is already
     /// configured, or when its profile name would duplicate a section the user has outside the
@@ -395,8 +395,8 @@ public enum ManagedProfileGenerator {
         public let text: String
     }
 
-    /// The profiles for a single account/role pair: one per configured tier in `tiers` (read-only, operator).
-    /// The read-only profile name gets a `-ro` suffix. Validates the account id, role and credential
+    /// The profiles for a single account/role pair: one per configured tier in `tiers` (Agent, Personal).
+    /// The Agent profile name gets a `-ro` suffix. Validates the account id, role and credential
     /// names before rendering, dedupes names against `usedNames`, and throws on any invalid value so
     /// the caller can skip and report it. The `credential_process` line always comes from the one
     /// `CredentialProcessLine.build`.
@@ -413,14 +413,14 @@ public enum ManagedProfileGenerator {
         try ConfigValueValidator.validateRoleName(role)
         let base = slug(accountName: accountName, role: role)
         var result: [GeneratedProfile] = []
-        // Operator first (the primary profile keeps the plain slug), then read-only with `-ro`.
+        // Operator first (the primary profile keeps the plain slug), then Agent with `-ro`.
         if tiers.contains(.operator), let op = integration.operatorTier.resolvedName {
             result.append(try make(tier: .operator, credential: op, base: base, suffix: nil,
                                     accountID: accountID, role: role, integration: integration,
                                     credsGetPath: credsGetPath, usedNames: &usedNames))
         }
-        if tiers.contains(.readOnly), let ro = integration.readOnlyTier.resolvedName {
-            result.append(try make(tier: .readOnly, credential: ro, base: base, suffix: "ro",
+        if tiers.contains(.agent), let ro = integration.agentTier.resolvedName {
+            result.append(try make(tier: .agent, credential: ro, base: base, suffix: "ro",
                                     accountID: accountID, role: role, integration: integration,
                                     credsGetPath: credsGetPath, usedNames: &usedNames))
         }
@@ -440,7 +440,7 @@ public enum ManagedProfileGenerator {
         if let overrideName = override?.profileName, ProfileNameValidator.isValid(overrideName), overrideName != "default" {
             desired = overrideName
         } else if let suffix {
-            // the read-only twin carries the `-ro` suffix; if the operator twin's base already
+            // the Agent twin carries the `-ro` suffix; if the operator twin's base already
             // ends in `-ro`, give it `-op` so a Personal profile can never be mistaken for an Agent one.
             desired = "\(base)-\(suffix)"
         } else if base.hasSuffix("-ro") {

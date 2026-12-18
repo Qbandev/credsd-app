@@ -11,12 +11,12 @@ final class ReviewSummaryNotAllowedTests: XCTestCase {
     func testBreakdownCountsEachTierAgentFirst() {
         let summary = ReviewSummary([
             planned("op-a", .operator, role: "Admin", .notAllowed),
-            planned("agent-a", .readOnly, role: "Admin", .notAllowed),
-            planned("agent-b", .readOnly, role: "Billing", .notAllowed),
-            planned("agent-c", .readOnly, role: "ReadOnly", .new),
+            planned("agent-a", .agent, role: "Admin", .notAllowed),
+            planned("agent-b", .agent, role: "Billing", .notAllowed),
+            planned("agent-c", .agent, role: "ReadOnly", .new),
         ])
         XCTAssertEqual(summary.notAllowedByTier, [
-            ReviewSummary.TierCount(tier: .readOnly, count: 2),
+            ReviewSummary.TierCount(tier: .agent, count: 2),
             ReviewSummary.TierCount(tier: .operator, count: 1),
         ])
         XCTAssertEqual(summary.notAllowedTitle, "Not allowed by creds · 3 (2 Agent, 1 Personal)")
@@ -30,9 +30,9 @@ final class ReviewSummaryNotAllowedTests: XCTestCase {
 
     func testHeadlineCountsProfilesNotRoles() {
         let summary = ReviewSummary([
-            planned("agent-a", .readOnly, role: "Admin", .notAllowed),
+            planned("agent-a", .agent, role: "Admin", .notAllowed),
             planned("op-a", .operator, role: "Admin", .notAllowed),
-            planned("agent-b", .readOnly, role: "ReadOnly", .new),
+            planned("agent-b", .agent, role: "ReadOnly", .new),
         ])
         XCTAssertEqual(summary.headline, "1 new profile to add, 0 already configured, 2 not allowed by creds")
         XCTAssertFalse(summary.headline.contains("role"))

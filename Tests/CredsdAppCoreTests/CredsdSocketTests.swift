@@ -142,6 +142,13 @@ final class CredsdSocketPathTests: XCTestCase {
     func testMacPaths() {
         XCTAssertEqual(CredsdSocketPath.userSocket(home: "/Users/x"), "/Users/x/Library/Application Support/credsd/credsd.sock")
         XCTAssertEqual(CredsdSocketPath.systemSocket, "/var/run/credsd/credsd.sock")
+        XCTAssertEqual(CredsdSocketPath.systemDataDir, "/Library/Application Support/credsd")
+    }
+    #else
+    func testLinuxPaths() {
+        XCTAssertEqual(CredsdSocketPath.userSocket(home: "/home/x"), "/home/x/.local/share/credsd/credsd.sock")
+        XCTAssertEqual(CredsdSocketPath.userDataDir(home: "/home/x"), "/home/x/.local/share/credsd")
+        XCTAssertEqual(CredsdSocketPath.systemDataDir, "/var/lib/credsd")
     }
     #endif
 
@@ -157,9 +164,10 @@ final class CredsdSocketPathTests: XCTestCase {
 /// The real Unix-socket transport against a tiny in-process server on a short /tmp path.
 final class UnixSocketTransportTests: XCTestCase {
     /// Binds a listener, accepts one connection on a background thread, reads a line and answers `reply`.
-    /// `holdOpen` keeps the connection open and silent that long after the request, before the reply.
-    private func serve(reply: Data, closeWithoutNewline: Bool = false,
-                       holdOpen: TimeInterval = 0) throws -> (path: String, received: () -> Data) {
+    /// `holdOpen` keeps the connection open and silent that long after the request, before the reply;
+    /// `silentAfter` keeps it open and silent that long after the reply.
+    private func serve(reply: Data, closeWithoutNewline: Bool = false, holdOpen: TimeInterval = 0,
+                       silentAfter: TimeInterval = 0) throws -> (path: String, received: () -> Data) {
         let path = "/tmp/cd-\(UUID().uuidString.prefix(8)).sock"
         #if canImport(Darwin)
         let streamType = SOCK_STREAM
@@ -214,6 +222,7 @@ final class UnixSocketTransportTests: XCTestCase {
                     sent += count
                 }
             }
+            if silentAfter > 0 { Thread.sleep(forTimeInterval: silentAfter) }
         }
         return (path, { box.get() })
     }
@@ -256,6 +265,17 @@ final class UnixSocketTransportTests: XCTestCase {
             guard case .timedOut = $0 as? CredsdSocketError else { return XCTFail("\($0)") }
         }
         XCTAssertLessThan(Date().timeIntervalSince(started), 3)
+    }
+
+    /// The timeout covers the whole exchange. A reply that stops partway must not restart the wait:
+    /// at quit, every call shares one 5-second budget.
+    func testAPartialReplyDoesNotExtendTheTimeout() throws {
+        let server = try serve(reply: Data("{\"partial\"".utf8), holdOpen: 0.8, silentAfter: 4)
+        let started = Date()
+        XCTAssertThrowsError(try UnixSocketTransport(path: server.path).exchange(line: Data("x".utf8), timeout: 1)) {
+            guard case .timedOut = $0 as? CredsdSocketError else { return XCTFail("\($0)") }
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(started), 1.4)
     }
 
     func testMissingSocketIsUnreachable() {

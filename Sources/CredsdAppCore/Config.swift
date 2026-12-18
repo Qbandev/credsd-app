@@ -97,7 +97,7 @@ public struct AppConfig: Codable, Sendable, Equatable {
         guard let integration else { return [] }
         var seen = Set<String>()
         var result: [(String, CredentialTier)] = []
-        for tier in [CredentialTier.readOnly, .operator] {
+        for tier in [CredentialTier.agent, .operator] {
             if let name = integration.credentialName(for: tier), seen.insert(name).inserted {
                 result.append((name, tier))
             }

@@ -208,10 +208,12 @@ public enum ActiveDefault {
 
     /// Empties `[default]` of credentials, restoring the user's preferred region/output. A no-op when
     /// credsd-app does not own `[default]`.
-    public static func deactivate(configText: String, takeover: DefaultTakeover) -> String {
+    /// Throws when the block cannot be rewritten (a duplicate begin or a missing end marker), so a
+    /// caller never writes the unchanged text and reports it as deactivated.
+    public static func deactivate(configText: String, takeover: DefaultTakeover) throws -> String {
         guard isOwned(configText: configText) else { return configText }
         let block = deactivatedBlock(takeover: takeover)
-        return (try? ManagedConfigBlock.merge(existingConfig: configText, newBlock: block, integrationID: blockID)) ?? configText
+        return try ManagedConfigBlock.merge(existingConfig: configText, newBlock: block, integrationID: blockID)
     }
 
     /// Restores the user's original `[default]` from the takeover RECORD when credsd-app's managed

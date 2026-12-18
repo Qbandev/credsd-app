@@ -104,7 +104,8 @@ their region.
   which holds no credentials until a profile is active. Your original `[default]` is saved, and the
   confirm sheet shows the exact masked diff first. It warns if another profile uses
   `source_profile = default`. A static `[default]` in `~/.aws/credentials` blocks activation until you
-  remove it. **Give [default] back** in **Settings → Profiles** restores your own default.
+  remove it. **Give [default] back** in **Settings → Profiles** restores your own default, and signs
+  Personal out if it was the active profile.
 - **Deactivating.** Use the **Active** line or a row's menu. The app also deactivates on its own when
   the tier's session ends, when the Personal time limit runs out, and when you quit the app, log out or
   shut down. If another source would still give new terminals credentials (a `[default]` in

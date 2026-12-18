@@ -48,11 +48,12 @@ The deep reference for how credsd-app protects credentials and your config. The 
   login` on its own, and a `creds get` can itself start a login when a session is needed — credsd-app
   cannot prevent that (see [Same-user limit](agent-boundary.md#same-user-limit)).
 - **Personal is signed out of credsd when the app is done with it.** On the time limit, when you
-  deactivate Personal, when you switch to Agent, on quit, log out and power-off, and at launch, credsd-app
+  deactivate Personal, when you switch to Agent, when you give `[default]` back while Personal is active,
+  on quit, log out and power-off, and at launch, credsd-app
   asks credsd to sign the Personal credential out (`credential/logout` over the socket), even when
   rewriting `[default]` fails. Only credsd's own answer counts: an error, a timeout or an unknown reply
   is a failure, kept pending for that credential (removing the integration in Settings signs it out
-  too), and retried
+  too, and so do the Personal card's **Sign out** and **Sign out all**), and retried
   (on refresh, wake and launch), with one banner and notification per failure. If AWS could not end its
   own session, the credential is still signed out locally and the app says the AWS session may stay
   live. Quit and power-off wait 5 seconds at most; launch is the backstop. Between a sign-in and the time limit, any process running as

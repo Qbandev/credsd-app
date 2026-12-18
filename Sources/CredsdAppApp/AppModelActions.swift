@@ -44,7 +44,7 @@ extension AppModel {
         refresh()
     }
 
-    var readOnlyCredentialName: String? { config.integration?.readOnlyTier.resolvedName }
+    var agentCredentialName: String? { config.integration?.agentTier.resolvedName }
     var operatorCredentialName: String? { config.integration?.operatorTier.resolvedName }
     var anyProductionMarked: Bool { !(config.integration?.productionAccountIDs.isEmpty ?? true) }
 
@@ -72,11 +72,19 @@ extension AppModel {
     /// Runs `creds login` for one credential, surfacing the device code as credsd prints it and
     /// pinning the Agent boundary digest afterwards when asked. The gate (Touch ID, plus typed "prd"
     /// for a production Personal sign-in) has already passed in the view before this is called.
-    func signInCredential(credential: String,
-                          pinBoundaryAfter: Bool, acceptedBoundaryChange: Bool = false) {
+    /// `activateAfter` is the row to activate once this sign-in succeeds. It is recorded only when the
+    /// sign-in actually starts, so a refused sign-in never leaves it waiting for a later one.
+    func signInCredential(credential: String, pinBoundaryAfter: Bool, acceptedBoundaryChange: Bool = false,
+                          activateAfter: ActivationIntent? = nil) {
+        // one creds login at a time: a second would replace activeLogin, so Cancel and quit could no
+        // longer reach the first
+        guard activeLogin == nil else {
+            note(UIText.ActiveProfile.signInAlreadyRunning, isError: true)
+            return
+        }
         // fail closed if the credential's declared identity_type contradicts its tier (the
         // Agent tier must be identity_type "agent"; Personal must not be). A mismatch means the
-        // read-only assumption behind the Agent tier is not what credsd will actually serve, so do
+        // agent identity behind the Agent tier is not what credsd will actually serve, so do
         // NOT start a sign-in. (The map is empty when the identity_type is unknown, so an unreadable
         // credentials.toml never blocks a legitimate sign-in.)
         if let mismatch = identityTypeMismatches[credential] {
@@ -88,11 +96,11 @@ extension AppModel {
         }
         // a Personal sign-out still running would end the session this sign-in is about to create
         if credential == operatorCredentialName, personalSignOutInFlight {
-            pendingActivateAfterSignIn = nil
             note(UIText.ActiveProfile.personalSignOutRunning, isError: true)
             return
         }
         lastExitTeardownAt = nil
+        pendingActivateAfterSignIn = activateAfter
         busyMessage = "Signing in \(credential)…"
         deviceCode = nil
         deviceCodeTracker = DeviceCodeTracker()
@@ -101,7 +109,7 @@ extension AppModel {
         isSigningIn = true
         // remember which tier is signing in so only that card shows the signing-in state and
         // the single Cancel. Derived from the credential name the tiers resolve to.
-        signingInTier = credential == operatorCredentialName ? .operator : .readOnly
+        signingInTier = credential == operatorCredentialName ? .operator : .agent
         loginWasCanceled = false
         let login = CredsLogin(credsPath: credsPath, credential: credential)
         activeLogin = login
@@ -142,7 +150,7 @@ extension AppModel {
                 self.busyMessage = nil
                 // the tier that just finished signing in, used to match a pending
                 // sign-in-then-activate intent to the right credential.
-                let signedInTier: CredentialTier = credential == self.operatorCredentialName ? .operator : .readOnly
+                let signedInTier: CredentialTier = credential == self.operatorCredentialName ? .operator : .agent
                 if self.loginWasCanceled {
                     self.loginWasCanceled = false
                     // A canceled sign-in must leave nothing active: drop any pending activation.
@@ -164,7 +172,7 @@ extension AppModel {
                     // the tier that just signed in has no profiles yet (a new user, or a tier added later):
                     // signing in is what discovery was waiting for, so look for them now, once per
                     // credential per launch. It only reads credsd; nothing is written until Apply.
-                    if self.config.integration != nil, self.reviewPhase == nil, !self.tierHasProfiles(signedInTier),
+                    if self.config.integration != nil, !self.isReviewInProgress, !self.tierHasProfiles(signedInTier),
                        self.autoFoundAccountsFor.insert(credential).inserted {
                         self.startAccountListUpdate()
                     }
@@ -227,30 +235,30 @@ extension AppModel {
 
     // MARK: - per-role Agent / Personal
 
-    /// 'Agent' signs in the read-only credential (Touch ID only, gated in the view).
+    /// 'Agent' signs in the Agent credential (Touch ID only, gated in the view).
     /// `acceptBoundaryChange` is passed by the caller: the explicit Agent sign-in passes it from the
     /// gate the user confirmed, while the activate-to-sign-in path passes false so clicking a row
     /// to activate never silently re-pins a changed boundary.
-    func activateAgent(acceptBoundaryChange: Bool) {
-        guard let credential = readOnlyCredentialName else {
+    func activateAgent(acceptBoundaryChange: Bool, activateAfter: ActivationIntent? = nil) {
+        guard let credential = agentCredentialName else {
             note("No Agent credential is configured. Add one in Settings.", isError: true); return
         }
-        signInCredential(credential: credential,
-                         pinBoundaryAfter: true, acceptedBoundaryChange: acceptBoundaryChange)
+        signInCredential(credential: credential, pinBoundaryAfter: true,
+                         acceptedBoundaryChange: acceptBoundaryChange, activateAfter: activateAfter)
     }
 
     /// 'Personal' signs in the operator credential (the view already passed the gate).
-    func activatePersonal() {
+    func activatePersonal(activateAfter: ActivationIntent? = nil) {
         guard let credential = operatorCredentialName else {
             note("No Personal credential is configured. Add one in Settings.", isError: true); return
         }
-        signInCredential(credential: credential, pinBoundaryAfter: false)
+        signInCredential(credential: credential, pinBoundaryAfter: false, activateAfter: activateAfter)
     }
 
     // MARK: - Sign out (gated in the view)
 
     func signOutAgent() {
-        guard let credential = readOnlyCredentialName else { return }
+        guard let credential = agentCredentialName else { return }
         logoutCredential(credential: credential, success: "\(TierLabel.agent) signed out.", failure: "Sign-out failed for \(credential)")
     }
 
@@ -260,11 +268,14 @@ extension AppModel {
     }
 
     private func logoutCredential(credential: String, success: String, failure: String) {
+        let personal = credential == operatorCredentialName
+        if personal { recordPendingPersonalSignOut(credential) }
         busyMessage = "Signing out \(credential)…"
         Task.detached(priority: .userInitiated) { [weak self] in
             let text: String
             let severity: AppModel.MessageSeverity
-            switch CredsdClient.live().signOut(credential: credential) {
+            let outcome = CredsdClient.live().signOut(credential: credential)
+            switch outcome {
             case .signedOut:
                 text = success; severity = .info
             case .signedOutLocalOnly(let reason):
@@ -280,6 +291,7 @@ extension AppModel {
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.busyMessage = nil
+                if personal, outcome.isSignedOut { self.confirmPersonalSignedOut([credential]) }
                 self.note(text, severity: severity)
                 self.refresh()
             }
@@ -335,36 +347,41 @@ extension AppModel {
         return integration.profileOverrides[Integration.profileOverrideKey(accountID: accountID, roleName: roleName, tier: tier)] ?? ProfileOverride()
     }
 
-    /// Every managed profile name currently shown, so a rename can be checked for collisions. Used by
-    /// the editor to exclude the row's own names before validating.
+    /// Every managed profile name currently shown, so a rename can be checked for collisions.
     func allManagedProfileNames() -> Set<String> {
         var names = Set<String>()
         for group in accountGroups {
             for role in group.roles {
-                if let name = role.readOnlyProfileName { names.insert(name) }
+                if let name = role.agentProfileName { names.insert(name) }
                 if let name = role.operatorProfileName { names.insert(name) }
             }
         }
         return names
     }
 
-    /// Validate and store one tier's override (profile name + region). Blank fields clear the
-    /// override (back to the generated default). On a validation error nothing is stored. The
-    /// `[profile …]` lines are rewritten on the next Refresh roles, so a success notes that.
-    @discardableResult
-    func saveProfileOverride(accountID: String, roleName: String, tier: CredentialTier,
-                             profileName: String, region: String) -> [ProfileOverrideValidation.FieldError] {
+    /// Validates and stores one role's Agent and Personal overrides (profile name + region) in one
+    /// save, so a Save never stores half of them. Blank fields clear an override (back to the
+    /// generated default). On any validation error nothing is stored. The `[profile …]` lines are
+    /// rewritten on the next Update account list, so a success notes that.
+    func saveRoleOverrides(accountID: String, role: RoleEntry, agentName: String, personalName: String,
+                           region: String) -> [ProfileOverrideValidation.FieldError] {
         guard var integration = config.integration else { return [] }
-        let key = Integration.profileOverrideKey(accountID: accountID, roleName: roleName, tier: tier)
-        // Exclude this row's own current name so renaming to a sanitized form of itself is not a collision.
-        var others = allManagedProfileNames()
-        if let current = integration.profileOverrides[key]?.profileName { others.remove(current) }
-        let errors = ProfileOverrideValidation.validate(profileName: profileName, region: region, otherProfileNames: others)
+        let hasAgent = role.agentProfileName != nil
+        let hasPersonal = role.operatorProfileName != nil
+        let errors = ProfileOverrideValidation.validateRole(
+            agentName: hasAgent ? agentName : nil, personalName: hasPersonal ? personalName : nil, region: region,
+            allNames: allManagedProfileNames(),
+            currentAgentName: role.agentProfileName, currentPersonalName: role.operatorProfileName)
         guard errors.isEmpty else { return errors }
-        let override = ProfileOverride(
-            profileName: profileName.trimmingCharacters(in: .whitespaces).isEmpty ? nil : profileName.trimmingCharacters(in: .whitespaces),
-            region: region.trimmingCharacters(in: .whitespaces).isEmpty ? nil : region.trimmingCharacters(in: .whitespaces))
-        if override.isEmpty { integration.profileOverrides[key] = nil } else { integration.profileOverrides[key] = override }
+        func trimmed(_ text: String) -> String? {
+            let value = text.trimmingCharacters(in: .whitespaces)
+            return value.isEmpty ? nil : value
+        }
+        for (tier, name, present) in [(CredentialTier.agent, agentName, hasAgent), (.operator, personalName, hasPersonal)] where present {
+            let key = Integration.profileOverrideKey(accountID: accountID, roleName: role.roleName, tier: tier)
+            let override = ProfileOverride(profileName: trimmed(name), region: trimmed(region))
+            integration.profileOverrides[key] = override.isEmpty ? nil : override
+        }
         var updated = config
         updated.integration = integration
         update(config: updated)
@@ -391,7 +408,7 @@ extension AppModel {
         draft.displayName = state.displayName
         draft.defaultRegion = state.defaultRegion
         if !state.agentCredentialName.isEmpty {
-            draft.readOnlyTier = CredentialTierConfig(credentialName: state.agentCredentialName)
+            draft.agentTier = CredentialTierConfig(credentialName: state.agentCredentialName)
         }
         if !state.personalCredentialName.isEmpty {
             draft.operatorTier = CredentialTierConfig(credentialName: state.personalCredentialName)
@@ -405,9 +422,9 @@ extension AppModel {
         // `runRoleRefresh` directly. The view opens the review window to show progress. With no
         // session there is nothing to list, so the user lands on the empty panel, whose Sign in
         // buttons start the discovery themselves once the sign-in completes. The check reads the
-        // `creds list` sessions by the draft's credential names, because `readOnlySignedIn` and
+        // `creds list` sessions by the draft's credential names, because `agentSignedIn` and
         // `operatorSignedIn` are false until an integration exists.
-        let tierNames = [draft.readOnlyTier.resolvedName, draft.operatorTier.resolvedName].compactMap { $0 }
+        let tierNames = [draft.agentTier.resolvedName, draft.operatorTier.resolvedName].compactMap { $0 }
         if tierNames.contains(where: { sessionStatuses[$0]?.isSignedIn ?? false }) { runRoleRefresh(integration: draft) }
         return []
     }
@@ -418,13 +435,13 @@ extension AppModel {
     /// sign-in, Settings): starts the discovery and opens the review window. Does nothing while a
     /// review is already on screen.
     func startAccountListUpdate() {
-        guard let integration = config.integration, reviewPhase == nil else { return }
+        guard let integration = config.integration, !isReviewInProgress else { return }
         runRoleRefresh(integration: integration)
         openWindowByID?(StandaloneReviewWindow.identifier)
     }
 
     private func tierHasProfiles(_ tier: CredentialTier) -> Bool {
-        accountGroups.contains { $0.roles.contains { (tier == .readOnly ? $0.readOnlyProfileName : $0.operatorProfileName) != nil } }
+        accountGroups.contains { $0.roles.contains { (tier == .agent ? $0.agentProfileName : $0.operatorProfileName) != nil } }
     }
 
     func runRoleRefresh(integration: Integration) {
@@ -433,6 +450,8 @@ extension AppModel {
         discoveryCancel.reset()
         isCancellingDiscovery = false
         lastWriteAddedCount = nil
+        // results from an earlier run would show over this one (the review prefers results to progress)
+        roleRefreshPreview = nil
         rolesDiscoveryProgress = DiscoveryProgress(done: 0, total: 0)
         Diagnostics.shared.event(.roleRefresh, "refresh.start", level: .notice)
         let cancelFlag = discoveryCancel
@@ -533,17 +552,9 @@ extension AppModel {
         isWritingConfig = true
         roleRefreshPreview = nil
         Task.detached(priority: .userInitiated) { [weak self] in
-            guard let credsPath = (try? CredsdAppContext.live())?.credsPath else {
-                await MainActor.run { [weak self] in
-                    self?.busyMessage = nil
-                    if let self { self.note(self.credsNotFoundMessage(), isError: true) }
-                }
-                return
-            }
-            let coordinator = RoleRefreshCoordinator(discovery: CredsdSocketDiscovery(), credsGetPath: credsPath,
-                                                     configURL: AWSConfigFile.configURL())
             do {
-                let outcome = try coordinator.apply(preview, keepingManagedProfileNames: keepNames, integrationID: integrationID)
+                let outcome = try RoleRefreshCoordinator.apply(preview, keepingManagedProfileNames: keepNames,
+                                                               integrationID: integrationID)
                 await self?.finishRoleRefresh(added: addedCount,
                                        message: "Updated ~/.aws/config." + (outcome.backupPath.map { " Backup: \($0)." } ?? ""))
             } catch {
@@ -601,19 +612,25 @@ extension AppModel {
     /// there is a SINGLE Remove flow rather than two destructive choices.
     func managedBlockRemovalPreview(for integration: Integration) -> ManagedBlockRemovalPreview {
         let configURL = AWSConfigFile.configURL()
-        let originalData = (try? Data(contentsOf: configURL)) ?? Data()
-        // The removal logic (UTF-8 decode, own block, masked diff, hasBlocks,
-        // refusal) lives in Core's RemovalPlan so it is tested there; the view only renders this.
-        let plan = RemovalPlan.make(configData: originalData, integration: integration, label: configURL.lastPathComponent)
-        // a non-UTF-8 config is refused — nothing is written and the integration is NOT
-        // dropped. Surface the reason and return a refused preview the apply path will not act on.
-        if let refusedReason = plan.refusedReason {
-            note(refusedReason, isError: true)
+        // an unreadable or non-UTF-8 config is refused: nothing is written and the integration is
+        // NOT dropped. Surface the reason and return a refused preview the apply path will not act on.
+        func refused(_ reason: String) -> ManagedBlockRemovalPreview {
+            note(reason, isError: true)
             return ManagedBlockRemovalPreview(
                 integrationID: integration.id, integrationName: integration.displayName,
                 maskedDiff: "", newConfig: "", configURL: configURL,
-                configHash: AWSConfigFile.contentHash(of: originalData), hasBlocks: false, refused: true)
+                configHash: "", hasBlocks: false, refused: true)
         }
+        let originalData: Data
+        do {
+            originalData = try AWSConfigFile.readIfPresent(configURL)
+        } catch {
+            return refused("Could not read ~/.aws/config, so nothing was changed: \(error.localizedDescription)")
+        }
+        // The removal logic (UTF-8 decode, own block, masked diff, hasBlocks,
+        // refusal) lives in Core's RemovalPlan so it is tested there; the view only renders this.
+        let plan = RemovalPlan.make(configData: originalData, integration: integration, label: configURL.lastPathComponent)
+        if let refusedReason = plan.refusedReason { return refused(refusedReason) }
         return ManagedBlockRemovalPreview(
             integrationID: integration.id, integrationName: integration.displayName,
             maskedDiff: plan.maskedDiff, newConfig: plan.newConfig, configURL: configURL,

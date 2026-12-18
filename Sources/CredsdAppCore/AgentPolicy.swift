@@ -185,17 +185,23 @@ public enum PolicyTempFile {
             .appendingPathComponent("credsd-app-policy-\(UUID().uuidString)", isDirectory: true)
         try FileSafety.ensurePrivateDirectory(dir)
         let fileURL = dir.appendingPathComponent("policy.json")
-        let fd = open(fileURL.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
-        guard fd >= 0 else { throw FileSafety.FileError.chmodFailed("could not create policy temp file (errno \(errno))") }
-        defer { close(fd) }
-        var offset = 0
-        try data.withUnsafeBytes { raw in
-            guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { return }
-            while offset < data.count {
-                let written = write(fd, base.advanced(by: offset), data.count - offset)
-                if written <= 0 { throw FileSafety.FileError.chmodFailed("write to policy temp file failed (errno \(errno))") }
-                offset += written
+        do {
+            let fd = open(fileURL.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+            guard fd >= 0 else { throw FileSafety.FileError.chmodFailed("could not create policy temp file (errno \(errno))") }
+            defer { close(fd) }
+            var offset = 0
+            try data.withUnsafeBytes { raw in
+                guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { return }
+                while offset < data.count {
+                    let written = write(fd, base.advanced(by: offset), data.count - offset)
+                    if written <= 0 { throw FileSafety.FileError.chmodFailed("write to policy temp file failed (errno \(errno))") }
+                    offset += written
+                }
             }
+        } catch {
+            // the caller gets no URL to clean up, so a failed write removes the directory it made
+            try? FileManager.default.removeItem(at: dir)
+            throw error
         }
         return fileURL
     }

@@ -22,7 +22,7 @@ public enum PersonalTeardown {
     /// Only leaving Personal for Agent signs Personal out. Personal to Personal is a re-activation,
     /// and an unowned or Agent `[default]` has nothing to leave.
     public static func shouldSignOutOnSwitch(from previous: CredentialTier?, to next: CredentialTier) -> Bool {
-        previous == .operator && next == .readOnly
+        previous == .operator && next == .agent
     }
 
     /// How long one background `credential/logout` call may wait for the daemon before it counts as failed

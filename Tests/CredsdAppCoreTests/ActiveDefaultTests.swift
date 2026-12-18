@@ -101,12 +101,25 @@ final class ActiveDefaultTests: XCTestCase {
         let activated = try ActiveDefault.activate(configText: plan.newConfigText, profileName: "p",
                                                    credentialProcessValue: credValue, region: "us-east-1",
                                                    takeover: plan.takeover)
-        let deactivated = ActiveDefault.deactivate(configText: activated, takeover: plan.takeover)
+        let deactivated = try ActiveDefault.deactivate(configText: activated, takeover: plan.takeover)
         XCTAssertNil(ActiveDefault.activeProfileName(in: deactivated))
         XCTAssertTrue(AWSConfigValidator.isValid(deactivated))
         let def = parse(deactivated).first { $0.name == "default" }
         XCTAssertNil(def?.credentialName)
         XCTAssertEqual(def?.region, "eu-west-1", "deactivate restores the user's region, not the active one")
+    }
+
+    // a damaged block (its end marker gone) cannot be rewritten. Deactivate must say so, not hand the
+    // text back unchanged: that write "succeeds", the app says Deactivated, and [default] still serves.
+    func testDeactivateThrowsWhenTheBlockCannotBeRewritten() throws {
+        let plan = try ActiveDefault.takeoverPlan(configText: "[default]\nregion = eu-west-1\n").get()
+        let activated = try ActiveDefault.activate(configText: plan.newConfigText, profileName: "p",
+                                                   credentialProcessValue: credValue, region: nil, takeover: plan.takeover)
+        let damaged = activated.components(separatedBy: "\n")
+            .filter { $0.trimmingCharacters(in: .whitespaces) != ActiveDefault.endMarker() }
+            .joined(separator: "\n")
+        XCTAssertNotNil(ActiveDefault.activeProfileName(in: damaged))
+        XCTAssertThrowsError(try ActiveDefault.deactivate(configText: damaged, takeover: plan.takeover))
     }
 
     /// Round-trip the real sequence that broke in the field: activate, deactivate, activate again —
@@ -116,7 +129,7 @@ final class ActiveDefaultTests: XCTestCase {
         let first = try ActiveDefault.activate(configText: plan.newConfigText, profileName: "a",
                                                credentialProcessValue: credValue, region: "us-east-1", takeover: plan.takeover)
         XCTAssertTrue(AWSConfigValidator.isValid(first))
-        let off = ActiveDefault.deactivate(configText: first, takeover: plan.takeover)
+        let off = try ActiveDefault.deactivate(configText: first, takeover: plan.takeover)
         XCTAssertTrue(AWSConfigValidator.isValid(off))
         XCTAssertNil(ActiveDefault.activeProfileName(in: off))
         let again = try ActiveDefault.activate(configText: off, profileName: "b",

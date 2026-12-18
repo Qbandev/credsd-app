@@ -29,7 +29,7 @@ struct ReviewWindowView: View {
         #if canImport(AppKit)
         // The window-tagging NSViewRepresentable draws as an opaque placeholder under ImageRenderer,
         // so attach it only in the real app.
-        .background { if !PanelRenderMode.isSnapshot { ReviewWindowConfigurator() } }
+        .background { if !PanelRenderMode.isSnapshot { WindowReader { $0.identifier = NSUserInterfaceItemIdentifier(StandaloneReviewWindow.identifier) } } }
         .onExitCommand { closeWindow() }
         .onDisappear { model.dismissReview() }
         // a discovery that ends without a result (sign in first, daemon error) has nothing to show:
@@ -346,9 +346,9 @@ private struct ReviewResultsView: View {
     }
 
     private func tierBadge(for tier: CredentialTier) -> some View {
-        PanelTag(text: tier == .readOnly ? UIText.List.tagAgent : UIText.List.tagPersonal,
+        PanelTag(text: tier == .agent ? UIText.List.tagAgent : UIText.List.tagPersonal,
                  color: TierStyle.color(for: tier))
-            .help(tier == .readOnly ? UIText.List.tagAgentHelp : UIText.List.tagPersonalHelp)
+            .help(tier == .agent ? UIText.List.tagAgentHelp : UIText.List.tagPersonalHelp)
     }
 
     /// A compact list of planned profiles. showTier leads each row with its tier, for the not-allowed
@@ -446,19 +446,3 @@ private struct ReviewDisclosure<Content: View>: View {
     }
 }
 
-#if canImport(AppKit)
-/// Tags the review window's NSWindow with the shared identifier so a reopen (Dock/Finder) brings it
-/// to the front instead of opening the panel behind it (StandaloneReviewWindow).
-private struct ReviewWindowConfigurator: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        DispatchQueue.main.async {
-            view.window?.identifier = NSUserInterfaceItemIdentifier(StandaloneReviewWindow.identifier)
-        }
-        return view
-    }
-    func updateNSView(_ nsView: NSView, context: Context) {
-        nsView.window?.identifier = NSUserInterfaceItemIdentifier(StandaloneReviewWindow.identifier)
-    }
-}
-#endif

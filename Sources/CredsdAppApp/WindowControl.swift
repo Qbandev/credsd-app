@@ -46,6 +46,24 @@ enum MenuBarPanel {
     }
 }
 
+/// Hands over the hosting NSWindow as soon as the view joins it: the review and setup windows tag it
+/// with their scene id so a reopen can find them, and Settings records its window.
+struct WindowReader: NSViewRepresentable {
+    let onWindow: (NSWindow) -> Void
+    func makeNSView(context: Context) -> NSView { ReaderView(onWindow: onWindow) }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    final class ReaderView: NSView {
+        let onWindow: (NSWindow) -> Void
+        init(onWindow: @escaping (NSWindow) -> Void) { self.onWindow = onWindow; super.init(frame: .zero) }
+        required init?(coder: NSCoder) { nil }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window { onWindow(window) }
+        }
+    }
+}
+
 /// The standalone discovery/review window. Its AppKit window is tagged with this
 /// identifier so a reopen can detect it and bring it to the front instead of opening the panel
 /// behind it. The window itself is built in the review-window work; this is the shared
@@ -102,6 +120,18 @@ enum DockWindowCounter {
 /// appeared to do nothing. We become a `.regular` app while Settings is open so the window
 /// can own the foreground, bring it to the front explicitly, and restore the Dock policy on close.
 enum SettingsPresenter {
+    /// The Settings scene window, recorded by SettingsView (SwiftUI's own identifier on it is left
+    /// alone). Never "the first titled window", which could be the main, review or setup window.
+    @MainActor private static weak var window: NSWindow?
+
+    /// Called when SettingsView joins its window. A new window may not exist yet when `open` looks
+    /// for it on the next run-loop turn, so it is brought forward here.
+    @MainActor
+    static func adopt(_ newWindow: NSWindow) {
+        window = newWindow
+        bringToFront(newWindow)
+    }
+
     @MainActor
     static func open(openSettings: () -> Void) {
         Diagnostics.shared.event(.app, "settings.open", level: .notice)
@@ -117,13 +147,18 @@ enum SettingsPresenter {
         DockPolicy.apply(regular: true)
         openSettings()
         NSApp.activate(ignoringOtherApps: true)
-        // The Settings window is created asynchronously by the Settings scene; grab it on the next
-        // run-loop turn, pull it to the front, and watch for its close to restore the Dock policy.
+        // An already open Settings window is pulled to the front on the next run-loop turn; a new
+        // one is brought forward by `adopt` when it is built. A closed window is never re-shown.
         DispatchQueue.main.async {
-            guard let settings = settingsWindow() else { return }
-            settings.makeKeyAndOrderFront(nil)
-            settings.orderFrontRegardless()
+            guard let settings = window, settings.isVisible else { return }
+            bringToFront(settings)
         }
+    }
+
+    @MainActor
+    private static func bringToFront(_ settings: NSWindow) {
+        settings.makeKeyAndOrderFront(nil)
+        settings.orderFrontRegardless()
     }
 
     /// open Settings from the macOS app menu's "Settings…" command (and ⌘,). A `.commands`
@@ -135,15 +170,6 @@ enum SettingsPresenter {
     static func openFromMenu() {
         open {
             NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
-        }
-    }
-
-    /// The Settings scene window: a titled window that can become main and is not the menu-bar panel.
-    private static func settingsWindow() -> NSWindow? {
-        NSApp.windows.first { window in
-            window.styleMask.contains(.titled)
-                && window.canBecomeMain
-                && !(window.contentView is NSStatusBarButton)
         }
     }
 }

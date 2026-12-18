@@ -18,12 +18,12 @@ final class RedesignViewModelTests: XCTestCase {
     }
 
     func testTierCardButtonsAndDots() {
-        let signedOut = TierCardModel(tier: .readOnly, state: .signedOut)
+        let signedOut = TierCardModel(tier: .agent, state: .signedOut)
         XCTAssertEqual(signedOut.button, .signIn)
         XCTAssertEqual(signedOut.dot, .grey)
         XCTAssertEqual(signedOut.stateText, UIText.Card.signedOut)
 
-        let signedIn = TierCardModel(tier: .readOnly, state: .signedIn)
+        let signedIn = TierCardModel(tier: .agent, state: .signedIn)
         XCTAssertEqual(signedIn.button, .signOut)
         XCTAssertEqual(signedIn.dot, .green)
 
@@ -42,7 +42,7 @@ final class RedesignViewModelTests: XCTestCase {
     // with the daemon not answering the card shows a grey "Status unknown" and its primary
     // action is not actionable, so the view disables Copy / Sign in until credsd replies.
     func testUnknownTierStateIsGreyAndNotActionable() {
-        let unknown = TierCardModel(tier: .readOnly, state: .unknown)
+        let unknown = TierCardModel(tier: .agent, state: .unknown)
         XCTAssertEqual(unknown.dot, .grey)
         XCTAssertEqual(unknown.stateText, UIText.Card.statusUnknown)
         XCTAssertFalse(unknown.isActionable)
@@ -52,7 +52,7 @@ final class RedesignViewModelTests: XCTestCase {
     // MARK: Row primary action
 
     func testRowCopiesWhenSignedInAndNeverRelogsAgent() {
-        let action = RowPrimaryAction.decide(tier: .readOnly, state: .signedIn, accountIsProduction: true)
+        let action = RowPrimaryAction.decide(tier: .agent, state: .signedIn, accountIsProduction: true)
         XCTAssertEqual(action.title, UIText.List.copy)
         XCTAssertFalse(action.runsLogin, "Agent already signed in must not re-run creds login")
         XCTAssertFalse(action.requiresGate, "Agent copy does not gate")
@@ -126,11 +126,19 @@ final class RedesignViewModelTests: XCTestCase {
     func testProfileRowCountMatchesVisibleRows() {
         // One account, two roles: one with both tiers (2 rows) and one read-only only (1 row) = 3.
         let group = AccountGroup(accountID: "a", accountDisplayName: "Acme", isProduction: false, roles: [
-            RoleEntry(roleName: "admin", readOnlyProfileName: "acme-admin-ro", operatorProfileName: "acme-admin"),
-            RoleEntry(roleName: "ro", readOnlyProfileName: "acme-ro", operatorProfileName: nil),
+            RoleEntry(roleName: "admin", agentProfileName: "acme-admin-ro", operatorProfileName: "acme-admin"),
+            RoleEntry(roleName: "ro", agentProfileName: "acme-ro", operatorProfileName: nil),
         ])
         XCTAssertEqual(group.profileRowCount, 3)
         XCTAssertEqual([group, group].profileRowCount, 6)
     }
 
+    // "How to install" opens the install guide (every other banner action retries), and a settings
+    // file that cannot be loaded says why.
+    func testBannerActionsAndLoadErrorReason() {
+        XCTAssertEqual(ErrorBanner.make(for: .credsNotInstalled).actionURL, HelpLinks.credsdInstall)
+        XCTAssertNil(ErrorBanner.make(for: .daemonNotRunning).actionURL)
+        let load = ErrorBanner.make(for: .couldNotLoadSettings(reason: "config.json is not valid JSON"))
+        XCTAssertEqual(load.detail, "config.json is not valid JSON")
+    }
 }

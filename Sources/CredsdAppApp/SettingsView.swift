@@ -23,6 +23,9 @@ struct SettingsView: View {
             SettingsGeneralPane().tabItem { Label(UIText.Settings.paneGeneral, systemImage: "gearshape") }
         }
         .frame(width: 580, height: 560)
+        #if canImport(AppKit)
+        .background { if !PanelRenderMode.isSnapshot { WindowReader { SettingsPresenter.adopt($0) } } }
+        #endif
     }
 }
 
@@ -125,7 +128,7 @@ struct SettingsProfilesPane: View {
     var body: some View {
         SettingsPane {
             signInCard
-            tierCard(UIText.Settings.Profiles.agentGroup, name: model.readOnlyCredentialName, isAgent: true)
+            tierCard(UIText.Settings.Profiles.agentGroup, name: model.agentCredentialName, isAgent: true)
             tierCard(UIText.Settings.Profiles.personalGroup, name: operatorCredentialName, isAgent: false)
             giveBackCard
             handWrittenCard
@@ -155,7 +158,7 @@ struct SettingsProfilesPane: View {
                     Spacer()
                     Button(UIText.Footer.update) { model.startAccountListUpdate() }
                         .buttonStyle(PanelActionStyle())
-                        .disabled(model.isBusy || model.reviewPhase != nil)
+                        .disabled(model.isBusy || model.isReviewInProgress)
                         .help(UIText.Settings.Profiles.updateTooltip)
                     Button(UIText.Settings.Profiles.change) { isAddingNew = false; editing = integration }
                         .buttonStyle(PanelActionStyle())
@@ -187,7 +190,7 @@ struct SettingsProfilesPane: View {
                 Text(UIText.Settings.Profiles.credsCredential(name ?? "—"))
                     .font(.caption2).foregroundStyle(.secondary)
                 if isAgent, name != nil {
-                    PanelTag(text: UIText.Settings.Profiles.agentTypeOk, color: TierStyle.color(for: .readOnly))
+                    PanelTag(text: UIText.Settings.Profiles.agentTypeOk, color: TierStyle.color(for: .agent))
                 }
                 Spacer()
             }

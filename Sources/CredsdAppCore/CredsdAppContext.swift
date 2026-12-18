@@ -71,4 +71,4 @@ public struct CredsdAppContext: Sendable {
         return ProfileGrouping.listing(profiles, config: config, managedProfileNames: managedProfileNames)
     }
 
-    public var readOnlyCredential: String? { config.integration?.readOnlyTier.resolvedName }}
+    public var agentCredential: String? { config.integration?.agentTier.resolvedName }}

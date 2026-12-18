@@ -29,7 +29,7 @@ public struct CredsAllowList: Sendable, Equatable {
     public let typesByCredential: [String: String]
 
     /// credential name → the `identity_type` value its table declares (`agent` for the
-    /// read-only Agent tier, a non-`agent` value such as `user` for a human/Personal tier), when the
+    /// Agent tier, a non-`agent` value such as `user` for a human/Personal tier), when the
     /// table was readable and parseable. Used to fail a sign-in closed if a credential's declared
     /// identity_type contradicts the tier it is configured as.
     public let identityTypesByCredential: [String: String]
@@ -56,7 +56,7 @@ public struct CredsAllowList: Sendable, Equatable {
     public func identityType(_ credential: String) -> String? { identityTypesByCredential[credential] }
 
     /// + a clear notice when the credential's identity contradicts the tier it is
-    /// configured as — the Agent (read-only) tier must be an `agent` identity, and a non-Agent
+    /// configured as — the Agent tier must be an `agent` identity, and a non-Agent
     /// (Personal) tier must NOT be. credsd writes `identity_type = "agent"` only for agent
     /// credentials and OMITS the key for human ones (upstream `credentials.rs`), so a credential
     /// whose table is cleanly readable but declares no `identity_type` is a human (non-agent).
@@ -167,10 +167,8 @@ public struct CredsAllowList: Sendable, Equatable {
     /// override is deliberately NOT honoured here, matching `CommandRunner`, which never forwards it
     /// to the `creds` child; both resolve the data dir the same way (the per-user and system installs).
     static func locate(home: URL, uid: String, fileManager: FileManager) -> URL? {
-        let dataDirs = [
-            home.appendingPathComponent("Library/Application Support/credsd"),
-            URL(fileURLWithPath: "/Library/Application Support/credsd"),
-        ]
+        let dataDirs = [CredsdSocketPath.userDataDir(home: home.path), CredsdSocketPath.systemDataDir]
+            .map { URL(fileURLWithPath: $0) }
         for dir in dataDirs {
             let candidate = dir.appendingPathComponent("callers/\(uid)/credentials.toml")
             if fileManager.fileExists(atPath: candidate.path) { return candidate }

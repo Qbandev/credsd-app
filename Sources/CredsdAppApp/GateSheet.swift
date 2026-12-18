@@ -7,8 +7,8 @@ extension View {
     func buttonStyleTag(tint: Color, filled: Bool = false) -> some View {
         self.font(.caption.weight(.semibold))
             .padding(.horizontal, 12).padding(.vertical, 5)
-            .foregroundStyle(filled ? AnyShapeStyle(.white) : AnyShapeStyle(tint))
-            .background(Capsule().fill(filled ? tint : tint.opacity(0.15)))
+            .foregroundStyle(filled ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+            .background(Capsule().fill(filled ? tint : tint.opacity(0.25)))
     }
 }
 

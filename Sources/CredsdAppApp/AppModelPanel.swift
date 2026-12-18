@@ -19,15 +19,15 @@ extension AppModel {
         if signingInTier == tier { return .signingIn }
         // use the per-tier status so a session that is expiring or expired shows as such, not a
         // flat signed-in/out. `.from` maps active→signedIn, expiring/expired through, others→signedOut.
-        let status = tier == .readOnly ? readOnlyStatus : operatorStatus
+        let status = tier == .agent ? agentStatus : operatorStatus
         return TierSessionState.from(status: status, isSigningIn: false)
     }
 
     /// The error banner to show over the list, or nil. A banner never re-runs first-run:
     /// it sits above the existing list while an integration is configured.
     var panelErrorKind: PanelErrorKind? {
-        if configLoadError != nil { return .couldNotLoadSettings }
-        if let agentName = config.integration?.readOnlyTier.resolvedName,
+        if let configLoadError { return .couldNotLoadSettings(reason: AccountMasker.maskTwelveDigitIDs(in: configLoadError)) }
+        if let agentName = config.integration?.agentTier.resolvedName,
            identityTypeMismatches[agentName] != nil {
             return .identityMismatch(name: agentName)
         }
@@ -103,6 +103,9 @@ extension AppModel {
         return nil
     }
 
+    /// A discovery, its results or a write is on screen, so another Update account list must wait.
+    var isReviewInProgress: Bool { reviewPhase?.isInProgress ?? false }
+
     /// Dismisses the review window's state: clears a finished write's Done and unwritten results, and,
     /// if a discovery is still running, cancels it (which writes nothing).
     func dismissReview() {
@@ -116,8 +119,10 @@ extension AppModel {
     /// Identity Center logout that fails still signed the local session out (`.signedOutLocalOnly`), so
     /// it is not an error; any other failure is, because the session may still be live.
     func signOutAll() {
-        let credentials = [readOnlyCredentialName, operatorCredentialName].compactMap { $0 }
+        let credentials = [agentCredentialName, operatorCredentialName].compactMap { $0 }
         guard !credentials.isEmpty else { return }
+        let personal = operatorCredentialName
+        if let personal { recordPendingPersonalSignOut(personal) }
         busyMessage = "Signing out…"
         Diagnostics.shared.event(.creds, "signout.all", fields: [.count("credentials", credentials.count)], level: .notice)
         Task.detached(priority: .userInitiated) { [weak self] in
@@ -125,9 +130,11 @@ extension AppModel {
             // sign out every credential even when an earlier one fails, then judge them together.
             let outcomes = credentials.map { client.signOut(credential: $0) }
             let hardFailure = outcomes.contains { !$0.isSignedOut }
+            let confirmed = zip(credentials, outcomes).filter { $0.1.isSignedOut }.map(\.0)
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.busyMessage = nil
+                if let personal, confirmed.contains(personal) { self.confirmPersonalSignedOut([personal]) }
                 self.note(hardFailure ? "Some sessions could not be fully signed out."
                                       : UIText.Toast.signedOutBoth,
                           severity: hardFailure ? .warning : .info)

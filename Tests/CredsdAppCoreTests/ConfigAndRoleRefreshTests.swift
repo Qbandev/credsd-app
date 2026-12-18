@@ -8,7 +8,7 @@ final class ConfigAndRoleRefreshTests: XCTestCase {
         Integration(
             displayName: "Org",
             defaultRegion: "us-east-1",
-            readOnlyTier: CredentialTierConfig(credentialName: "agent"),
+            agentTier: CredentialTierConfig(credentialName: "agent"),
             operatorTier: CredentialTierConfig(credentialName: "operator")
         )
     }
@@ -63,13 +63,43 @@ final class ConfigAndRoleRefreshTests: XCTestCase {
     func testSafeWriteAbortsWhenFileChangedSincePreview() throws {
         let url = tempDir().appendingPathComponent("config")
         try "[default]\nregion = us-east-1\n".write(to: url, atomically: true, encoding: .utf8)
-        let hash = AWSConfigFile.contentHash(of: url)
+        let hash = AWSConfigFile.contentHash(of: try Data(contentsOf: url))
         let edited = "[profile other]\nregion = eu-west-1\n"
         try edited.write(to: url, atomically: true, encoding: .utf8)
         XCTAssertThrowsError(try AWSConfigFile.safeWrite(newContents: "[default]\noutput = json\n", to: url, expectedHash: hash)) {
             XCTAssertEqual($0 as? AWSConfigFile.WriteError, .changedSincePreview)
         }
         XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), edited, "nothing is written when the file changed")
+    }
+
+    // a config that exists but cannot be read is an error, never an empty file: treating it as empty
+    // would let a write replace the whole file with only the managed block (the day's backup already
+    // exists, so nothing else stops it). A missing file is still empty.
+    func testUnreadableConfigIsNeverTreatedAsEmpty() throws {
+        let dir = tempDir()
+        XCTAssertEqual(try AWSConfigFile.readIfPresent(dir.appendingPathComponent("missing")), Data())
+
+        let url = dir.appendingPathComponent("config")
+        let original = "[profile keep]\nregion = eu-west-1\n"
+        try original.write(to: url, atomically: true, encoding: .utf8)
+        try "".write(to: dir.appendingPathComponent("config.bak-\(AWSConfigFile.dayStamp(Date()))"),
+                     atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: url.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path) }
+        // root reads a 0o000 file anyway (the Linux CI container runs as root), so there is no
+        // unreadable file to test with there; macOS CI and local runs are not root
+        guard getuid() != 0 else { return }
+
+        XCTAssertThrowsError(try AWSConfigFile.readIfPresent(url))
+        XCTAssertThrowsError(try AWSConfigFile.safeWrite(newContents: "[default]\noutput = json\n", to: url,
+                                                         expectedHash: AWSConfigFile.contentHash(of: Data())))
+        let coordinator = RoleRefreshCoordinator(
+            discovery: FixedDiscovery(accounts: [DiscoveredAccount(accountID: "111111111111", accountName: "Alpha", roles: ["Admin"])]),
+            credsGetPath: executableStub(), configURL: url, loadAllowList: { _ in CredsAllowList(pairsByCredential: [:]) })
+        XCTAssertThrowsError(try coordinator.prepare(integration: integration()))
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), original, "nothing was written")
     }
 
     /// A real executable file, so `RoleRefreshCoordinator.prepare` accepts the creds path in tests.
@@ -133,6 +163,19 @@ final class ConfigAndRoleRefreshTests: XCTestCase {
         let loaded = try AppConfigStore.load(from: url)
         XCTAssertEqual(loaded.config.integration?.defaultRegion, "eu-west-1")
         XCTAssertTrue(loaded.dropped.isEmpty)
+    }
+
+    // config.json keeps the Agent tier under "readOnlyTier" (what every saved config holds and what
+    // install-check.sh expects), whatever the Swift property is called.
+    func testAgentTierIsStoredUnderItsOriginalKey() throws {
+        let json = #"{"id":"int","displayName":"Org","defaultRegion":"eu-west-1","readOnlyTier":{"credentialName":"agent"}}"#
+        let integration = try JSONDecoder().decode(Integration.self, from: Data(json.utf8))
+        XCTAssertEqual(integration.credentialName(for: CredentialTier(rawValue: "read-only")!), "agent")
+        let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(integration)) as? [String: Any]
+        XCTAssertNotNil(encoded?["readOnlyTier"])
+        XCTAssertEqual(Set(encoded?.keys.map { $0 } ?? []),
+                       ["id", "displayName", "defaultRegion", "readOnlyTier", "operatorTier", "productionAccountIDs",
+                        "accountNames", "profileOverrides"])
     }
 
     // a world-writable config.json is refused rather than trusted.
@@ -259,7 +302,7 @@ final class ConfigAndRoleRefreshTests: XCTestCase {
         let integration = integration()
 
         let first = try coordinator.prepare(integration: integration)
-        try coordinator.apply(first)
+        try RoleRefreshCoordinator.apply(first)
         let afterFirst = try String(contentsOf: url, encoding: .utf8)
         // Three account/role pairs × two tiers (read-only + operator twins) = six profiles.
         XCTAssertEqual(afterFirst.components(separatedBy: "credential_process").count - 1, 6,
@@ -269,7 +312,7 @@ final class ConfigAndRoleRefreshTests: XCTestCase {
         XCTAssertFalse(second.hasChanges, "a re-refresh of the same discovery changes nothing")
         XCTAssertEqual(second.mergedConfig.components(separatedBy: "credential_process").count - 1, 6,
                        "the rebuilt block still holds every profile; nothing is emptied")
-        try coordinator.apply(second)
+        try RoleRefreshCoordinator.apply(second)
         XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), afterFirst,
                        "re-refresh is idempotent: the block is byte-for-byte identical")
     }
@@ -289,7 +332,7 @@ final class ConfigAndRoleRefreshTests: XCTestCase {
             DiscoveredAccount(accountID: "111111111111", accountName: "Alpha", roles: ["Admin", "ReadOnly"]),
             DiscoveredAccount(accountID: "222222222222", accountName: "Beta", roles: ["Admin"]),
         ]), credsGetPath: executableStub(), configURL: url, loadAllowList: allowList)
-        try full.apply(full.prepare(integration: integ))
+        try RoleRefreshCoordinator.apply(full.prepare(integration: integ))
 
         // Second refresh no longer returns Alpha's ReadOnly role: its two twin profiles are now stale.
         let reduced = RoleRefreshCoordinator(discovery: FixedDiscovery(accounts: [
@@ -317,7 +360,7 @@ final class ConfigAndRoleRefreshTests: XCTestCase {
         let keep = try XCTUnwrap(ReviewSelection.profilesToKeep(
             allNew: allNew, selectedNew: allNew, alreadyManaged: alreadyManaged,
             removableStale: removing, removing: removing))
-        try reduced.apply(preview, keepingManagedProfileNames: keep, integrationID: integ.id)
+        try RoleRefreshCoordinator.apply(preview, keepingManagedProfileNames: keep, integrationID: integ.id)
         let afterRemoval = try String(contentsOf: url, encoding: .utf8)
         XCTAssertEqual(afterRemoval.components(separatedBy: "credential_process").count - 1, 4,
                        "removing the stale profiles leaves only the four current ones")
@@ -412,7 +455,7 @@ final class ConfigAndRoleRefreshTests: XCTestCase {
         XCTAssertTrue(summary.newProfiles.allSatisfy { $0.role == "Admin" })
         XCTAssertFalse(summary.newProfiles.isEmpty)
         XCTAssertTrue(summary.headline.contains("2 new profiles to add"))
-        XCTAssertTrue(summary.newProfiles.contains { $0.tier == .operator } && summary.newProfiles.contains { $0.tier == .readOnly })
+        XCTAssertTrue(summary.newProfiles.contains { $0.tier == .operator } && summary.newProfiles.contains { $0.tier == .agent })
     }
 
     func testReviewSummarySaysNothingToWriteWhenAllConfigured() throws {
@@ -462,7 +505,7 @@ final class ConfigAndRoleRefreshTests: XCTestCase {
                     DiscoveredAccount(accountID: "222222222222", accountName: "Beta", roles: ["Admin"])]
         let first = RoleRefreshCoordinator(discovery: FixedDiscovery(accounts: both), credsGetPath: executableStub(),
                                            configURL: url, loadAllowList: allowList)
-        try first.apply(first.prepare(integration: integ))
+        try RoleRefreshCoordinator.apply(first.prepare(integration: integ))
 
         // Personal is signed out and Agent now lists only Alpha. Beta's Agent profile is stale; both of
         // Personal's profiles belong to the unlisted tier and must not be reported as removable.
@@ -490,7 +533,7 @@ final class ConfigAndRoleRefreshTests: XCTestCase {
                     DiscoveredAccount(accountID: "222222222222", accountName: "Beta", roles: ["Admin"])]
         let first = RoleRefreshCoordinator(discovery: FixedDiscovery(accounts: both), credsGetPath: executableStub(),
                                            configURL: url, loadAllowList: allowList)
-        try first.apply(first.prepare(integration: integ))
+        try RoleRefreshCoordinator.apply(first.prepare(integration: integ))
 
         let second = RoleRefreshCoordinator(
             discovery: FixedDiscovery(accounts: both, signedOut: ["operator"], overrides: ["agent": [both[0]]]),
@@ -501,7 +544,7 @@ final class ConfigAndRoleRefreshTests: XCTestCase {
         let keep = try XCTUnwrap(ReviewSelection.profilesToKeep(
             allNew: [], selectedNew: [], alreadyManaged: Set(preview.reviewSummary.alreadyManaged.map(\.name)),
             removableStale: Set(preview.removedProfileNames), removing: Set(preview.removedProfileNames)))
-        try second.apply(preview, keepingManagedProfileNames: keep, integrationID: integ.id)
+        try RoleRefreshCoordinator.apply(preview, keepingManagedProfileNames: keep, integrationID: integ.id)
         let written = try String(contentsOf: url, encoding: .utf8)
         XCTAssertTrue(written.contains("[profile alpha-admin]"))
         XCTAssertTrue(written.contains("[profile beta-admin]"), "Personal's profiles survive")
@@ -556,7 +599,7 @@ final class ConfigAndRoleRefreshTests: XCTestCase {
             discovery: FixedDiscovery(accounts: [], signedOut: ["agent", "operator"]),
             credsGetPath: executableStub(), configURL: url, loadAllowList: { _ in CredsAllowList(pairsByCredential: [:]) })
         XCTAssertThrowsError(try coordinator.prepare(integration: integration())) {
-            XCTAssertEqual($0 as? DiscoveryError, .signInRequired(tiers: [.readOnly, .operator]))
+            XCTAssertEqual($0 as? DiscoveryError, .signInRequired(tiers: [.agent, .operator]))
         }
         XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "")
     }

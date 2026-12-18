@@ -6,7 +6,7 @@ final class GroupingAndShellTests: XCTestCase {
         let integration = Integration(
             displayName: "Org",
             defaultRegion: "us-east-1",
-            readOnlyTier: CredentialTierConfig(credentialName: "agent"),
+            agentTier: CredentialTierConfig(credentialName: "agent"),
             operatorTier: CredentialTierConfig(credentialName: "operator"),
             productionAccountIDs: productionAccountIDs,
             accountNames: ["123456789012": "Alpha", "210987654321": "Beta"]
@@ -28,14 +28,14 @@ final class GroupingAndShellTests: XCTestCase {
         XCTAssertEqual(classified.count, 2)
         XCTAssertEqual(classified.first { $0.profile.name == "alpha-admin" }?.accountDisplayName, "Alpha")
         XCTAssertEqual(classified.first { $0.profile.name == "alpha-admin" }?.tier, .operator)
-        XCTAssertEqual(classified.first { $0.profile.name == "alpha-admin-ro" }?.tier, .readOnly)
+        XCTAssertEqual(classified.first { $0.profile.name == "alpha-admin-ro" }?.tier, .agent)
     }
 
     // Validation rejects a credential name reused across tiers.
     func testValidationRejectsDuplicateCredentialNames() {
         let integration = Integration(
             displayName: "Org", defaultRegion: "us-east-1",
-            readOnlyTier: CredentialTierConfig(credentialName: "dup"),
+            agentTier: CredentialTierConfig(credentialName: "dup"),
             operatorTier: CredentialTierConfig(credentialName: "dup")
         )
         XCTAssertTrue(IntegrationValidation.validate(integration).contains(.duplicateCredentialName("dup")))
@@ -52,10 +52,10 @@ final class GroupingAndShellTests: XCTestCase {
         XCTAssertEqual(groups.map(\.accountDisplayName), ["Alpha", "Beta"])
         let alpha = groups.first { $0.accountDisplayName == "Alpha" }
         XCTAssertEqual(alpha?.roles.count, 1)
-        XCTAssertEqual(alpha?.roles.first?.readOnlyProfileName, "alpha-admin-ro")
+        XCTAssertEqual(alpha?.roles.first?.agentProfileName, "alpha-admin-ro")
         XCTAssertEqual(alpha?.roles.first?.operatorProfileName, "alpha-admin")
         // Beta has only an operator profile, so its read-only action is absent.
-        XCTAssertNil(groups.first { $0.accountDisplayName == "Beta" }?.roles.first?.readOnlyProfileName)
+        XCTAssertNil(groups.first { $0.accountDisplayName == "Beta" }?.roles.first?.agentProfileName)
     }
 
     // Production is an explicit manual mark by account id; no name guessing.
@@ -131,9 +131,9 @@ final class GroupingAndShellTests: XCTestCase {
         XCTAssertEqual(listing.managed.map(\.accountDisplayName), ["Alpha"])
         let role = listing.managed.first?.roles.first
         XCTAssertEqual(role?.roleName, "AdministratorAccess")
-        XCTAssertEqual(role?.readOnlyProfileName, "agent-blockchain-dev-admin")
+        XCTAssertEqual(role?.agentProfileName, "agent-blockchain-dev-admin")
         XCTAssertEqual(role?.operatorProfileName, "blockchain-dev-admin")
-        XCTAssertTrue(role?.readOnlyIsHandWritten ?? false)
+        XCTAssertTrue(role?.agentIsHandWritten ?? false)
         XCTAssertTrue(role?.operatorIsHandWritten ?? false)
         XCTAssertEqual(role?.region, "us-east-1")
 
@@ -160,8 +160,8 @@ final class GroupingAndShellTests: XCTestCase {
         let listing = ProfileGrouping.listing(AWSConfigParser.parse(text), config: config,
                                               managedProfileNames: ManagedConfigBlock.managedProfileNames(in: text))
         let role = listing.managed.first?.roles.first
-        XCTAssertEqual(role?.readOnlyProfileName, "alpha-admin-ro")
-        XCTAssertFalse(role?.readOnlyIsHandWritten ?? true)
+        XCTAssertEqual(role?.agentProfileName, "alpha-admin-ro")
+        XCTAssertFalse(role?.agentIsHandWritten ?? true)
     }
 
     func testFilterGroupsMatchesAccountAndRole() {
@@ -193,9 +193,9 @@ final class GroupingAndShellTests: XCTestCase {
             profile("agent-alpha-dev", "agent", "123456789012", "Dev"),
         ], config: makeConfig()))
         let role = groups.first?.roles.first
-        XCTAssertEqual(role?.readOnlyProfileName, "agent-alpha-dev")
+        XCTAssertEqual(role?.agentProfileName, "agent-alpha-dev")
         XCTAssertEqual(role?.operatorProfileName, "alpha-dev")
-        XCTAssertEqual(role?.readOnlyDuplicateNames, ["agent", "agent-alpha-dev"])
+        XCTAssertEqual(role?.agentDuplicateNames, ["agent", "agent-alpha-dev"])
         XCTAssertEqual(role?.operatorDuplicateNames, [])
     }
 
@@ -209,7 +209,7 @@ final class GroupingAndShellTests: XCTestCase {
         let role = groups.first?.roles.first
         XCTAssertEqual(role?.operatorProfileName, "alpha-dev")
         XCTAssertEqual(role?.operatorDuplicateNames, ["legacy-dev", "alpha-dev"])
-        XCTAssertEqual(role?.readOnlyDuplicateNames, [])
+        XCTAssertEqual(role?.agentDuplicateNames, [])
     }
 
     // The generated "-ro" naming counts as a twin too.
@@ -219,7 +219,7 @@ final class GroupingAndShellTests: XCTestCase {
             profile("alpha-admin-ro", "agent", "123456789012", "Admin"),
             profile("alpha-admin", "operator", "123456789012", "Admin"),
         ], config: makeConfig()))
-        XCTAssertEqual(groups.first?.roles.first?.readOnlyProfileName, "alpha-admin-ro")
+        XCTAssertEqual(groups.first?.roles.first?.agentProfileName, "alpha-admin-ro")
     }
 
     // No twin by name: keep ~/.aws/config order, not alphabetical order.
@@ -230,8 +230,8 @@ final class GroupingAndShellTests: XCTestCase {
             profile("personal", "operator", "123456789012", "Admin"),
         ], config: makeConfig()))
         let role = groups.first?.roles.first
-        XCTAssertEqual(role?.readOnlyProfileName, "zeta")
-        XCTAssertEqual(role?.readOnlyDuplicateNames, ["zeta", "beta"])
+        XCTAssertEqual(role?.agentProfileName, "zeta")
+        XCTAssertEqual(role?.agentDuplicateNames, ["zeta", "beta"])
     }
 
     func testIsAgentTwin() {
@@ -254,8 +254,8 @@ final class GroupingAndShellTests: XCTestCase {
             AWSProfile(name: "agent-alpha-dev", credentialName: "agent", accountID: "123456789012", roleName: "Dev", region: "eu-west-1"),
         ], config: makeConfig()))
         let role = groups.first?.roles.first
-        XCTAssertEqual(role?.readOnlyProfileName, "agent-alpha-dev")
-        XCTAssertEqual(role?.readOnlyRegion, "eu-west-1")
+        XCTAssertEqual(role?.agentProfileName, "agent-alpha-dev")
+        XCTAssertEqual(role?.agentRegion, "eu-west-1")
         XCTAssertEqual(role?.operatorRegion, "us-east-2")
         XCTAssertEqual(role?.region, "eu-west-1")
     }
@@ -267,7 +267,7 @@ final class GroupingAndShellTests: XCTestCase {
             AWSProfile(name: "agent-alpha-dev", credentialName: "agent", accountID: "123456789012", roleName: "Dev"),
         ], config: makeConfig()))
         let role = groups.first?.roles.first
-        XCTAssertEqual(role?.readOnlyRegion, "us-east-2")
+        XCTAssertEqual(role?.agentRegion, "us-east-2")
         XCTAssertEqual(role?.operatorRegion, "us-east-2")
     }
 
@@ -293,10 +293,10 @@ final class GroupingAndShellTests: XCTestCase {
         let listing = ProfileGrouping.listing(AWSConfigParser.parse(text), config: makeConfig(),
                                               managedProfileNames: ManagedConfigBlock.managedProfileNames(in: text))
         let role = listing.managed.first?.roles.first
-        XCTAssertEqual(role?.readOnlyProfileName, "agent-alpha-dev")
-        XCTAssertEqual(role?.readOnlyDuplicateNames, [])
-        XCTAssertEqual(role?.readOnlyRegion, "us-east-2")
-        XCTAssertTrue(role?.readOnlyIsHandWritten ?? false)
+        XCTAssertEqual(role?.agentProfileName, "agent-alpha-dev")
+        XCTAssertEqual(role?.agentDuplicateNames, [])
+        XCTAssertEqual(role?.agentRegion, "us-east-2")
+        XCTAssertTrue(role?.agentIsHandWritten ?? false)
         XCTAssertFalse(listing.unmanaged.map(\.name).contains("default"))
     }
 
@@ -311,7 +311,7 @@ final class GroupingAndShellTests: XCTestCase {
         """
         let listing = ProfileGrouping.listing(AWSConfigParser.parse(text), config: makeConfig(),
                                               managedProfileNames: ManagedConfigBlock.managedProfileNames(in: text))
-        XCTAssertEqual(listing.managed.first?.roles.first?.readOnlyDuplicateNames, ["default", "agent-alpha-dev"])
+        XCTAssertEqual(listing.managed.first?.roles.first?.agentDuplicateNames, ["default", "agent-alpha-dev"])
     }
 
     // Profile names can embed an account id, so the duplicate tooltip masks 12-digit runs.

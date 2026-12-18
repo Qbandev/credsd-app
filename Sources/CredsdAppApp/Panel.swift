@@ -14,8 +14,8 @@ struct MenuBarTitleView: View {
             Image(systemName: model.hasActiveProfile ? "key.horizontal.fill" : "key.horizontal")
                 .imageScale(.small)
                 .foregroundStyle(activeTint)
-            if model.readOnlySignedIn {
-                Circle().fill(TierStyle.color(for: .readOnly)).frame(width: 7, height: 7)
+            if model.agentSignedIn {
+                Circle().fill(TierStyle.color(for: .agent)).frame(width: 7, height: 7)
             }
             if model.operatorSignedIn {
                 Circle().fill(TierStyle.color(for: .operator)).frame(width: 7, height: 7)
@@ -116,10 +116,12 @@ struct PanelActionStyle: ButtonStyle {
             .font(.caption.weight(.semibold))
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
-            .foregroundStyle(filled ? AnyShapeStyle(.white) : AnyShapeStyle(tint))
+            // an outline button's label is `.primary`, not the tint: tint-coloured text falls to
+            // about 2:1 over a light backdrop seen through the translucent panel; the fill carries the colour.
+            .foregroundStyle(filled ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
             .background(
                 Capsule().fill(filled ? tint.opacity(configuration.isPressed ? 0.7 : 1.0)
-                                      : tint.opacity(configuration.isPressed ? 0.28 : 0.15)))
+                                      : tint.opacity(configuration.isPressed ? 0.4 : 0.25)))
     }
 }
 
@@ -138,10 +140,10 @@ struct PanelTag: View {
             .font(.caption2.weight(.semibold))
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            // a stronger fill and a full-strength label keep tags readable (WCAG AA) in both
-            // light and dark; the capsule no longer clips its text vertically.
-            .background(color.opacity(0.18), in: Capsule())
-            .foregroundStyle(color)
+            // the label is `.primary` and the fill carries the colour: tint-coloured text measured
+            // under 2:1 over a light backdrop seen through the translucent panel, and in light mode.
+            .background(color.opacity(0.25), in: Capsule())
+            .foregroundStyle(.primary)
             .fixedSize()
     }
 }
@@ -157,7 +159,6 @@ struct PanelContent: View {
     @Binding var activeGate: GateRequest?
     @Binding var editingRow: PanelProfileRow?
     let openSettings: () -> Void
-    let onUpdate: (Integration) -> Void
     let openSetup: () -> Void
     /// Opens the main window, or nil when already in the main window (then the footer omits the item).
     let openMainWindow: (() -> Void)?
@@ -178,7 +179,7 @@ struct PanelContent: View {
                 // discovery needs a credsd sign-in, so the empty state carries the Sign in buttons
                 PanelTierCards(onGate: { activeGate = $0 })
                 if model.isSigningIn { PanelDeviceCodeBanner() }
-                PanelEmptyState(onUpdate: onUpdate)
+                PanelEmptyState()
             } else {
                 PanelTierCards(onGate: { activeGate = $0 })
                 if model.isSigningIn { PanelDeviceCodeBanner() }
@@ -202,7 +203,7 @@ struct PanelContent: View {
             }
 
             Divider()
-            PanelFooter(openSettings: openSettings, onUpdate: onUpdate, openMainWindow: openMainWindow)
+            PanelFooter(openSettings: openSettings, openMainWindow: openMainWindow)
         }
     }
 }
@@ -237,7 +238,6 @@ struct MainPanelView: View {
                      activeGate: $activeGate,
                      editingRow: $editingRow,
                      openSettings: openSettingsAction,
-                     onUpdate: startUpdate,
                      openSetup: openSetupWindow,
                      openMainWindow: openMainWindow)
             .onAppear {
@@ -280,13 +280,6 @@ struct MainPanelView: View {
         #endif
     }
 
-    private func startUpdate(_ integration: Integration) {
-        #if canImport(AppKit)
-        openWindow(id: StandaloneReviewWindow.identifier)
-        #endif
-        model.runRoleRefresh(integration: integration)
-    }
-
     private func openSetupWindow() {
         #if canImport(AppKit)
         openWindow(id: SetupWindow.identifier)
@@ -318,7 +311,6 @@ struct MainWindowView: View {
                      activeGate: $activeGate,
                      editingRow: $editingRow,
                      openSettings: openSettingsAction,
-                     onUpdate: startUpdate,
                      openSetup: openSetupWindow,
                      openMainWindow: nil)
             .padding(16)
@@ -337,13 +329,6 @@ struct MainWindowView: View {
         #if canImport(AppKit)
         SettingsPresenter.open { openSettings() }
         #endif
-    }
-
-    private func startUpdate(_ integration: Integration) {
-        #if canImport(AppKit)
-        openWindow(id: StandaloneReviewWindow.identifier)
-        #endif
-        model.runRoleRefresh(integration: integration)
     }
 
     private func openSetupWindow() {
@@ -549,7 +534,7 @@ private struct PanelTierCards: View {
     let onGate: (GateRequest) -> Void
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            PanelTierCard(tier: .readOnly, onGate: onGate)
+            PanelTierCard(tier: .agent, onGate: onGate)
             PanelTierCard(tier: .operator, onGate: onGate)
         }
     }
@@ -566,10 +551,10 @@ private struct PanelTierCard: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
                 Circle().fill(dotColor(card.dot, accent: accent)).frame(width: 8, height: 8)
-                Text(tier == .readOnly ? UIText.Card.agentTitle : UIText.Card.personalTitle)
+                Text(tier == .agent ? UIText.Card.agentTitle : UIText.Card.personalTitle)
                     .font(.subheadline.weight(.semibold))
             }
-            Text(tier == .readOnly ? UIText.Card.agentDescription : UIText.Card.personalDescription)
+            Text(tier == .agent ? UIText.Card.agentDescription : UIText.Card.personalDescription)
                 .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Text(stateLine(card)).font(.caption2).foregroundStyle(.secondary)
             // with the daemon unreachable the card's real state is unknown, so a Sign in
@@ -605,7 +590,7 @@ private struct PanelTierCard: View {
     private func act(_ button: TierCardButton) {
         switch button {
         case .signIn, .signInAgain:
-            if tier == .readOnly {
+            if tier == .agent {
                 let gate = Gate.requirements(for: .agentSignIn(
                     target: "all accounts", boundaryChanged: model.agentBoundaryStatus == .changed))
                 onGate(GateRequest(gate: gate) { model.activateAgent(acceptBoundaryChange: model.agentBoundaryStatus == .changed) })
@@ -614,7 +599,7 @@ private struct PanelTierCard: View {
                 onGate(GateRequest(gate: gate) { model.activatePersonal() })
             }
         case .signOut:
-            tier == .readOnly ? model.signOutAgent() : model.signOutPersonal()
+            tier == .agent ? model.signOutAgent() : model.signOutPersonal()
         case .cancel:
             model.cancelLogin()
         }
@@ -638,11 +623,11 @@ struct PanelProfileRow: Identifiable {
     var id: String { profileName }
     /// every profile of this row's tier that points at the same role, when there is more than one.
     var duplicateNames: [String] {
-        tier == .readOnly ? roleEntry.readOnlyDuplicateNames : roleEntry.operatorDuplicateNames
+        tier == .agent ? roleEntry.agentDuplicateNames : roleEntry.operatorDuplicateNames
     }
     /// the region the shown profile declares (its own, else the role's), used for display and activation.
     var region: String? {
-        tier == .readOnly ? roleEntry.readOnlyRegion : roleEntry.operatorRegion
+        tier == .agent ? roleEntry.agentRegion : roleEntry.operatorRegion
     }
     var duplicateHelp: String {
         UIText.List.duplicateProfilesHelp(tierLabel: tier.displayName, names: duplicateNames, shown: profileName)
@@ -724,17 +709,17 @@ private struct PanelProfileList: View {
     }
 
     /// Flattens the grouped accounts into one row per profile (tier + account + role), in account
-    /// then tier order (read-only before operator), which `AccountGroup`/`RoleEntry` already sort.
+    /// then tier order (Agent before Personal), which `AccountGroup`/`RoleEntry` already sort.
     static func rows(from groups: [AccountGroup]) -> [PanelProfileRow] {
         var out: [PanelProfileRow] = []
         for group in groups {
             let key = group.accountID ?? group.accountDisplayName
             for role in group.roles {
-                if let name = role.readOnlyProfileName {
-                    out.append(PanelProfileRow(profileName: name, tier: .readOnly, accountKey: key,
+                if let name = role.agentProfileName {
+                    out.append(PanelProfileRow(profileName: name, tier: .agent, accountKey: key,
                                                accountID: group.accountID,
                                                accountName: group.accountDisplayName, isProduction: group.isProduction,
-                                               isHandWritten: role.readOnlyIsHandWritten, roleEntry: role))
+                                               isHandWritten: role.agentIsHandWritten, roleEntry: role))
                 }
                 if let name = role.operatorProfileName {
                     out.append(PanelProfileRow(profileName: name, tier: .operator, accountKey: key,
@@ -814,9 +799,9 @@ private struct MainWindowProfileTable: View {
         HStack(spacing: 8) {
             activeCell(row: row, isActive: isActive, accent: accent)
                 .frame(width: Column.active, alignment: .leading)
-            PanelTag(text: row.tier == .readOnly ? UIText.List.tagAgent : UIText.List.tagPersonal, color: accent)
+            PanelTag(text: row.tier == .agent ? UIText.List.tagAgent : UIText.List.tagPersonal, color: accent)
                 .fixedSize().frame(width: Column.tier, alignment: .leading)
-                .help(row.tier == .readOnly ? UIText.List.tagAgentHelp : UIText.List.tagPersonalHelp)
+                .help(row.tier == .agent ? UIText.List.tagAgentHelp : UIText.List.tagPersonalHelp)
             Text(row.profileName).font(.callout).lineLimit(1).truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .help(row.profileName)
@@ -866,7 +851,7 @@ private struct MainWindowProfileTable: View {
                 Image(systemName: "pencil").font(.caption2).foregroundStyle(.secondary)
                     .help(UIText.List.tagYoursHelp)
             }
-            if row.tier == .operator, row.roleEntry.readOnlyProfileName == nil {
+            if row.tier == .operator, row.roleEntry.agentProfileName == nil {
                 Image(systemName: "exclamationmark.triangle.fill").font(.caption2).foregroundStyle(.orange)
                     .help(UIText.List.noAgentProfileHelp)
             }
@@ -890,9 +875,9 @@ private struct MainWindowProfileTable: View {
                     gatedProfileCopy(row.profileName, model: model, onGate: onGate) { model.copyProfileFlag(for: row.profileName) }
                 }
                 if model.isActiveProfile(row.profileName) {
-                    Button(UIText.ActiveProfile.deactivate) { model.deactivateActiveProfile() }
+                    Button(UIText.ActiveProfile.deactivate) { model.deactivateActiveProfile() }.disabled(model.isBusy)
                 } else {
-                    Button(UIText.RowMenu.activate) { activate(row) }
+                    Button(UIText.RowMenu.activate) { activate(row) }.disabled(model.isBusy)
                 }
                 Button(UIText.RowMenu.renameAndRegion) { onEdit(row) }
             } label: {
@@ -905,6 +890,7 @@ private struct MainWindowProfileTable: View {
     }
 
     private func toggleActive(_ row: PanelProfileRow, isActive: Bool) {
+        guard !model.isBusy else { return }  // the double-click has no disabled state of its own
         if isActive { model.deactivateActiveProfile() } else { activate(row) }
     }
 
@@ -959,8 +945,8 @@ private struct PanelProfileRowView: View {
                 // it the whole panel — wider than the panel and clip the content on both sides.
                 // every badge carries a .help tooltip so a new user can learn what it means.
                 FlowLayout(spacing: 4, lineSpacing: 3) {
-                    PanelTag(text: row.tier == .readOnly ? UIText.List.tagAgent : UIText.List.tagPersonal, color: accent)
-                        .help(row.tier == .readOnly ? UIText.List.tagAgentHelp : UIText.List.tagPersonalHelp)
+                    PanelTag(text: row.tier == .agent ? UIText.List.tagAgent : UIText.List.tagPersonal, color: accent)
+                        .help(row.tier == .agent ? UIText.List.tagAgentHelp : UIText.List.tagPersonalHelp)
                     if isActive {
                         // the active profile carries an "Active" badge in its tier color.
                         PanelTag(text: UIText.ActiveProfile.activeBadge, color: accent)
@@ -974,9 +960,9 @@ private struct PanelProfileRowView: View {
                         PanelTag(text: UIText.List.tagYours, color: .gray)
                             .help(UIText.List.tagYoursHelp)
                     }
-                    // a Personal row whose role has no Agent (read-only) twin is labelled, so the
+                    // a Personal row whose role has no Agent twin is labelled, so the
                     // missing green option is explained rather than silently absent.
-                    if row.tier == .operator, row.roleEntry.readOnlyProfileName == nil {
+                    if row.tier == .operator, row.roleEntry.agentProfileName == nil {
                         PanelTag(text: UIText.List.noAgentProfile, color: .orange)
                             .help(UIText.List.noAgentProfileHelp)
                     }
@@ -1084,9 +1070,9 @@ private struct PanelProfileRowView: View {
     /// the active one.
     @ViewBuilder private var activateMenuItem: some View {
         if model.isActiveProfile(row.profileName) {
-            Button(UIText.ActiveProfile.deactivate) { model.deactivateActiveProfile() }
+            Button(UIText.ActiveProfile.deactivate) { model.deactivateActiveProfile() }.disabled(model.isBusy)
         } else {
-            Button(UIText.RowMenu.activate) { activate() }
+            Button(UIText.RowMenu.activate) { activate() }.disabled(model.isBusy)
         }
     }
 
@@ -1122,7 +1108,7 @@ private struct PanelProfileRowView: View {
     /// The sign-in half of the primary action: Agent always gates with Touch ID (and notes a changed
     /// boundary); Personal gates with Touch ID, plus typed prd on a production account.
     private func runSignIn() {
-        if row.tier == .readOnly {
+        if row.tier == .agent {
             let gate = Gate.requirements(for: .agentSignIn(
                 target: "\(row.accountName) / \(row.roleEntry.roleName)",
                 boundaryChanged: model.agentBoundaryStatus == .changed))
@@ -1138,17 +1124,14 @@ private struct PanelProfileRowView: View {
 /// The empty state shown when an integration exists but no profiles are configured yet.
 private struct PanelEmptyState: View {
     @EnvironmentObject var model: AppModel
-    let onUpdate: (Integration) -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(UIText.Empty.title).font(.headline)
             Text(UIText.Empty.body).font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Button(UIText.Empty.findMyAccounts) {
-                if let integration = model.config.integration { onUpdate(integration) }
-            }
+            Button(UIText.Empty.findMyAccounts) { model.startAccountListUpdate() }
             .buttonStyle(PanelActionStyle(tint: .accentColor, filled: true))
-            .disabled(model.isBusy)
+            .disabled(model.isBusy || model.isReviewInProgress)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 24)
@@ -1170,8 +1153,13 @@ private struct PanelErrorBanner: View {
             }
             Spacer()
             if let actionTitle = banner.actionTitle {
-                Button(actionTitle) { model.refresh() }
-                    .buttonStyle(PanelActionStyle(tint: .orange))
+                Button(actionTitle) {
+                    #if canImport(AppKit)
+                    if let url = banner.actionURL { NSWorkspace.shared.open(url); return }
+                    #endif
+                    model.refresh()
+                }
+                .buttonStyle(PanelActionStyle(tint: .orange))
             }
         }
         .padding(8)
@@ -1298,7 +1286,6 @@ private struct PanelSearchField: View {
 private struct PanelFooter: View {
     @EnvironmentObject var model: AppModel
     let openSettings: () -> Void
-    let onUpdate: (Integration) -> Void
     /// when set, the footer menu offers "Open window" (shown in the panel, hidden in the window).
     let openMainWindow: (() -> Void)?
 
@@ -1308,10 +1295,10 @@ private struct PanelFooter: View {
             Text(updatedText)
                 .font(.caption2).foregroundStyle(.secondary)
             // the update is also here, not only in the ⋯ menu, so it is easy to find
-            if let integration = model.config.integration, !PanelRenderMode.isSnapshot {
-                Button(UIText.Footer.updateNow) { onUpdate(integration) }
+            if model.config.integration != nil, !PanelRenderMode.isSnapshot {
+                Button(UIText.Footer.updateNow) { model.startAccountListUpdate() }
                     .buttonStyle(.plain).font(.caption2).foregroundStyle(Color.accentColor)
-                    .disabled(model.isBusy || model.reviewPhase != nil)
+                    .disabled(model.isBusy || model.isReviewInProgress)
                     .help(UIText.Settings.Profiles.updateTooltip)
             }
             Spacer()
@@ -1324,14 +1311,14 @@ private struct PanelFooter: View {
                     Button(UIText.Footer.openWindow) { openMainWindow() }
                     Divider()
                 }
-                if let integration = model.config.integration {
-                    Button(UIText.Footer.update) { onUpdate(integration) }
-                        .disabled(model.isBusy || model.reviewPhase != nil)
+                if model.config.integration != nil {
+                    Button(UIText.Footer.update) { model.startAccountListUpdate() }
+                        .disabled(model.isBusy || model.isReviewInProgress)
                         .help(UIText.Settings.Profiles.updateTooltip)
                 }
                 Button(UIText.Footer.settings) { openSettings() }
                 // Sign-out is ungated (it can only reduce access), matching the tier cards' Sign out.
-                Button(UIText.Footer.signOutAll) { model.signOutAll() }
+                Button(UIText.Footer.signOutAll) { model.signOutAll() }.disabled(model.isBusy)
                 Divider()
                 Button(UIText.Footer.quit) { quit() }
             } label: {

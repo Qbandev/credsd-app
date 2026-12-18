@@ -36,18 +36,18 @@ final class AppModel: ObservableObject {
     /// The single busy indicator: non-nil while any background action runs. `isBusy` disables Refresh roles
     /// and every sign-in control so two actions never overlap.
     @Published var busyMessage: String?
-    var isBusy: Bool { busyMessage != nil || isDiscoveringRoles }
+    var isBusy: Bool { busyMessage != nil || isDiscoveringRoles || isSigningIn }
     @Published var lastMessage: String?
     /// The severity of `lastMessage`, so the panel can show info (grey), a warning (amber) or an
     /// error (red). A warning is a partial success — e.g. a sign-out whose only remote step failed.
     @Published var lastMessageSeverity: MessageSeverity = .info
 
     enum MessageSeverity: Sendable, Equatable { case info, warning, error }
-    @Published var readOnlySignedIn: Bool = false
+    @Published var agentSignedIn: Bool = false
     @Published var operatorSignedIn: Bool = false
     /// the most-usable per-tier session status, so the tier card can show "expiring"/"expired"
     /// rather than only signed-in/out. Updated on every refresh from the same `creds list` snapshot.
-    @Published var readOnlyStatus: CredentialStatus = .noSession
+    @Published var agentStatus: CredentialStatus = .noSession
     @Published var operatorStatus: CredentialStatus = .noSession
     /// the profile credsd-app currently has active as `~/.aws/config` `[default]` (what new
     /// terminals use), or nil when nothing is active. Read back from the managed active-default block
@@ -206,9 +206,9 @@ final class AppModel: ObservableObject {
                 self.unmanagedProfiles = result.unmanaged
                 self.setupFacts = result.setupFacts
                 self.preflight = result.preflight
-                self.readOnlySignedIn = result.readOnlySignedIn
+                self.agentSignedIn = result.agentSignedIn
                 self.operatorSignedIn = result.operatorSignedIn
-                self.readOnlyStatus = result.readOnlyStatus
+                self.agentStatus = result.agentStatus
                 self.operatorStatus = result.operatorStatus
                 self.sessionStatuses = result.sessionStatuses
                 self.activeProfileName = result.activeProfileName
@@ -290,10 +290,10 @@ final class AppModel: ObservableObject {
         let groups: [AccountGroup]
         let unmanaged: [UnmanagedProfile]
         let setupFacts: SetupFacts
-        let readOnlySignedIn: Bool
+        let agentSignedIn: Bool
         let operatorSignedIn: Bool
         /// the most-usable per-tier session status, so the card can show expiring/expired.
-        let readOnlyStatus: CredentialStatus
+        let agentStatus: CredentialStatus
         let operatorStatus: CredentialStatus
         /// every listed credential's status, to confirm a pending sign-out for a credential that is no
         /// longer one of the tiers.
@@ -321,8 +321,8 @@ final class AppModel: ObservableObject {
     nonisolated private static func collect(config: AppConfig) -> Collected {
         guard let context = try? CredsdAppContext.live() else {
             return Collected(groups: [], unmanaged: [], setupFacts: SetupFacts(),
-                             readOnlySignedIn: false, operatorSignedIn: false,
-                             readOnlyStatus: .noSession, operatorStatus: .noSession,
+                             agentSignedIn: false, operatorSignedIn: false,
+                             agentStatus: .noSession, operatorStatus: .noSession,
                              sessionStatuses: [:], activeProfileName: nil,
                              preflight: nil, agentCredentialConfigured: false,
                              agentBoundaryReadout: .unknown, daemonReachable: false, nonSsoTiers: [:],
@@ -337,7 +337,7 @@ final class AppModel: ObservableObject {
         // Boundary is a STATUS indicator only: read the Agent credential's current digest so the row
         // can turn amber on "no boundary" or a digest change. It never affects whether a sign-in is
         // gated — both tiers always require Touch ID.
-        let agentCredential = context.readOnlyCredential
+        let agentCredential = context.agentCredential
         let agentReadout = agentCredential.map { context.backend.boundaryReadout(credential: $0) } ?? .unknown
         let credsVersion = context.backend.version()
         let preflight = Preflight.run(config: context.config, health: snapshot?.health ?? context.backend.health(),
@@ -352,7 +352,7 @@ final class AppModel: ObservableObject {
         var identityTypeMismatches: [String: String] = [:]
         for managed in context.config.managedCredentials() {
             if let notice = allowList.identityTypeMismatch(credential: managed.name,
-                                                           isAgentTier: managed.tier == .readOnly) {
+                                                           isAgentTier: managed.tier == .agent) {
                 identityTypeMismatches[managed.name] = notice
             }
         }
@@ -377,9 +377,9 @@ final class AppModel: ObservableObject {
         return Collected(groups: groups,
                          unmanaged: listing.unmanaged,
                          setupFacts: setupFacts,
-                         readOnlySignedIn: status.readOnlySignedIn,
+                         agentSignedIn: status.agentSignedIn,
                          operatorSignedIn: status.operatorSignedIn,
-                         readOnlyStatus: StatusBuilder.tierStatus(config: context.config, sessions: sessions, tier: .readOnly),
+                         agentStatus: StatusBuilder.tierStatus(config: context.config, sessions: sessions, tier: .agent),
                          operatorStatus: StatusBuilder.tierStatus(config: context.config, sessions: sessions, tier: .operator),
                          sessionStatuses: Dictionary(sessions.map { ($0.name, $0.status) }, uniquingKeysWith: { first, _ in first }),
                          activeProfileName: activeProfileName,

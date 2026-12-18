@@ -430,9 +430,11 @@ public enum UIText {
         /// once per failure episode as a banner and a system notification; credsd-app keeps retrying.
         public static let personalSignOutFailedTitle = "Personal sign-out failed"
         public static let personalSignOutFailed =
-            "credsd-app couldn't sign Personal out of credsd, so the session may still be live. It will retry automatically, or use Sign out on the Personal card."
+            "credsd-app couldn't sign Personal out of credsd, so the session may still be live. It keeps retrying until credsd confirms the sign-out."
         public static let personalSignOutRunning =
             "Personal is still being signed out. Try signing in again in a moment."
+        public static let signInAlreadyRunning =
+            "A sign-in is already running. Finish or cancel it first."
         public static let pendingSignOutNotSaved =
             "credsd-app couldn't save that Personal still needs signing out. It will keep retrying while it runs, but a restart would forget it."
         public static func menuBarTooltip(_ profile: String) -> String { "credsd-app — active: \(profile)" }
@@ -738,6 +740,7 @@ public enum UIText {
             ActiveProfile.personalSignOutFailedTitle,
             ActiveProfile.personalSignOutFailed,
             ActiveProfile.personalSignOutRunning,
+            ActiveProfile.signInAlreadyRunning,
             ActiveProfile.pendingSignOutNotSaved,
             ActiveProfile.signInThenActivateNote("demo-account", "Developer"),
             ActiveProfile.agentBoundaryChangedBlocksActivation,
@@ -752,6 +755,8 @@ public enum UIText {
 /// they are kept OUT of `UIText` and the string scan. The app never links to a start URL or an
 /// internal/private repo (removed the old `github.com/Qbandev/credsd-app` link).
 public enum HelpLinks {
+    /// How to install credsd (the "How to install" banner action).
+    public static let credsdInstall = URL(string: "https://github.com/aws/credential-daemon/blob/main/docs/install.md")!
     /// AWS CLI environment-variable precedence (new-terminal precedence).
     public static let awsEnvVars = URL(string: "https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-envvars.html")!
 }
