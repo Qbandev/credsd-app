@@ -406,6 +406,9 @@ public enum FileSafety {
     /// Writes `data` to `url` atomically. the temp file is created 0600 AT CREATION with
     /// `O_CREAT|O_EXCL|O_NOFOLLOW` (a fresh file, never following a symlink), so its bytes are never
     /// briefly world-readable. An existing destination's mode is preserved; otherwise 0600 is kept.
+    /// The temp file is flushed to disk before the rename, so a crash or power loss leaves either
+    /// the old file or the new one, never an empty one. A failed write, chmod, flush or close throws
+    /// and leaves the destination untouched.
     public static func writeAtomicPrivate(_ data: Data, to url: URL) throws {
         let fileManager = FileManager.default
         let existingMode = (try? fileManager.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int) ?? nil
@@ -429,8 +432,9 @@ public enum FileSafety {
                 }
             }
         }
-        if mode != 0o600 { _ = fchmod(descriptor, mode) }
-        close(descriptor)
+        if writeErrno == 0, mode != 0o600, fchmod(descriptor, mode) != 0 { writeErrno = errno }
+        if writeErrno == 0, fsync(descriptor) != 0 { writeErrno = errno }
+        if close(descriptor) != 0, writeErrno == 0 { writeErrno = errno }
         if writeErrno != 0 {
             try? fileManager.removeItem(at: temp)
             throw FileError.chmodFailed("write to temp for \(url.lastPathComponent) failed (errno \(writeErrno))")
