@@ -23,6 +23,9 @@ struct SettingsView: View {
             SettingsGeneralPane().tabItem { Label(UIText.Settings.paneGeneral, systemImage: "gearshape") }
         }
         .frame(width: 580, height: 560)
+        #if canImport(AppKit)
+        .background { if !PanelRenderMode.isSnapshot { WindowIdentifierTag(identifier: SettingsPresenter.identifier) } }
+        #endif
     }
 }
 

@@ -46,6 +46,24 @@ enum MenuBarPanel {
     }
 }
 
+/// Tags the hosting NSWindow with `identifier` as soon as the view joins it, so the window can be
+/// found by identifier (a reopen bringing it to the front, Settings finding its own window).
+struct WindowIdentifierTag: NSViewRepresentable {
+    let identifier: String
+    func makeNSView(context: Context) -> NSView { TagView(windowIdentifier: identifier) }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    final class TagView: NSView {
+        let windowIdentifier: String
+        init(windowIdentifier: String) { self.windowIdentifier = windowIdentifier; super.init(frame: .zero) }
+        required init?(coder: NSCoder) { nil }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            window?.identifier = NSUserInterfaceItemIdentifier(windowIdentifier)
+        }
+    }
+}
+
 /// The standalone discovery/review window. Its AppKit window is tagged with this
 /// identifier so a reopen can detect it and bring it to the front instead of opening the panel
 /// behind it. The window itself is built in the review-window work; this is the shared
@@ -102,6 +120,8 @@ enum DockWindowCounter {
 /// appeared to do nothing. We become a `.regular` app while Settings is open so the window
 /// can own the foreground, bring it to the front explicitly, and restore the Dock policy on close.
 enum SettingsPresenter {
+    static let identifier = "credsd-app.settings"
+
     @MainActor
     static func open(openSettings: () -> Void) {
         Diagnostics.shared.event(.app, "settings.open", level: .notice)
@@ -138,13 +158,10 @@ enum SettingsPresenter {
         }
     }
 
-    /// The Settings scene window: a titled window that can become main and is not the menu-bar panel.
+    /// The Settings scene window, tagged by SettingsView. Matching on the tag, not on "the first
+    /// titled window", keeps an open main, review or setup window from being brought forward instead.
     private static func settingsWindow() -> NSWindow? {
-        NSApp.windows.first { window in
-            window.styleMask.contains(.titled)
-                && window.canBecomeMain
-                && !(window.contentView is NSStatusBarButton)
-        }
+        NSApp.windows.first { $0.identifier?.rawValue == identifier }
     }
 }
 #endif

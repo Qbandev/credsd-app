@@ -16,24 +16,8 @@ struct SetupWindowView: View {
             .frame(width: 460, alignment: .leading)
             .frame(minHeight: 320, alignment: .top)
         #if canImport(AppKit)
-            .background { if !PanelRenderMode.isSnapshot { SetupWindowConfigurator() } }
+            .background { if !PanelRenderMode.isSnapshot { WindowIdentifierTag(identifier: SetupWindow.identifier) } }
         #endif
     }
 }
 
-#if canImport(AppKit)
-/// Tags the setup window's NSWindow with the shared identifier so a reopen (Dock/Finder) brings it to
-/// the front instead of opening the panel behind it (SetupWindow).
-private struct SetupWindowConfigurator: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        DispatchQueue.main.async {
-            view.window?.identifier = NSUserInterfaceItemIdentifier(SetupWindow.identifier)
-        }
-        return view
-    }
-    func updateNSView(_ nsView: NSView, context: Context) {
-        nsView.window?.identifier = NSUserInterfaceItemIdentifier(SetupWindow.identifier)
-    }
-}
-#endif
