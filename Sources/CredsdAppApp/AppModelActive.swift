@@ -464,7 +464,8 @@ extension AppModel {
     // MARK: Give [default] back (Settings)
 
     /// Removes credsd-app's managed `[default]` block and restores the user's original `[default]`
-    /// verbatim, then stops managing it (clears the persisted takeover record).
+    /// verbatim, then stops managing it (clears the persisted takeover record). Like Deactivate, it
+    /// signs Personal out when Personal was the active profile, whether or not the write succeeds.
     func giveBackDefault() {
         guard let read = readConfig() else { return }
         let takeover = config.defaultTakeover ?? DefaultTakeover(originalDefaultSection: "")
@@ -485,8 +486,11 @@ extension AppModel {
             return
         }
         let newText = ActiveDefault.giveBack(configText: read.text, takeover: takeover)
+        let signOut: (() -> Void)? = ActiveDefault.activeTier(in: read.text) == .operator ? { [weak self] in
+            self?.signOutPersonalInBackground(reason: .deactivated)
+        } : nil
         writeConfig(newText, expectedHash: read.hash, persist: persisted,
-                    successNote: UIText.ActiveProfile.gaveBack)
+                    successNote: UIText.ActiveProfile.gaveBack, afterSuccess: signOut, afterFailure: signOut)
         activeProfileName = nil
     }
 
