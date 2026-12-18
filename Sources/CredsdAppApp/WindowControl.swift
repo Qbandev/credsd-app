@@ -123,7 +123,6 @@ enum SettingsPresenter {
             guard let settings = settingsWindow() else { return }
             settings.makeKeyAndOrderFront(nil)
             settings.orderFrontRegardless()
-            observeClose(of: settings)
         }
     }
 
@@ -135,11 +134,7 @@ enum SettingsPresenter {
     @MainActor
     static func openFromMenu() {
         open {
-            if #available(macOS 14, *) {
-                NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
-            } else {
-                NSApp.sendAction(Selector(("showPreferencesWindow:")), to: nil, from: nil)
-            }
+            NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
         }
     }
 
@@ -150,17 +145,6 @@ enum SettingsPresenter {
                 && window.canBecomeMain
                 && !(window.contentView is NSStatusBarButton)
         }
-    }
-
-    private static var closeObservers: [NSObjectProtocol] = []
-    private static func observeClose(of window: NSWindow) {
-        let token = NotificationCenter.default.addObserver(
-            forName: NSWindow.willCloseNotification, object: window, queue: .main
-        ) { _ in
-            // The window is still in the list during willClose; recompute after it is removed.
-            DispatchQueue.main.async { DockPolicy.refresh() }
-        }
-        closeObservers.append(token)
     }
 }
 #endif

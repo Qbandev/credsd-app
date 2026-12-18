@@ -258,7 +258,6 @@ struct CredsdAppApp: App {
         Settings {
             SettingsView()
                 .environmentObject(model)
-                .frame(width: 580, height: 560)
                 .onAppear { model.refresh() }
         }
 

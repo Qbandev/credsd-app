@@ -608,10 +608,10 @@ private struct PanelTierCard: View {
             if tier == .readOnly {
                 let gate = Gate.requirements(for: .agentSignIn(
                     target: "all accounts", boundaryChanged: model.agentBoundaryStatus == .changed))
-                onGate(GateRequest(gate: gate) { model.activateAllAgent() })
+                onGate(GateRequest(gate: gate) { model.activateAgent(acceptBoundaryChange: model.agentBoundaryStatus == .changed) })
             } else {
                 let gate = Gate.requirements(for: .operatorSignInAll(anyProduction: model.anyProductionMarked))
-                onGate(GateRequest(gate: gate) { model.activateAllPersonal() })
+                onGate(GateRequest(gate: gate) { model.activatePersonal() })
             }
         case .signOut:
             tier == .readOnly ? model.signOutAgent() : model.signOutPersonal()

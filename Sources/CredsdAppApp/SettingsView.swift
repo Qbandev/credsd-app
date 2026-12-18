@@ -12,8 +12,7 @@ import UniformTypeIdentifiers
 
 /// Settings in a separate window: the single integration (add/edit/remove with a confirm), the
 /// production-marked accounts, and general preferences (the diagnostic log). There is no
-/// "Show in Dock" preference — credsd-app is always menu-bar-first. There is no automatic-role
-/// refresh toggle; updating the account list is always an explicit action from the menu bar panel.
+/// "Show in Dock" preference — credsd-app is always menu-bar-first.
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
 
@@ -24,7 +23,6 @@ struct SettingsView: View {
             SettingsGeneralPane().tabItem { Label(UIText.Settings.paneGeneral, systemImage: "gearshape") }
         }
         .frame(width: 580, height: 560)
-        .environmentObject(model)
     }
 }
 
@@ -517,19 +515,18 @@ struct SettingsGeneralPane: View {
 enum LoginItem {
     static var isEnabled: Bool {
         #if canImport(ServiceManagement)
-        if #available(macOS 13, *) { return SMAppService.mainApp.status == .enabled }
-        #endif
+        return SMAppService.mainApp.status == .enabled
+        #else
         return false
+        #endif
     }
 
     static func setEnabled(_ enabled: Bool, onError: (String) -> Void) {
         #if canImport(ServiceManagement)
-        if #available(macOS 13, *) {
-            do {
-                if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-            } catch {
-                onError("Could not change the login item.")
-            }
+        do {
+            if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        } catch {
+            onError("Could not change the login item.")
         }
         #endif
     }
