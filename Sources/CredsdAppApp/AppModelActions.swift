@@ -76,6 +76,12 @@ extension AppModel {
     /// sign-in actually starts, so a refused sign-in never leaves it waiting for a later one.
     func signInCredential(credential: String, pinBoundaryAfter: Bool, acceptedBoundaryChange: Bool = false,
                           activateAfter: ActivationIntent? = nil) {
+        // one creds login at a time: a second would replace activeLogin, so Cancel and quit could no
+        // longer reach the first
+        guard activeLogin == nil else {
+            note(UIText.ActiveProfile.signInAlreadyRunning, isError: true)
+            return
+        }
         // fail closed if the credential's declared identity_type contradicts its tier (the
         // Agent tier must be identity_type "agent"; Personal must not be). A mismatch means the
         // read-only assumption behind the Agent tier is not what credsd will actually serve, so do

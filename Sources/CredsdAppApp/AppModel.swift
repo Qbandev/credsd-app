@@ -36,7 +36,7 @@ final class AppModel: ObservableObject {
     /// The single busy indicator: non-nil while any background action runs. `isBusy` disables Refresh roles
     /// and every sign-in control so two actions never overlap.
     @Published var busyMessage: String?
-    var isBusy: Bool { busyMessage != nil || isDiscoveringRoles }
+    var isBusy: Bool { busyMessage != nil || isDiscoveringRoles || isSigningIn }
     @Published var lastMessage: String?
     /// The severity of `lastMessage`, so the panel can show info (grey), a warning (amber) or an
     /// error (red). A warning is a partial success — e.g. a sign-out whose only remote step failed.

@@ -433,6 +433,8 @@ public enum UIText {
             "credsd-app couldn't sign Personal out of credsd, so the session may still be live. It will retry automatically, or use Sign out on the Personal card."
         public static let personalSignOutRunning =
             "Personal is still being signed out. Try signing in again in a moment."
+        public static let signInAlreadyRunning =
+            "A sign-in is already running. Finish or cancel it first."
         public static let pendingSignOutNotSaved =
             "credsd-app couldn't save that Personal still needs signing out. It will keep retrying while it runs, but a restart would forget it."
         public static func menuBarTooltip(_ profile: String) -> String { "credsd-app — active: \(profile)" }
@@ -738,6 +740,7 @@ public enum UIText {
             ActiveProfile.personalSignOutFailedTitle,
             ActiveProfile.personalSignOutFailed,
             ActiveProfile.personalSignOutRunning,
+            ActiveProfile.signInAlreadyRunning,
             ActiveProfile.pendingSignOutNotSaved,
             ActiveProfile.signInThenActivateNote("demo-account", "Developer"),
             ActiveProfile.agentBoundaryChangedBlocksActivation,

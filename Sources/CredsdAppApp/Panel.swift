@@ -890,9 +890,9 @@ private struct MainWindowProfileTable: View {
                     gatedProfileCopy(row.profileName, model: model, onGate: onGate) { model.copyProfileFlag(for: row.profileName) }
                 }
                 if model.isActiveProfile(row.profileName) {
-                    Button(UIText.ActiveProfile.deactivate) { model.deactivateActiveProfile() }
+                    Button(UIText.ActiveProfile.deactivate) { model.deactivateActiveProfile() }.disabled(model.isBusy)
                 } else {
-                    Button(UIText.RowMenu.activate) { activate(row) }
+                    Button(UIText.RowMenu.activate) { activate(row) }.disabled(model.isBusy)
                 }
                 Button(UIText.RowMenu.renameAndRegion) { onEdit(row) }
             } label: {
@@ -905,6 +905,7 @@ private struct MainWindowProfileTable: View {
     }
 
     private func toggleActive(_ row: PanelProfileRow, isActive: Bool) {
+        guard !model.isBusy else { return }  // the double-click has no disabled state of its own
         if isActive { model.deactivateActiveProfile() } else { activate(row) }
     }
 
@@ -1084,9 +1085,9 @@ private struct PanelProfileRowView: View {
     /// the active one.
     @ViewBuilder private var activateMenuItem: some View {
         if model.isActiveProfile(row.profileName) {
-            Button(UIText.ActiveProfile.deactivate) { model.deactivateActiveProfile() }
+            Button(UIText.ActiveProfile.deactivate) { model.deactivateActiveProfile() }.disabled(model.isBusy)
         } else {
-            Button(UIText.RowMenu.activate) { activate() }
+            Button(UIText.RowMenu.activate) { activate() }.disabled(model.isBusy)
         }
     }
 
@@ -1331,7 +1332,7 @@ private struct PanelFooter: View {
                 }
                 Button(UIText.Footer.settings) { openSettings() }
                 // Sign-out is ungated (it can only reduce access), matching the tier cards' Sign out.
-                Button(UIText.Footer.signOutAll) { model.signOutAll() }
+                Button(UIText.Footer.signOutAll) { model.signOutAll() }.disabled(model.isBusy)
                 Divider()
                 Button(UIText.Footer.quit) { quit() }
             } label: {
