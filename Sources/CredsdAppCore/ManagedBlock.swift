@@ -3,7 +3,6 @@ import Foundation
 public enum ManagedBlockError: Error, Equatable, CustomStringConvertible {
     case duplicateBeginMarker
     case missingEndMarker
-    case sectionConflict([String])
 
     public var description: String {
         switch self {
@@ -11,11 +10,6 @@ public enum ManagedBlockError: Error, Equatable, CustomStringConvertible {
             return "~/.aws/config has more than one credsd-app begin marker for this block. Fix it by hand first; nothing was written."
         case .missingEndMarker:
             return "~/.aws/config has a credsd-app begin marker without its end marker. Fix it by hand first; nothing was written."
-        case .sectionConflict(let names):
-            let list = names.map { "[\($0)]" }.joined(separator: ", ")
-            return "~/.aws/config already defines \(list) outside credsd-app's markers. "
-                + "AWS tooling rejects a duplicate section, so credsd-app will not add it. "
-                + "Rename or remove the existing section first; nothing was written."
         }
     }
 }
@@ -31,6 +25,20 @@ public enum ManagedConfigBlock {
 
     public static func endMarker(integrationID: String) -> String {
         "# <<< credsd-app managed block (\(integrationID)) <<<"
+    }
+
+    /// The start of every begin and end marker, whatever the block's id.
+    static let beginPrefix = "# >>> credsd-app managed block"
+    static let endPrefix = "# <<< credsd-app managed block"
+
+    /// The line indexes of `integrationID`'s begin and end markers, or nil when either is missing.
+    private static func blockRange(integrationID: String, in lines: [String]) -> (begin: Int, end: Int)? {
+        let begin = beginMarker(integrationID: integrationID)
+        let end = endMarker(integrationID: integrationID)
+        guard let beginIndex = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == begin }),
+              let endIndex = lines[beginIndex...].firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == end })
+        else { return nil }
+        return (beginIndex, endIndex)
     }
 
     /// One profile Refresh roles considered, with what it decided to do with it.
@@ -203,16 +211,11 @@ public enum ManagedConfigBlock {
     /// Removes the marked block for `integrationID` (begin marker … end marker, inclusive), leaving
     /// every other line untouched. A no-op if the block is absent or its markers malformed.
     public static func removeManagedBlock(integrationID: String, from config: String) -> String {
-        let begin = beginMarker(integrationID: integrationID)
-        let end = endMarker(integrationID: integrationID)
         let lines = config.components(separatedBy: "\n")
-        guard let beginIndex = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == begin }),
-              let endOffset = lines[beginIndex...].firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == end }) else {
-            return config
-        }
-        var start = beginIndex
+        guard let range = blockRange(integrationID: integrationID, in: lines) else { return config }
+        var start = range.begin
         if start > 0, lines[start - 1].trimmingCharacters(in: .whitespaces).isEmpty { start -= 1 }
-        let result = Array(lines[..<start]) + Array(lines[(endOffset + 1)...])
+        let result = Array(lines[..<start]) + Array(lines[(range.end + 1)...])
         return result.joined(separator: "\n")
     }
 
@@ -242,27 +245,12 @@ public enum ManagedConfigBlock {
         var insideManaged = false
         for raw in config.components(separatedBy: "\n") {
             let line = raw.trimmingCharacters(in: .whitespaces)
-            if line.hasPrefix("# >>> credsd-app managed block") { insideManaged = true; continue }
-            if line.hasPrefix("# <<< credsd-app managed block") { insideManaged = false; continue }
+            if line.hasPrefix(beginPrefix) { insideManaged = true; continue }
+            if line.hasPrefix(endPrefix) { insideManaged = false; continue }
             guard insideManaged, let section = INIHeader.sectionName(from: line) else { continue }
             names.insert(AWSConfigParser.profileName(fromSection: section))
         }
         return names
-    }
-
-    /// Section names that appear OUTSIDE every credsd-app managed block in `config`. These are the
-    /// user's own sections; credsd-app must never add a managed section that duplicates one of them.
-    public static func sectionsOutsideManagedBlocks(in config: String) -> Set<String> {
-        var result = Set<String>()
-        var insideManaged = false
-        for raw in config.components(separatedBy: "\n") {
-            let line = raw.trimmingCharacters(in: .whitespaces)
-            if line.hasPrefix("# >>> credsd-app managed block") { insideManaged = true; continue }
-            if line.hasPrefix("# <<< credsd-app managed block") { insideManaged = false; continue }
-            guard !insideManaged, let name = INIHeader.sectionName(from: line) else { continue }
-            result.insert(name)
-        }
-        return result
     }
 
     /// A stable key for a (credential, account, role) triple, used to skip pairs that already exist
@@ -284,24 +272,6 @@ public enum ManagedConfigBlock {
         return result
     }
 
-    /// The section names a rendered managed block introduces (e.g. "profile x").
-    public static func sectionNames(in block: String) -> Set<String> {
-        var result = Set<String>()
-        for raw in block.components(separatedBy: "\n") {
-            if let name = INIHeader.sectionName(from: raw) { result.insert(name) }
-        }
-        return result
-    }
-
-    /// Refuses to write `newBlock` if any section it introduces already exists outside credsd-app's
-    /// markers, because AWS tooling (botocore's strict configparser) rejects a config with a
-    /// duplicate section and then fails every `aws`/SDK call.
-    public static func assertNoSectionConflict(newBlock: String, existingConfig: String) throws {
-        let conflicts = sectionNames(in: newBlock)
-            .intersection(sectionsOutsideManagedBlocks(in: existingConfig))
-            .sorted()
-        if !conflicts.isEmpty { throw ManagedBlockError.sectionConflict(conflicts) }
-    }
 
     /// (review-window checkboxes): returns `config` with every `[profile X]` section INSIDE this
     /// integration's managed block whose profile name is NOT in `keepProfileNames` removed, leaving
@@ -310,12 +280,9 @@ public enum ManagedConfigBlock {
     /// re-discovering or re-rendering. Profile names are unique, so dropping by name is unambiguous.
     public static func keepingManagedProfiles(in config: String, integrationID: String,
                                               keepProfileNames: Set<String>) -> String {
-        let begin = beginMarker(integrationID: integrationID)
-        let end = endMarker(integrationID: integrationID)
         let lines = config.components(separatedBy: "\n")
-        guard let beginIndex = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == begin }),
-              let endIndex = lines[beginIndex...].firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == end })
-        else { return config }
+        guard let range = blockRange(integrationID: integrationID, in: lines) else { return config }
+        let (beginIndex, endIndex) = range
 
         var result = Array(lines[...beginIndex])
         var dropping = false
@@ -337,12 +304,9 @@ public enum ManagedConfigBlock {
     /// discovery no longer returns into the rebuilt block, so a role refresh keeps them by default
     /// instead of silently deleting them. Returns "" when none match or the markers are missing.
     public static func managedProfileSections(integrationID: String, named names: Set<String>, in config: String) -> String {
-        let begin = beginMarker(integrationID: integrationID)
-        let end = endMarker(integrationID: integrationID)
         let lines = config.components(separatedBy: "\n")
-        guard let beginIndex = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == begin }),
-              let endIndex = lines[beginIndex...].firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == end })
-        else { return "" }
+        guard let range = blockRange(integrationID: integrationID, in: lines) else { return "" }
+        let (beginIndex, endIndex) = range
         var collected: [String] = []
         var keeping = false
         for raw in lines[(beginIndex + 1)..<endIndex] {
@@ -378,12 +342,7 @@ public enum ManagedConfigBlock {
         let beginIndexes = lines.indices.filter { lines[$0].trimmingCharacters(in: .whitespaces) == begin }
         guard beginIndexes.count <= 1 else { throw ManagedBlockError.duplicateBeginMarker }
 
-        guard let beginIndex = beginIndexes.first else {
-            var merged = existingConfig
-            if !merged.isEmpty && !merged.hasSuffix("\n") { merged += "\n" }
-            if !merged.isEmpty { merged += "\n" }
-            return merged + newBlock + "\n"
-        }
+        guard let beginIndex = beginIndexes.first else { return appending(newBlock, to: existingConfig) }
 
         guard let endIndex = lines[beginIndex...].firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == end }) else {
             throw ManagedBlockError.missingEndMarker
@@ -392,6 +351,15 @@ public enum ManagedConfigBlock {
         let after = Array(lines[(endIndex + 1)...])
         let rebuilt = before + newBlock.components(separatedBy: "\n") + after
         return rebuilt.joined(separator: "\n")
+    }
+
+    /// `config` with `block` appended after one blank line (none when `config` is empty), ending in
+    /// a newline.
+    static func appending(_ block: String, to config: String) -> String {
+        var result = config
+        if !result.isEmpty && !result.hasSuffix("\n") { result += "\n" }
+        if !result.isEmpty { result += "\n" }
+        return result + block + "\n"
     }
 }
 

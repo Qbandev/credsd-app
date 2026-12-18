@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds credsd-app.app (menu bar app) from SwiftPM, ad-hoc signs it with the hardened runtime,
-# and zips it. macOS only; requires the Command Line Tools (swift) at minimum.
+# Builds credsd-app.app (menu bar app) from SwiftPM and ad-hoc signs it with the hardened runtime.
+# macOS only; requires the Command Line Tools (swift) at minimum.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -76,12 +76,6 @@ codesign --force --options runtime \
 # Fail the build if verification fails (no `|| true`).
 codesign --verify --strict --verbose=2 "$APP_DIR"
 
-echo "==> Zipping"
-ZIP="$DIST/$APP_NAME.zip"
-rm -f "$ZIP"
-( cd "$DIST" && /usr/bin/ditto -c -k --keepParent "$BUNDLE" "$ZIP" )
-
 echo "==> Done: $APP_DIR"
-echo "    $ZIP"
 echo "Note: ad-hoc signed (not notarised). First launch: right-click > Open, or clear quarantine:"
 echo "  xattr -dr com.apple.quarantine \"$APP_DIR\""

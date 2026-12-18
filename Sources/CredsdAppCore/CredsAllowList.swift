@@ -13,8 +13,8 @@ import Foundation
 /// preview, instead of guessing. A credential simply absent from a readable file is also treated as
 /// `unknown` — `decision` returns `.unknown` for it rather than assuming every pair is
 /// allowed — so Refresh roles never writes a profile that `creds` might refuse.
-/// Refs: https://github.com/aws/credential-daemon tag v0.3.0 (creds get; ROLE_NOT_ALLOWED)
-///       https://github.com/aws/credential-daemon tag v0.3.0 docs (aws-idc-sso table: account_id,
+/// Refs: https://github.com/aws/credential-daemon tag v0.4.0 (creds get; ROLE_NOT_ALLOWED)
+///       https://github.com/aws/credential-daemon tag v0.4.0 docs (aws-idc-sso table: account_id,
 ///       role_name, allowed_roles; Layout callers/<uid>/credentials.toml)
 public struct CredsAllowList: Sendable, Equatable {
     /// credential name → set of "<accountID>\t<role>" pairs that credential serves (a known table).
@@ -24,7 +24,7 @@ public struct CredsAllowList: Sendable, Equatable {
     public let unknownCredentials: Set<String>
     /// credential name → the `type` value its credentials.toml table declares (e.g.
     /// `aws-idc-sso`, `aws-login`), when the table was readable and parseable. The `creds list`
-    /// `kind` field cannot be used for this — in v0.3.0 it is `session_credentials`/`access_token`
+    /// `kind` field cannot be used for this — in v0.4.0 it is `session_credentials`/`access_token`
     /// for every AWS credential — so the provider type is read from the table instead.
     public let typesByCredential: [String: String]
 
@@ -42,10 +42,6 @@ public struct CredsAllowList: Sendable, Equatable {
         self.typesByCredential = typesByCredential
         self.identityTypesByCredential = identityTypesByCredential
     }
-
-    /// The declared provider type of `credential`, when known (e.g. `aws-idc-sso`). nil when the
-    /// table was absent/unreadable or declared no `type`.
-    public func credentialType(_ credential: String) -> String? { typesByCredential[credential] }
 
     /// a tier credential whose type is KNOWN and is NOT `aws-idc-sso`. Refresh roles and the
     /// sign-in device-code hint assume aws-idc-sso, so the UI/doctor warn for these. nil when the
@@ -108,12 +104,6 @@ public struct CredsAllowList: Sendable, Equatable {
         return pairs.contains(Self.key(accountID, role)) ? .allowed : .notAllowed
     }
 
-    /// Whether `credential` may fetch `accountID`/`role`. `true` only for a confirmed-allowed pair;
-    /// an unknown allow-list is not "allowed" (Refresh roles must not write it).
-    public func allows(credential: String, accountID: String, role: String) -> Bool {
-        decision(credential: credential, accountID: accountID, role: role) == .allowed
-    }
-
     /// Whether any requested credential produced a known allow-list (used for the preview note).
     public var hasAnyKnownList: Bool { !pairsByCredential.isEmpty }
 
@@ -123,15 +113,14 @@ public struct CredsAllowList: Sendable, Equatable {
         credentialNames: [String],
         credsVersionOutput: String? = nil,
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
-        uid: String = String(getuid()),
-        fileManager: FileManager = .default
+        uid: String = String(getuid())
     ) -> CredsAllowList {
         let names = credentialNames.filter { !$0.isEmpty }
         func allUnknown() -> CredsAllowList { CredsAllowList(pairsByCredential: [:], unknownCredentials: Set(names)) }
 
         // only parse against the credsd layout this app was written for.
         guard CredsVersion.isSupported(credsVersionOutput ?? "") else { return allUnknown() }
-        guard let url = locate(home: home, uid: uid, fileManager: fileManager),
+        guard let url = locate(home: home, uid: uid, fileManager: .default),
               let raw = try? String(contentsOf: url, encoding: .utf8) else { return allUnknown() }
         // Drop TOML triple-quoted strings (e.g. a multi-line `boundary_policy = '''<json>'''`) so
         // their contents never look like a `[header]` or an `account_id = "…"` line to the scanner.
@@ -161,21 +150,17 @@ public struct CredsAllowList: Sendable, Equatable {
     private static let identityTypeKeyValue = try! NSRegularExpression(pattern: #"(?m)^\s*identity_type\s*=\s*"([^"]*)""#)
 
     /// The `type = "..."` value declared at the top level of a credential's TOML region, or nil.
-    static func credentialType(in region: String) -> String? {
-        let range = NSRange(region.startIndex..., in: region)
-        guard let match = typeKeyValue.firstMatch(in: region, range: range),
-              let valueRange = Range(match.range(at: 1), in: region) else { return nil }
-        return String(region[valueRange])
-    }
+    static func credentialType(in region: String) -> String? { firstCapture(typeKeyValue, in: region) }
 
     /// The `identity_type = "..."` value declared at the top level of a credential's TOML region, or
     /// nil. `type` and `identity_type` are distinct keys; the `type` regex alone would not match
     /// `identity_type` (its line starts with `identity_`), so the two never collide.
-    static func identityType(in region: String) -> String? {
-        let range = NSRange(region.startIndex..., in: region)
-        guard let match = identityTypeKeyValue.firstMatch(in: region, range: range),
-              let valueRange = Range(match.range(at: 1), in: region) else { return nil }
-        return String(region[valueRange])
+    static func identityType(in region: String) -> String? { firstCapture(identityTypeKeyValue, in: region) }
+
+    private static func firstCapture(_ regex: NSRegularExpression, in text: String) -> String? {
+        guard let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let valueRange = Range(match.range(at: 1), in: text) else { return nil }
+        return String(text[valueRange])
     }
 
     /// The first existing `<data dir>/callers/<uid>/credentials.toml`. credsd's `CREDSD_DATA_DIR`
@@ -221,13 +206,7 @@ public struct CredsAllowList: Sendable, Equatable {
     /// first segment equals `name` only after stripping quotes (`["name"]`, `['name']`) is
     /// `suspicious`; anything else is `none`.
     private static func headerMatch(_ line: String, name: String) -> HeaderMatch {
-        var text = line.trimmingCharacters(in: .whitespaces)
-        guard text.hasPrefix("[") else { return .none }
-        while text.hasPrefix("[") { text.removeFirst() }
-        while text.hasSuffix("]") { text.removeLast() }
-        text = text.trimmingCharacters(in: .whitespaces)
-        let firstSegment = (text.split(separator: ".", maxSplits: 1).first.map(String.init) ?? text)
-            .trimmingCharacters(in: .whitespaces)
+        guard let firstSegment = headerName(line) else { return .none }
         if firstSegment == name { return .clean }
         let unquoted = firstSegment.trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
         return unquoted == name ? .suspicious : .none

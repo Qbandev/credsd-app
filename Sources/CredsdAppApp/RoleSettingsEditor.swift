@@ -1,7 +1,7 @@
 import SwiftUI
 import CredsdAppCore
 
-/// The per-row editor opened by the sliders icon on a role row: rename that role's Agent
+/// The per-row editor opened from a role row's ⋯ menu: rename that role's Agent
 /// and Personal profiles and set their region. Changes are saved to `config.json` and applied to
 /// `~/.aws/config` on the next Update account list. Presented as a sheet from `Panel.swift`.
 struct RoleSettingsEditor: View {
@@ -17,24 +17,24 @@ struct RoleSettingsEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Profile settings — \(role.roleName)").font(.headline)
+            Text(UIText.ProfileEditor.title(role.roleName)).font(.headline)
             if role.readOnlyProfileName != nil {
-                field("Agent profile name", text: $agentName, placeholder: role.readOnlyProfileName ?? "")
+                field(UIText.ProfileEditor.agentName, text: $agentName, placeholder: role.readOnlyProfileName ?? "")
             }
             if role.operatorProfileName != nil {
-                field("Personal profile name", text: $personalName, placeholder: role.operatorProfileName ?? "")
+                field(UIText.ProfileEditor.personalName, text: $personalName, placeholder: role.operatorProfileName ?? "")
             }
-            field("Region", text: $region, placeholder: role.region ?? model.config.integration?.defaultRegion ?? "")
+            field(UIText.ProfileEditor.region, text: $region, placeholder: role.region ?? model.config.integration?.defaultRegion ?? "")
             if !errors.isEmpty {
                 ForEach(errors.map(\.description), id: \.self) { message in
                     Text(message).font(.caption2).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Text("Applied on the next Update account list.").font(.caption2).foregroundStyle(.secondary)
+            Text(UIText.ProfileEditor.appliedNext).font(.caption2).foregroundStyle(.secondary)
             HStack {
                 Spacer()
-                Button("Cancel") { dismiss() }
-                Button("Save") { save() }.keyboardShortcut(.defaultAction)
+                Button(UIText.Settings.cancel) { dismiss() }
+                Button(UIText.Settings.save) { save() }.keyboardShortcut(.defaultAction)
             }
         }
         .padding(14)

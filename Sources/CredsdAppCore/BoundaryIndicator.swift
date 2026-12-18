@@ -21,18 +21,10 @@ public enum AgentBoundaryStatus: Sendable, Equatable {
 /// re-pin decision. Keeping it here (not in the view) makes the self-clearing bug testable:
 /// a changed boundary is pinned again ONLY after the user accepts it through the Agent gate.
 public enum BoundaryIndicator {
-    /// `daemonReachable` is false when creds is missing or the daemon did not answer — then there is
-    /// nothing trustworthy to show, so the row is `.notApplicable` rather than a misleading amber.
-    public static func status(liveDigest: String?, pinned: String?, daemonReachable: Bool) -> AgentBoundaryStatus {
-        guard daemonReachable else { return .notApplicable }
-        guard let liveDigest else { return .noBoundary }
-        guard let pinned else { return .confirmed }
-        return liveDigest == pinned ? .confirmed : .changed
-    }
-
     /// maps a `creds boundary show` readout to the status. A read error is `.unknown` (grey), a
     /// confirmed absence is `.noBoundary` (amber), and a present boundary is confirmed or changed
-    /// against the pin. An unreachable daemon is always `.notApplicable`.
+    /// against the pin. An unreachable daemon (creds missing or not answering) is always
+    /// `.notApplicable`: there is nothing trustworthy to show.
     public static func status(readout: CredsdBackend.BoundaryReadout, pinned: String?, daemonReachable: Bool) -> AgentBoundaryStatus {
         guard daemonReachable else { return .notApplicable }
         switch readout {

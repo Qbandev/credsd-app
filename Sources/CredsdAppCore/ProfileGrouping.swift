@@ -154,7 +154,7 @@ public enum ProfileGrouping {
         let classified = classify(profiles, config: config)
         let mainProfiles = classified.filter { $0.accountID != nil && $0.roleName != nil }
         // Names already shown elsewhere: the main list, and any section inside the managed block
-        // (e.g. the sso-session) that is not itself a main-list row.
+        // that is not itself a main-list row.
         let shownElsewhere = Set(mainProfiles.map { $0.profile.name }).union(managedProfileNames)
         return (group(mainProfiles, managedProfileNames: managedProfileNames),
                 unmanaged(profiles, config: config, excludingNames: shownElsewhere))

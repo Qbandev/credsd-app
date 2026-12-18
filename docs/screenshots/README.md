@@ -7,10 +7,11 @@ placeholders.
 To (re)generate them, on a Mac with the repo checked out:
 
 ```bash
-./scripts/render-local.sh ./screens --docs
+./scripts/render-local.sh "$TMPDIR/credsd-screens" --docs
 ```
 
-That renders every screen (light and dark) into `./screens/` and copies the curated **light**
+That renders every screen (light and dark) into `$TMPDIR/credsd-screens/`, outside the repository,
+and copies the curated **light**
 variants this folder needs into `docs/screenshots/`. Review them, then commit.
 
 The renders use **fake fixture data only** (fictional account names, example portal URLs, a fake
@@ -27,4 +28,4 @@ Files the README and docs reference:
 | `wizard-tools-light.png` | First-run wizard, Tools step |
 | `takeover-confirm-light.png` | One-time `[default]` takeover confirm sheet |
 | `settings-general-light.png` | Settings → General (includes the Personal session time limit) |
-| `review-results-light.png` | Policy / role review results |
+| `review-results-light.png` | Update account list review window |

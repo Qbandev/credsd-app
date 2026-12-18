@@ -34,7 +34,7 @@ public struct AWSProfile: Codable, Sendable, Equatable, Identifiable {
 /// The ONE INI section-header parser. Every scan of `~/.aws/config` headers goes through
 /// here, so the rules for what counts as a `[section]` live in a single place: a trailing `\r`
 /// (CRLF files) is trimmed, a trailing `# comment` after the `]` is dropped, and the inner text has
-/// its internal whitespace collapsed so `[sso-session foo]` and `[sso-session foo]` compare equal.
+/// its internal whitespace collapsed so `[profile  foo]` (two spaces) and `[profile foo]` compare equal.
 public enum INIHeader {
     /// The normalised section name of a header line, or nil if the line is not a `[section]` header.
     public static func sectionName(from rawLine: String) -> String? {
@@ -195,12 +195,6 @@ public enum AWSConfigFile {
             return URL(fileURLWithPath: AppConfigStore.expandTilde(override))
         }
         return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".aws/credentials")
-    }
-
-    public static func loadProfiles(from url: URL? = nil) -> [AWSProfile] {
-        let target = url ?? configURL()
-        guard let text = try? String(contentsOf: target, encoding: .utf8) else { return [] }
-        return AWSConfigParser.parse(text)
     }
 
     public enum ReadError: Error, Equatable, CustomStringConvertible {

@@ -12,8 +12,7 @@ import UniformTypeIdentifiers
 
 /// Settings in a separate window: the single integration (add/edit/remove with a confirm), the
 /// production-marked accounts, and general preferences (the diagnostic log). There is no
-/// "Show in Dock" preference — credsd-app is always menu-bar-first. There is no automatic-role
-/// refresh toggle; updating the account list is always an explicit action from the menu bar panel.
+/// "Show in Dock" preference — credsd-app is always menu-bar-first.
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
 
@@ -24,7 +23,6 @@ struct SettingsView: View {
             SettingsGeneralPane().tabItem { Label(UIText.Settings.paneGeneral, systemImage: "gearshape") }
         }
         .frame(width: 580, height: 560)
-        .environmentObject(model)
     }
 }
 
@@ -171,10 +169,10 @@ struct SettingsProfilesPane: View {
                 }
             } else {
                 HStack {
-                    Text("No integration yet. Add one to describe your AWS IAM Identity Center sign-in.")
+                    Text(UIText.Settings.Profiles.noIntegration)
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Spacer()
-                    Button("Add") { isAddingNew = true; editing = IntegrationValidation.blankDraft() }
+                    Button(UIText.Settings.Profiles.add) { isAddingNew = true; editing = IntegrationValidation.blankDraft() }
                         .buttonStyle(PanelActionStyle(filled: true))
                 }
             }
@@ -334,7 +332,7 @@ struct SettingsProductionPane: View {
             SettingsCard(title: UIText.Settings.paneProduction,
                          subtitle: UIText.Settings.Production.intro) {
                 if model.accountGroups.isEmpty {
-                    Text("No managed accounts yet — use Update account list to add them.")
+                    Text(UIText.Settings.Production.noManagedAccounts)
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
                     Text(UIText.Settings.Production.defaultNote)
@@ -517,19 +515,18 @@ struct SettingsGeneralPane: View {
 enum LoginItem {
     static var isEnabled: Bool {
         #if canImport(ServiceManagement)
-        if #available(macOS 13, *) { return SMAppService.mainApp.status == .enabled }
-        #endif
+        return SMAppService.mainApp.status == .enabled
+        #else
         return false
+        #endif
     }
 
     static func setEnabled(_ enabled: Bool, onError: (String) -> Void) {
         #if canImport(ServiceManagement)
-        if #available(macOS 13, *) {
-            do {
-                if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-            } catch {
-                onError("Could not change the login item.")
-            }
+        do {
+            if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        } catch {
+            onError("Could not change the login item.")
         }
         #endif
     }
@@ -552,11 +549,11 @@ struct IntegrationEditorView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(isNew ? "Add integration" : "Edit integration").font(.headline).padding(.bottom, 8)
+            Text(isNew ? UIText.Settings.addIntegration : UIText.Settings.editIntegration).font(.headline).padding(.bottom, 8)
             ScrollView {
                 Form {
-                    TextField("Display name", text: $draft.displayName)
-                    TextField("Default region", text: $draft.defaultRegion, prompt: Text("us-east-1"))
+                    TextField(UIText.Wizard.Setup.displayName, text: $draft.displayName)
+                    TextField(UIText.Wizard.Setup.defaultRegion, text: $draft.defaultRegion, prompt: Text("us-east-1"))
                 }
             }
             if !errors.isEmpty {
@@ -567,8 +564,8 @@ struct IntegrationEditorView: View {
             }
             HStack {
                 Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }
-                Button("Save") { save() }.keyboardShortcut(.defaultAction)
+                Button(UIText.Settings.cancel, role: .cancel) { dismiss() }
+                Button(UIText.Settings.save) { save() }.keyboardShortcut(.defaultAction)
             }
             .padding(.top, 8)
         }

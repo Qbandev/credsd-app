@@ -96,7 +96,7 @@ runs three jobs. Each holds only the permission it needs.
 
 The tag ruleset blocks deleting or moving a v* tag, and immutable releases lock a published release.
 If a release fails after you pushed the tag, that version is gone. Fix the cause in a pull request,
-then cut the next patch (for example v0.2.1). The dry run in step 1 and the checks in release-tag.sh
+then cut the next patch (for example v0.3.1). The dry run in step 1 and the checks in release-tag.sh
 are there to catch problems before you burn a number.
 
 If a draft was left behind, delete the draft (not the tag) and re-run the failed jobs.
@@ -172,7 +172,7 @@ The app itself is only ad-hoc signed, as [install.md](install.md) explains.
 
    ~~~sh
    git config --get user.signingkey      # a key, or the path of a key file
-   gh variable set RELEASE_SIGNING_KEYS -R Qbandev/credsd-app --body "ssh-ed25519 AAAA... work-mac"
+   gh variable set RELEASE_SIGNING_KEYS -R Qbandev/credsd-app --body "ssh-ed25519 AAAA... release-key"
    ~~~
 
    It is a variable, not a secret, because a public key is not sensitive. Only repository admins
@@ -220,13 +220,16 @@ The app itself is only ad-hoc signed, as [install.md](install.md) explains.
 
 scripts/next-release.sh uses the default rules of the semantic-release commit analyzer:
 
-- a type(scope)!: header or a BREAKING CHANGE: footer is major
+- a type(scope)!: header, or a BREAKING CHANGE: or BREAKING-CHANGE: footer, is major
 - feat is minor
-- fix, perf and revert are patch
-- docs, chore, ci, build, refactor, style and test cut no release
+- fix and perf are patch, and so is a revert ("Revert ..." with a "This reverts commit <sha>." line)
+- any other type (docs, chore, ci, build, refactor, style, test) and any message that is not a
+  Conventional Commit, such as GitHub's "Merge pull request ..." subject, cuts no release
 
-The highest bump since the last tag wins. While on 0.x, a major bump to 1.0.0 needs the explicit
-opt-in described above. The app version is stamped from the tag at build time and never hard-coded.
+The highest bump since the last tag wins. The last tag is the highest vX.Y.Z tag reachable from the
+commit being released, burned tags included, so a number is never reused. While on 0.x, a major
+bump to 1.0.0 needs the explicit opt-in described above. The app version is stamped from the tag at
+build time and never hard-coded.
 
 ## History
 

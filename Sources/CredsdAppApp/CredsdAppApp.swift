@@ -29,10 +29,6 @@ enum DockPolicy {
 /// when the user reopens the app. The app icon is the bundled AppIcon.icns, not a runtime override.
 /// Docs: https://developer.apple.com/documentation/appkit/nsapplicationdelegate/applicationshouldhandlereopen(_:hasvisiblewindows:)
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    /// the light periodic refresh (every 5 minutes) that keeps the menu-bar dots fresh while the
-    /// app sits idle. Retained so it lives for the app's lifetime.
-    private var refreshTimer: Timer?
-
     func applicationDidFinishLaunching(_ notification: Notification) {
         let loadedConfig = (try? AppConfigStore.load())?.config
         // start diagnostics (and the opt-in file log) before anything else logs, and record the
@@ -82,13 +78,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // menu-bar item keeps its template SF Symbol (set in MenuBarTitleView), which is correct for
         // the status bar.
         // a light timer, at most every 5 minutes, so idle dots do not go stale. refresh() does
-        // its work off the main actor, so the timer only kicks it off.
+        // its work off the main actor, so the timer only kicks it off. The run loop keeps it alive
+        // for the app's lifetime.
         let timer = Timer(timeInterval: 300, repeats: true) { _ in
             Task { @MainActor in AppModel.current?.refresh() }
         }
         timer.tolerance = 60 // let the OS coalesce it; idle CPU stays near zero.
         RunLoop.main.add(timer, forMode: .common)
-        refreshTimer = timer
 
         // keep the Dock icon in step with the live window list — shown while any app window is
         // open, hidden when none are. willClose fires before the window leaves the list, so recompute
@@ -262,7 +258,6 @@ struct CredsdAppApp: App {
         Settings {
             SettingsView()
                 .environmentObject(model)
-                .frame(width: 580, height: 560)
                 .onAppear { model.refresh() }
         }
 

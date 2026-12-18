@@ -10,10 +10,8 @@ struct ManagedBlockRemovalSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Remove \(preview.integrationName)").font(.headline)
-            Text(preview.hasBlocks
-                 ? "These managed profiles will be deleted from ~/.aws/config (account IDs masked). A timestamped backup is made before writing. Sections outside credsd-app's markers are not touched."
-                 : "This removes the integration from credsd-app. There are no credsd-app blocks in ~/.aws/config to delete.")
+            Text(UIText.RemoveIntegration.title(preview.integrationName)).font(.headline)
+            Text(preview.hasBlocks ? UIText.RemoveIntegration.bodyWithBlocks : UIText.RemoveIntegration.bodyWithoutBlocks)
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 Text(preview.maskedDiff)
@@ -26,8 +24,8 @@ struct ManagedBlockRemovalSheet: View {
             .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
             HStack {
                 Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }
-                Button(preview.hasBlocks ? "Remove blocks" : "Remove", role: .destructive) { onConfirm(); dismiss() }
+                Button(UIText.Settings.cancel, role: .cancel) { dismiss() }
+                Button(preview.hasBlocks ? UIText.RemoveIntegration.removeBlocks : UIText.RemoveIntegration.remove, role: .destructive) { onConfirm(); dismiss() }
                     .keyboardShortcut(.defaultAction)
             }
         }

@@ -39,14 +39,11 @@ public enum DiscoveryError: Error, Equatable, CustomStringConvertible {
 /// `onProgress` and `isCancelled` may be called from several threads at once (reads run
 /// concurrently); a UI implementation must hop to the main actor itself.
 public struct DiscoveryControl: Sendable {
-    public let maxConcurrentRoleRequests: Int
     public let onProgress: @Sendable (_ completed: Int, _ total: Int) -> Void
     public let isCancelled: @Sendable () -> Bool
 
-    public init(maxConcurrentRoleRequests: Int = 2,
-                onProgress: @escaping @Sendable (_ completed: Int, _ total: Int) -> Void = { _, _ in },
+    public init(onProgress: @escaping @Sendable (_ completed: Int, _ total: Int) -> Void = { _, _ in },
                 isCancelled: @escaping @Sendable () -> Bool = { false }) {
-        self.maxConcurrentRoleRequests = max(1, maxConcurrentRoleRequests)
         self.onProgress = onProgress
         self.isCancelled = isCancelled
     }

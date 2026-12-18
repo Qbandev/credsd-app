@@ -608,10 +608,10 @@ private struct PanelTierCard: View {
             if tier == .readOnly {
                 let gate = Gate.requirements(for: .agentSignIn(
                     target: "all accounts", boundaryChanged: model.agentBoundaryStatus == .changed))
-                onGate(GateRequest(gate: gate) { model.activateAllAgent() })
+                onGate(GateRequest(gate: gate) { model.activateAgent(acceptBoundaryChange: model.agentBoundaryStatus == .changed) })
             } else {
                 let gate = Gate.requirements(for: .operatorSignInAll(anyProduction: model.anyProductionMarked))
-                onGate(GateRequest(gate: gate) { model.activateAllPersonal() })
+                onGate(GateRequest(gate: gate) { model.activatePersonal() })
             }
         case .signOut:
             tier == .readOnly ? model.signOutAgent() : model.signOutPersonal()
@@ -1262,7 +1262,7 @@ private struct PanelNonSsoNotice: View {
     var body: some View {
         if !model.nonSsoTiers.isEmpty {
             let names = model.nonSsoTiers.map { "\($0.key) (\($0.value))" }.sorted().joined(separator: ", ")
-            Text("Update account list and the sign-in hint assume aws-idc-sso. These credentials are a different type: \(names).")
+            Text(UIText.nonSsoNotice(names))
                 .font(.caption2).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
         }
     }

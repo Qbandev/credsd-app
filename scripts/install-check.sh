@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# install-check.sh — prove the README Install and Configure steps work exactly as documented.
+# install-check.sh — prove the README Install steps work exactly as documented.
 #
 # FOR CI RUNNERS ONLY. This script builds, installs, LAUNCHES and kills a credsd-app.app, and
 # removes credsd-app files under HOME. Do NOT run it on a Mac where you use the real credsd-app: it
@@ -53,7 +53,7 @@ export CREDSDAPP_CONFIG="$HOME/Library/Application Support/credsd-app/config.jso
 # so the "no log when logging is off" check below inspects the path the app actually uses.
 export CREDSDAPP_LOG_DIR="$HOME/Library/Logs/credsd-app"
 
-# A tiny fake `creds` (same shape as the test fake): answers `config path`, `list --format json`,
+# A tiny fake `creds` (same shape as the test fake): answers `--version`, `list --format json`,
 # `get … --format credential-process` and `boundary show` with dummy, non-secret values.
 mkdir -p "$HOME/bin"
 FAKE_CREDS="$HOME/bin/creds"
@@ -61,7 +61,6 @@ cat > "$FAKE_CREDS" <<'FAKE'
 #!/bin/sh
 case "$1" in
   --version|-V) echo "creds 0.4.0"; exit 0 ;;
-  config) echo "$HOME/.config/creds/config.toml"; exit 0 ;;
   list)   printf '%s\n' '[{"name":"agent","kind":"session_credentials","status":"no session","tags":{}},{"name":"operator","kind":"session_credentials","status":"no session","tags":{}}]'; exit 0 ;;
   boundary) exit 0 ;;
   get)
@@ -173,11 +172,7 @@ APP_PID=$!
 sleep 5
 kill -0 "$APP_PID" 2>/dev/null || fail "(e) the app was not alive 5s after launch."
 LOG="$CREDSDAPP_LOG_DIR/credsd-app.log"
-if [ -e "$LOG" ]; then
-    LOGMODE="$(stat -f '%Lp' "$LOG")"
-    [ "$LOGMODE" = "600" ] || fail "(e) a diagnostic log exists with mode $LOGMODE (expected 600)."
-    fail "(e) a diagnostic log was created even though saveDiagnosticLog is off."
-fi
+[ ! -e "$LOG" ] || fail "(e) a diagnostic log was created even though saveDiagnosticLog is off."
 kill "$APP_PID" 2>/dev/null || true
 sleep 1
 kill -0 "$APP_PID" 2>/dev/null && fail "(e) the app did not quit after SIGTERM." || true

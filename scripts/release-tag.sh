@@ -27,7 +27,7 @@ for arg in "$@"; do
         --dry-run) DRY_RUN=1 ;;
         --allow-major) ALLOW_MAJOR=1 ;;
         --self-test) SELF_TEST=1 ;;
-        -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Unknown option: $arg (use --dry-run, --allow-major, --self-test or --help)" >&2; exit 1 ;;
     esac
 done

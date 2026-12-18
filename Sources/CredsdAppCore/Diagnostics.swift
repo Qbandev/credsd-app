@@ -31,7 +31,6 @@ public struct LogField: Sendable, Equatable {
 
     public static func count(_ key: String, _ value: Int) -> LogField { LogField("\(key)=\(value)") }
     public static func exitCode(_ value: Int32) -> LogField { LogField("exit=\(value)") }
-    public static func durationMs(_ value: Int) -> LogField { LogField("ms=\(value)") }
     public static func flag(_ key: String, _ value: Bool) -> LogField { LogField("\(key)=\(value)") }
     /// A binary/file path (the allowlist treats paths as public).
     public static func path(_ key: String, _ value: String) -> LogField { LogField("\(key)=\(value)") }
@@ -64,9 +63,8 @@ public enum LogRedaction {
     )
     private static let bearer = regex(#"(?i)\bBearer\s+\S+"#)
     private static let awsKey = regex(#"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"#)
-    // Any http(s) URL → `<url>`. A start URL leaks the org (and sometimes more) and must never reach
-    // a log; only its host is ever shown, and only through `startURLHost`. Applied before base64ish,
-    // which would otherwise eat only part of the URL.
+    // Any http(s) URL → `<url>`. A sign-in URL leaks the org (and sometimes more) and must never
+    // reach a log. Applied before base64ish, which would otherwise eat only part of the URL.
     private static let url = regex(#"(?i)\bhttps?://[^\s]+"#)
     // backstop: a bare IAM Identity Center portal host (`org.awsapps.com`) leaks the org even
     // without a scheme, so it is masked to `<host>` after full URLs are collapsed above.
@@ -92,11 +90,6 @@ public enum LogRedaction {
     private static func replace(_ regex: NSRegularExpression, in text: String, template: String) -> String {
         let range = NSRange(text.startIndex..<text.endIndex, in: text)
         return regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: template)
-    }
-
-    /// The host of a start URL, with everything else dropped (the rule keeps only the host).
-    public static func startURLHost(_ urlString: String) -> String {
-        URL(string: urlString)?.host ?? "unknown-host"
     }
 }
 
@@ -199,9 +192,9 @@ public final class DiagnosticFileSink: @unchecked Sendable {
     /// Total number of files kept, including the live one.
     private let keep: Int
 
-    public init(directory: URL, fileName: String = "credsd-app.log", maxBytes: Int = 1_000_000, keep: Int = 3) throws {
+    public init(directory: URL, maxBytes: Int = 1_000_000, keep: Int = 3) throws {
         try FileSafety.ensurePrivateDirectory(directory)
-        self.fileURL = directory.appendingPathComponent(fileName)
+        self.fileURL = directory.appendingPathComponent("credsd-app.log")
         self.maxBytes = maxBytes
         self.keep = max(1, keep)
     }

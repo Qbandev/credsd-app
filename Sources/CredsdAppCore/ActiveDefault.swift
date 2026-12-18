@@ -106,8 +106,8 @@ public enum ActiveDefault {
         var current: String?
         for raw in configText.components(separatedBy: "\n") {
             let line = raw.trimmingCharacters(in: .whitespaces)
-            if line.hasPrefix("# >>> credsd-app managed block") { insideManaged = true; continue }
-            if line.hasPrefix("# <<< credsd-app managed block") { insideManaged = false; continue }
+            if line.hasPrefix(ManagedConfigBlock.beginPrefix) { insideManaged = true; continue }
+            if line.hasPrefix(ManagedConfigBlock.endPrefix) { insideManaged = false; continue }
             if let section = INIHeader.sectionName(from: raw) {
                 current = insideManaged ? nil : AWSConfigParser.profileName(fromSection: section)
                 continue
@@ -151,8 +151,8 @@ public enum ActiveDefault {
             preservedOutput: fields.output)
         let withoutUserDefault = removingSectionOutsideManagedBlocks(named: "default", from: configText)
         let block = deactivatedBlock(takeover: takeover)
-        let newConfig = (try? ManagedConfigBlock.merge(existingConfig: withoutUserDefault, newBlock: block, integrationID: blockID))
-            ?? appending(block: block, to: withoutUserDefault)
+        // not owned, so there is no block to replace: append it
+        let newConfig = ManagedConfigBlock.appending(block, to: withoutUserDefault)
         let diff = ConfigDiff.unified(old: configText, new: newConfig, label: "config")
         return .success(TakeoverPlan(newConfigText: newConfig, takeover: takeover, diff: diff,
                                      profilesSourcingDefault: profilesSourcingDefault(in: configText)))
@@ -222,26 +222,21 @@ public enum ActiveDefault {
     public static func restoreOriginalDefaultIfMissing(configText: String, takeover: DefaultTakeover) -> String? {
         guard !takeover.originalDefaultSection.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         guard sectionLinesOutsideManagedBlocks(named: "default", in: configText) == nil else { return nil }
-        var result = configText
-        if !result.isEmpty && !result.hasSuffix("\n") { result += "\n" }
-        if !result.isEmpty { result += "\n" }
-        return result + takeover.originalDefaultSection + "\n"
+        return ManagedConfigBlock.appending(takeover.originalDefaultSection, to: configText)
     }
 
     /// Removes credsd-app's managed `[default]` block and restores the user's original `[default]`
     /// verbatim ("Give [default] back"). A no-op when credsd-app does not own `[default]`.
     public static func giveBack(configText: String, takeover: DefaultTakeover) -> String {
         guard isOwned(configText: configText) else { return configText }
-        var result = ManagedConfigBlock.removeManagedBlock(integrationID: blockID, from: configText)
+        let result = ManagedConfigBlock.removeManagedBlock(integrationID: blockID, from: configText)
         let original = takeover.originalDefaultSection.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !original.isEmpty else { return result }
         // only skip re-adding the original when a REAL `[default]` section already exists OUTSIDE
         // every managed block. The old substring check for "[default]" was fooled by the string
         // appearing in a comment or value, which could drop the user's saved default on give-back.
         if sectionLinesOutsideManagedBlocks(named: "default", in: result) != nil { return result }
-        if !result.isEmpty && !result.hasSuffix("\n") { result += "\n" }
-        if !result.isEmpty { result += "\n" }
-        return result + takeover.originalDefaultSection + "\n"
+        return ManagedConfigBlock.appending(takeover.originalDefaultSection, to: result)
     }
 
     // MARK: Launch repair
@@ -373,8 +368,8 @@ public enum ActiveDefault {
         var collected: [String] = []
         for raw in lines {
             let line = raw.trimmingCharacters(in: .whitespaces)
-            if line.hasPrefix("# >>> credsd-app managed block") { insideManaged = true; if collecting { break }; continue }
-            if line.hasPrefix("# <<< credsd-app managed block") { insideManaged = false; continue }
+            if line.hasPrefix(ManagedConfigBlock.beginPrefix) { insideManaged = true; if collecting { break }; continue }
+            if line.hasPrefix(ManagedConfigBlock.endPrefix) { insideManaged = false; continue }
             if let section = INIHeader.sectionName(from: raw) {
                 if collecting { break } // reached the next section
                 let matches = AWSConfigParser.profileName(fromSection: section) == name
@@ -397,15 +392,15 @@ public enum ActiveDefault {
         while index < lines.count {
             let raw = lines[index]
             let line = raw.trimmingCharacters(in: .whitespaces)
-            if line.hasPrefix("# >>> credsd-app managed block") { insideManaged = true; result.append(raw); index += 1; continue }
-            if line.hasPrefix("# <<< credsd-app managed block") { insideManaged = false; result.append(raw); index += 1; continue }
+            if line.hasPrefix(ManagedConfigBlock.beginPrefix) { insideManaged = true; result.append(raw); index += 1; continue }
+            if line.hasPrefix(ManagedConfigBlock.endPrefix) { insideManaged = false; result.append(raw); index += 1; continue }
             if !insideManaged, let section = INIHeader.sectionName(from: raw),
                AWSConfigParser.profileName(fromSection: section) == name {
                 if result.last?.trimmingCharacters(in: .whitespaces).isEmpty == true { result.removeLast() }
                 index += 1
                 while index < lines.count {
                     let next = lines[index].trimmingCharacters(in: .whitespaces)
-                    if next.hasPrefix("# >>> credsd-app managed block") || INIHeader.sectionName(from: lines[index]) != nil { break }
+                    if next.hasPrefix(ManagedConfigBlock.beginPrefix) || INIHeader.sectionName(from: lines[index]) != nil { break }
                     index += 1
                 }
                 continue
@@ -414,12 +409,5 @@ public enum ActiveDefault {
             index += 1
         }
         return result.joined(separator: "\n")
-    }
-
-    private static func appending(block: String, to config: String) -> String {
-        var merged = config
-        if !merged.isEmpty && !merged.hasSuffix("\n") { merged += "\n" }
-        if !merged.isEmpty { merged += "\n" }
-        return merged + block + "\n"
     }
 }

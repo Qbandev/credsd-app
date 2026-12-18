@@ -61,7 +61,7 @@ public struct CredsdBackend: Sendable {
     /// M-C: reads the Agent credential's boundary from `creds boundary show --credential <name>`,
     /// using STDOUT only (stderr is ignored). This drives the boundary STATUS indicator (and the
     /// pinned-digest compare) ONLY; it never gates a sign-in — both tiers always require Touch ID.
-    /// Ref: https://github.com/aws/credential-daemon/blob/v0.3.0/docs/reference/commands.md (creds boundary show)
+    /// Ref: https://github.com/aws/credential-daemon/blob/v0.4.0/docs/reference/commands.md (creds boundary show)
     public func boundaryReadout(credential: String) -> BoundaryReadout {
         guard FileManager.default.isExecutableFile(atPath: credsPath) else { return .unknown }
         guard let result = try? runner.run(
@@ -89,7 +89,7 @@ public struct CredsdBackend: Sendable {
     /// Sets the Agent credential's permission boundary from a policy file, running
     /// `creds boundary set --credential <name> --policy file://<path>` and parsing the outcome.
     /// It never reads or logs the policy body or its path — only the outcome's public reason.
-    /// Ref: https://github.com/aws/credential-daemon/blob/v0.3.0/docs/reference/commands.md#creds-boundary-set
+    /// Ref: https://github.com/aws/credential-daemon/blob/v0.4.0/docs/reference/commands.md#creds-boundary-set
     public func boundarySet(credential: String, policyFileURL: URL) throws -> CredsBoundaryOutcome {
         Diagnostics.shared.event(.creds, "creds.boundary.set.start", "credential=\(credential)", level: .notice)
         let result = try runner.run(CommandSpec(executable: credsPath, arguments: [

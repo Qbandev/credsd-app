@@ -11,7 +11,7 @@ final class BoundaryAndLoginTests: XCTestCase {
         return CredsdBackend(runner: runner, credsPath: writeExecutableScript(named: "creds"))
     }
 
-    // The real v0.3.0 strings as fixtures. Only a stdout `Boundary for '<name>' sha256:<hex>` on
+    // The real v0.4.0 strings as fixtures. Only a stdout `Boundary for '<name>' sha256:<hex>` on
     // exit 0 yields a digest; a no-boundary message, a stderr-only digest, a digest for a different
     // credential, or a nonzero exit all yield nil.
     func testBoundaryDigestTable() {
@@ -56,16 +56,8 @@ final class BoundaryAndLoginTests: XCTestCase {
         XCTAssertEqual(BoundaryIndicator.status(readout: .unknown, pinned: nil, daemonReachable: false), .notApplicable)
     }
 
-    // BoundaryIndicator maps live/pinned digests to the status and the re-pin decision.
+    // BoundaryIndicator's re-pin decision.
     func testBoundaryIndicatorTable() {
-        // status(liveDigest, pinned, daemonReachable) -> expected
-        XCTAssertEqual(BoundaryIndicator.status(liveDigest: nil, pinned: nil, daemonReachable: true), .noBoundary)
-        XCTAssertEqual(BoundaryIndicator.status(liveDigest: nil, pinned: nil, daemonReachable: false), .notApplicable)
-        XCTAssertEqual(BoundaryIndicator.status(liveDigest: "a", pinned: nil, daemonReachable: true), .confirmed)
-        XCTAssertEqual(BoundaryIndicator.status(liveDigest: "a", pinned: "a", daemonReachable: true), .confirmed)
-        XCTAssertEqual(BoundaryIndicator.status(liveDigest: "a", pinned: "b", daemonReachable: true), .changed)
-        XCTAssertEqual(BoundaryIndicator.status(liveDigest: "a", pinned: "b", daemonReachable: false), .notApplicable)
-
         // shouldPin(liveDigest, pinned, acceptedChange)
         XCTAssertTrue(BoundaryIndicator.shouldPin(liveDigest: "a", pinned: nil, acceptedChange: false), "first pin is automatic")
         XCTAssertFalse(BoundaryIndicator.shouldPin(liveDigest: "a", pinned: "a", acceptedChange: false), "same digest: no re-pin")

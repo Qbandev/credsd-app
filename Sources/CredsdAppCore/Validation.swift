@@ -59,7 +59,7 @@ public enum ConfigValueValidator {
     }
 
     /// Role names allow `A-Za-z0-9+=,.@_-`, up to 64 characters, matching the upstream credsd limit.
-    /// Ref: https://github.com/aws/credential-daemon tag v0.3.0 (role-name validation).
+    /// Ref: https://github.com/aws/credential-daemon tag v0.4.0 (role-name validation).
     public static func isValidRoleName(_ value: String) -> Bool {
         !value.isEmpty && value.range(of: #"\A[A-Za-z0-9._+=,@-]{1,64}\z"#, options: .regularExpression) != nil
     }
@@ -72,11 +72,6 @@ public enum ConfigValueValidator {
             return false
         }
         return true
-    }
-
-    /// Profile names must be launch-safe and contain no newlines.
-    public static func isValidProfileName(_ value: String) -> Bool {
-        ProfileNameValidator.isValid(value) && !value.contains("\n")
     }
 
     public static func validateAccountID(_ value: String) throws {

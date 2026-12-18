@@ -43,9 +43,9 @@ struct GateSheet: View {
 
             if request.gate.requiresTypedWord {
                 HStack(spacing: 4) {
-                    Text("Type")
+                    Text(UIText.Gate.typePrefix)
                     Text(request.gate.typedConfirmationWord).fontWeight(.semibold)
-                    Text("to continue:")
+                    Text(UIText.Gate.typeSuffix)
                 }
                 .font(.callout)
                 if PanelRenderMode.isSnapshot {
@@ -71,14 +71,14 @@ struct GateSheet: View {
             HStack {
                 if isAuthenticating {
                     ProgressView().controlSize(.small)
-                    Text("Waiting for Touch ID…").font(.caption).foregroundStyle(.secondary)
+                    Text(UIText.Gate.waitingForTouchID).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 if PanelRenderMode.isSnapshot {
-                    Text("Cancel").buttonStyleTag(tint: .gray)
-                    Text("Confirm").buttonStyleTag(tint: .accentColor, filled: true)
+                    Text(UIText.Gate.cancel).buttonStyleTag(tint: .gray)
+                    Text(UIText.Gate.confirm).buttonStyleTag(tint: .accentColor, filled: true)
                 } else {
-                    Button("Cancel", role: .cancel) {
+                    Button(UIText.Gate.cancel, role: .cancel) {
                         // mark the sheet cancelled so an in-flight Touch ID that later
                         // succeeds cannot run the action. a cancelled gate is logged without the
                         // action's specifics.
@@ -87,7 +87,7 @@ struct GateSheet: View {
                         dismiss()
                     }
                     .keyboardShortcut(.cancelAction)
-                    Button("Confirm") { confirm() }
+                    Button(UIText.Gate.confirm) { confirm() }
                         .keyboardShortcut(.defaultAction)
                         .disabled(isAuthenticating || !request.gate.typedConfirmationIsValid(typed))
                 }

@@ -5,13 +5,6 @@ import CredsdAppCore
 import AppKit
 #endif
 
-/// The outcome of a background action: a message and whether it is an error (— so a failed
-/// write is shown in red, not as success text).
-struct BackgroundOutcome: Sendable {
-    let text: String
-    let isError: Bool
-}
-
 /// User-triggered actions. Both tiers always pass the single Touch-ID gate in the view before these
 /// run (Personal additionally types "prd" on a production account). Sign-in happens only here, from
 /// an explicit click — never automatically.
@@ -49,20 +42,6 @@ extension AppModel {
             fileLoggingEnabled: newConfig.saveDiagnosticLog
         )
         refresh()
-    }
-
-    /// Runs a background action that returns its own outcome (failures are shown in red).
-    func runOnBackground(_ message: String, _ work: @escaping @Sendable () -> BackgroundOutcome?) {
-        busyMessage = message
-        Task.detached(priority: .userInitiated) { [weak self] in
-            let outcome = work()
-            await MainActor.run { [weak self] in
-                guard let self else { return }
-                self.busyMessage = nil
-                if let outcome { self.note(outcome.text, isError: outcome.isError) }
-                self.refresh()
-            }
-        }
     }
 
     var readOnlyCredentialName: String? { config.integration?.readOnlyTier.resolvedName }
@@ -193,7 +172,6 @@ extension AppModel {
                     if let intent = self.pendingActivateAfterSignIn, intent.tier == signedInTier {
                         self.pendingActivateAfterSignIn = nil
                         self.beginActivation(profileName: intent.profileName, tier: intent.tier,
-                                             accountID: intent.accountID, roleName: intent.roleName,
                                              region: intent.region)
                     }
                 case .success(let commandResult):
@@ -269,22 +247,7 @@ extension AppModel {
         signInCredential(credential: credential, pinBoundaryAfter: false)
     }
 
-    // MARK: - Activate all / Sign out (one Touch ID per batch, gated in the view)
-
-    func activateAllAgent() {
-        guard let credential = readOnlyCredentialName else {
-            note("No Agent credential is configured. Add one in Settings.", isError: true); return
-        }
-        signInCredential(credential: credential,
-                         pinBoundaryAfter: true, acceptedBoundaryChange: agentBoundaryStatus == .changed)
-    }
-
-    func activateAllPersonal() {
-        guard let credential = operatorCredentialName else {
-            note("No Personal credential is configured. Add one in Settings.", isError: true); return
-        }
-        signInCredential(credential: credential, pinBoundaryAfter: false)
-    }
+    // MARK: - Sign out (gated in the view)
 
     func signOutAgent() {
         guard let credential = readOnlyCredentialName else { return }
@@ -324,10 +287,6 @@ extension AppModel {
     }
 
     // MARK: - clipboard
-
-    func copyExportLine(for profileName: String) {
-        copyValidated(profileName, make: ShellIntegration.exportLine(for:))
-    }
 
     func copyProfileFlag(for profileName: String) {
         copyValidated(profileName, make: ShellIntegration.profileFlag(for:))
@@ -478,8 +437,8 @@ extension AppModel {
         Diagnostics.shared.event(.roleRefresh, "refresh.start", level: .notice)
         let cancelFlag = discoveryCancel
         let control = DiscoveryControl(
-            onProgress: { completed, total in
-                Task { @MainActor [weak self] in self?.rolesDiscoveryProgress = DiscoveryProgress(done: completed, total: total) }
+            onProgress: { [weak self] completed, total in
+                Task { @MainActor in self?.rolesDiscoveryProgress = DiscoveryProgress(done: completed, total: total) }
             },
             isCancelled: { cancelFlag.isCancelled })
         Task.detached(priority: .userInitiated) { [weak self] in
@@ -500,10 +459,7 @@ extension AppModel {
                 await MainActor.run { [weak self] in
                     guard let self else { return }
                     self.endDiscovery()
-                    // remember account names after every successful discovery, not only on write.
-                    self.rememberAccountNames(preview.accounts, integrationID: integration.id)
-                    // Stamp when the roles were last read, so the panel can show "Last refreshed …".
-                    self.recordRoleRefreshCompleted()
+                    self.recordDiscovery(preview.accounts, integrationID: integration.id)
                     self.roleRefreshPreview = preview
                     Diagnostics.shared.event(.roleRefresh, "review.shown", fields: [
                         .count("new", preview.reviewSummary.newCount),
@@ -558,7 +514,6 @@ extension AppModel {
     /// removed, so stale profiles are kept.
     func applyRoleRefresh(keepingNewProfiles keep: Set<String>? = nil, removingStale remove: Set<String> = []) {
         guard let preview = roleRefreshPreview, let integrationID = config.integration?.id else { return }
-        let accounts = preview.accounts
         let addedCount = keep?.count ?? preview.reviewSummary.newCount
         // the engine keeps every `[profile X]` whose name is in the keep set and drops the rest.
         // ReviewSelection.profilesToKeep encodes the rule (tested in Core): nil keeps the whole
@@ -589,7 +544,7 @@ extension AppModel {
                                                      configURL: AWSConfigFile.configURL())
             do {
                 let outcome = try coordinator.apply(preview, keepingManagedProfileNames: keepNames, integrationID: integrationID)
-                await self?.finishRoleRefresh(integrationID: integrationID, accounts: accounts, added: addedCount,
+                await self?.finishRoleRefresh(added: addedCount,
                                        message: "Updated ~/.aws/config." + (outcome.backupPath.map { " Backup: \($0)." } ?? ""))
             } catch {
                 await MainActor.run { [weak self] in
@@ -602,38 +557,35 @@ extension AppModel {
         }
     }
 
-    /// Remembers each account's display name (keyed by account id, never shown) and persists it.
+    /// After a successful discovery, in one save: remember each account's display name (keyed by
+    /// account id, never shown) and stamp when the roles were last read, so the panel can show
+    /// "Last refreshed …".
     @MainActor
-    private func rememberAccountNames(_ accounts: [DiscoveredAccount], integrationID: String) {
-        guard var integration = config.integration, integration.id == integrationID else { return }
-        var changed = false
-        for account in accounts where !account.accountName.isEmpty {
-            // when an account id is seen for the FIRST time and its name looks like production
-            // ("prod"/"prd"), start it marked so the typed-`prd` gate applies by default. Only on
-            // first sight — re-discovery never re-marks an account the user unmarked in Settings.
-            let firstSeen = integration.accountNames[account.accountID] == nil
-            if firstSeen, ProductionNameHeuristic.looksLikeProduction(accountName: account.accountName),
-               !integration.productionAccountIDs.contains(account.accountID) {
-                integration.productionAccountIDs.append(account.accountID)
-                changed = true
-            }
-            if integration.accountNames[account.accountID] != account.accountName {
-                integration.accountNames[account.accountID] = account.accountName
-                changed = true
-            }
-        }
-        guard changed else { return }
+    private func recordDiscovery(_ accounts: [DiscoveredAccount], integrationID: String, now: Date = Date()) {
         var updated = config
-        updated.integration = integration
+        updated.lastRoleRefreshAt = now
+        if var integration = config.integration, integration.id == integrationID {
+            for account in accounts where !account.accountName.isEmpty {
+                // when an account id is seen for the FIRST time and its name looks like production
+                // ("prod"/"prd"), start it marked so the typed-`prd` gate applies by default. Only on
+                // first sight — re-discovery never re-marks an account the user unmarked in Settings.
+                let firstSeen = integration.accountNames[account.accountID] == nil
+                if firstSeen, ProductionNameHeuristic.looksLikeProduction(accountName: account.accountName),
+                   !integration.productionAccountIDs.contains(account.accountID) {
+                    integration.productionAccountIDs.append(account.accountID)
+                }
+                integration.accountNames[account.accountID] = account.accountName
+            }
+            updated.integration = integration
+        }
         update(config: updated)
     }
 
     @MainActor
-    private func finishRoleRefresh(integrationID: String, accounts: [DiscoveredAccount], added: Int, message: String) {
+    private func finishRoleRefresh(added: Int, message: String) {
         busyMessage = nil
         isWritingConfig = false
         lastWriteAddedCount = added
-        rememberAccountNames(accounts, integrationID: integrationID)
         note(message)
         refresh()
         // A Refresh roles may have changed the shell environment's relevance; re-run the one shell
@@ -641,14 +593,6 @@ extension AppModel {
         probeShellProfileOverrideIfNeeded(force: true)
     }
 
-    /// Records the time of a successful role refresh (a portal read) and persists it, so the panel
-    /// shows how fresh the listed accounts and roles are. Role refresh is manual and on-demand.
-    @MainActor
-    private func recordRoleRefreshCompleted(now: Date = Date()) {
-        var updated = config
-        updated.lastRoleRefreshAt = now
-        update(config: updated)
-    }
 
     // MARK: - remove integration + managed blocks (M-E: one Remove action with a preview)
 

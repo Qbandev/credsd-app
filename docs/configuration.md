@@ -50,9 +50,10 @@ and [`packaging/dist-scripts/postinstall`](https://github.com/aws/credential-dae
 Non-secret JSON at `~/Library/Application Support/credsd-app/config.json` (mode 600). It holds only the
 integration and preferences (including your manual production marks, stored by account ID and never
 shown) — never secrets or tokens. Override the path with `CREDSDAPP_CONFIG`. The app bakes in no
-org-specific values; the Add form only fills the editable defaults described in First-run setup
-(on save). You can also create this file directly with the same schema — this is how a
-non-interactive or CI setup configures credsd-app without the UI.
+org-specific values; the first-run wizard writes the values you enter there (see
+[First-run setup](usage.md#first-run-setup)) when you save. You can also create this file directly
+with the same schema — this is how a non-interactive or CI setup configures credsd-app without the
+UI.
 
 To point credsd-app at a `creds` client outside the searched locations, add a top-level
 `"credsBinaryPath"` key whose value is the **absolute** path to the binary (there is no Settings field

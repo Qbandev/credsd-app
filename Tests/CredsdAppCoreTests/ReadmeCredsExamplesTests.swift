@@ -2,9 +2,10 @@ import XCTest
 
 /// The `creds bootstrap … aws-idc-sso …` examples in the docs must keep each flag on the correct
 /// side of the `aws-idc-sso` provider subcommand (upstream `crates/credsd/src/main.rs` at tag
-/// v0.3.0: `--credential`, `--tag` and `--boundary-policy` are global and precede the provider
-/// subcommand; `--start-url`, `--sso-region`, `--identity-type` and `--allow-role` belong to the
-/// subcommand and follow it). This guards against the order regressing in the docs. The example
+/// v0.4.0: `--credential` is a bootstrap flag and must precede the provider subcommand; `--tag` and
+/// `--boundary-policy` are global (accepted before or after it), and the docs put them before it;
+/// `--start-url`, `--sso-region`, `--identity-type` and `--allow-role` belong to the subcommand
+/// and follow it). This guards against the order regressing in the docs. The example
 /// lives in `docs/agent-boundary.md` (moved out of the README in the docs/ split).
 final class ReadmeCredsExamplesTests: XCTestCase {
     /// Whether each flag must appear AFTER the `aws-idc-sso` token (true) or BEFORE it (false).

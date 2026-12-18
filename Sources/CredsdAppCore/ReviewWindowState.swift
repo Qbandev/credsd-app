@@ -3,8 +3,6 @@ import Foundation
 /// The "Update account list" review window's phase. The window scene renders the current phase; the
 /// app model drives the transitions as discovery and the config write progress.
 public enum ReviewPhase: Sendable, Equatable {
-    /// Before credsd has answered; nothing has changed.
-    case starting
     /// Accounts listed, role totals not yet known.
     case findingAccounts
     /// Reading each account's roles. `done` of `total`.
@@ -18,6 +16,4 @@ public enum ReviewPhase: Sendable, Equatable {
     case writing
     /// Finished writing `added` profiles.
     case done(added: Int)
-    /// Cancelled or failed with nothing written; the window may close.
-    case finished
 }

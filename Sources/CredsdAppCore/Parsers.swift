@@ -4,9 +4,9 @@ import Foundation
 /// requires the JSON form (credsd 0.3.0+); there is no text-table fallback.
 public enum CredsListParser {
     /// Parses `creds list --format json`: the flat array of `{ "name", "kind", "status", "tags" }`
-    /// objects v0.3.0 emits. Only `name` and `status` are read; `kind` and `tags` are ignored.
+    /// objects v0.4.0 emits. Only `name` and `status` are read; `kind` and `tags` are ignored.
     /// Returns nil if the text is not that JSON array, so the caller can report the exit and stderr.
-    /// Ref: https://github.com/aws/credential-daemon/blob/v0.3.0/docs/reference/commands.md (creds list)
+    /// Ref: https://github.com/aws/credential-daemon/blob/v0.4.0/docs/reference/commands.md (creds list)
     public static func parseJSON(_ json: String) -> [CredentialSession]? {
         guard let data = json.data(using: .utf8),
               let array = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else {

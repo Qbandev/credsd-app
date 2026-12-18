@@ -107,7 +107,7 @@ public struct SetupWizardState: Sendable, Equatable {
     }
 
     /// Why the installed creds cannot be used, or nil when it is supported or its version is unknown.
-    public var credsVersionIssue: String? { credsFound ? ToolVersionIssue.creds(credsVersionOutput) : nil }
+    public var credsVersionIssue: String? { credsFound ? CredsVersion.issue(credsVersionOutput) : nil }
 
     /// `creds` must be present, at a supported version, before the user can configure an
     /// integration that depends on it.

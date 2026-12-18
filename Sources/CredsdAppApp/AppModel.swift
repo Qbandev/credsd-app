@@ -38,7 +38,6 @@ final class AppModel: ObservableObject {
     @Published var busyMessage: String?
     var isBusy: Bool { busyMessage != nil || isDiscoveringRoles }
     @Published var lastMessage: String?
-    @Published var lastMessageIsError: Bool = false
     /// The severity of `lastMessage`, so the panel can show info (grey), a warning (amber) or an
     /// error (red). A warning is a partial success — e.g. a sign-out whose only remote step failed.
     @Published var lastMessageSeverity: MessageSeverity = .info
@@ -275,7 +274,6 @@ final class AppModel: ObservableObject {
         guard let message else { return }
         lastMessage = AccountMasker.maskTwelveDigitIDs(in: message)
         lastMessageSeverity = severity
-        lastMessageIsError = severity == .error
     }
 
     /// The read-only inputs the first-run wizard seeds from. Plain value type so it crosses

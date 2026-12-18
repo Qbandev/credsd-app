@@ -428,8 +428,7 @@ enum Fixtures {
         +output = json
         +# <<< credsd-app managed block (default) <<<
         """
-        return PendingActivation(profileName: "data-staging-developer-ro", tier: .readOnly,
-                                 accountID: "acctStaging", roleName: "Developer", region: "eu-west-1",
+        return PendingActivation(profileName: "data-staging-developer-ro", tier: .readOnly, region: "eu-west-1",
                                  takeoverDiff: diff, profilesSourcingDefault: ["build-agent"])
     }
 
