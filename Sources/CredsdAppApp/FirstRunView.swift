@@ -56,7 +56,7 @@ struct FirstRunView: View {
         // ImageRenderer does not run onAppear, so in snapshot mode read tool presence straight from
         // the fixture facts instead of the seeded wizard state.
         let credsFound = state.credsFound || (PanelRenderMode.isSnapshot && model.setupFacts.credsFound)
-        let credsIssue = credsFound ? ToolVersionIssue.creds(state.credsVersionOutput ?? model.setupFacts.credsVersion) : nil
+        let credsIssue = credsFound ? CredsVersion.issue(state.credsVersionOutput ?? model.setupFacts.credsVersion) : nil
         return VStack(alignment: .leading, spacing: 6) {
             toolRow(found: credsFound, name: UIText.Wizard.Setup.credsName, hint: UIText.Wizard.Setup.credsHint,
                     versionIssue: credsIssue)

@@ -4,13 +4,12 @@ import Foundation
 public enum AccountMasker {
     public static let placeholder = "<acct>"
 
+    private static let twelveDigits = try! NSRegularExpression(pattern: #"[0-9]{12}"#)
+
     /// Replaces every 12-digit sequence with `<acct>`.
     public static func maskTwelveDigitIDs(in text: String) -> String {
-        guard let regex = try? NSRegularExpression(pattern: #"[0-9]{12}"#) else {
-            return text
-        }
         let range = NSRange(text.startIndex..<text.endIndex, in: text)
-        return regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: placeholder)
+        return twelveDigits.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: placeholder)
     }
 
     /// Removes `INFO` log lines and masks 12-digit numbers.

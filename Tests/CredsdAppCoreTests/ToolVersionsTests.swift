@@ -3,12 +3,12 @@ import XCTest
 
 final class ToolVersionsTests: XCTestCase {
     func testIssueIsNilForSupportedOrUnknownVersions() {
-        XCTAssertNil(ToolVersionIssue.creds("creds 0.4.0"))
-        XCTAssertNil(ToolVersionIssue.creds(nil))
+        XCTAssertNil(CredsVersion.issue("creds 0.4.0"))
+        XCTAssertNil(CredsVersion.issue(nil))
     }
 
     func testIssueSaysWhatIsReportedAndNeeded() {
-        XCTAssertEqual(ToolVersionIssue.creds("creds 0.3.0"), "reports creds 0.3.0, needs credsd 0.4.x (pre-release)")
+        XCTAssertEqual(CredsVersion.issue("creds 0.3.0"), "reports creds 0.3.0, needs credsd 0.4.x (pre-release)")
     }
 
     func testWizardToolsStepBlocksOnAnUnsupportedVersion() {

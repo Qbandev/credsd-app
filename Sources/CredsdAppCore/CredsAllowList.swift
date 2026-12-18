@@ -150,21 +150,17 @@ public struct CredsAllowList: Sendable, Equatable {
     private static let identityTypeKeyValue = try! NSRegularExpression(pattern: #"(?m)^\s*identity_type\s*=\s*"([^"]*)""#)
 
     /// The `type = "..."` value declared at the top level of a credential's TOML region, or nil.
-    static func credentialType(in region: String) -> String? {
-        let range = NSRange(region.startIndex..., in: region)
-        guard let match = typeKeyValue.firstMatch(in: region, range: range),
-              let valueRange = Range(match.range(at: 1), in: region) else { return nil }
-        return String(region[valueRange])
-    }
+    static func credentialType(in region: String) -> String? { firstCapture(typeKeyValue, in: region) }
 
     /// The `identity_type = "..."` value declared at the top level of a credential's TOML region, or
     /// nil. `type` and `identity_type` are distinct keys; the `type` regex alone would not match
     /// `identity_type` (its line starts with `identity_`), so the two never collide.
-    static func identityType(in region: String) -> String? {
-        let range = NSRange(region.startIndex..., in: region)
-        guard let match = identityTypeKeyValue.firstMatch(in: region, range: range),
-              let valueRange = Range(match.range(at: 1), in: region) else { return nil }
-        return String(region[valueRange])
+    static func identityType(in region: String) -> String? { firstCapture(identityTypeKeyValue, in: region) }
+
+    private static func firstCapture(_ regex: NSRegularExpression, in text: String) -> String? {
+        guard let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let valueRange = Range(match.range(at: 1), in: text) else { return nil }
+        return String(text[valueRange])
     }
 
     /// The first existing `<data dir>/callers/<uid>/credentials.toml`. credsd's `CREDSD_DATA_DIR`
@@ -210,13 +206,7 @@ public struct CredsAllowList: Sendable, Equatable {
     /// first segment equals `name` only after stripping quotes (`["name"]`, `['name']`) is
     /// `suspicious`; anything else is `none`.
     private static func headerMatch(_ line: String, name: String) -> HeaderMatch {
-        var text = line.trimmingCharacters(in: .whitespaces)
-        guard text.hasPrefix("[") else { return .none }
-        while text.hasPrefix("[") { text.removeFirst() }
-        while text.hasSuffix("]") { text.removeLast() }
-        text = text.trimmingCharacters(in: .whitespaces)
-        let firstSegment = (text.split(separator: ".", maxSplits: 1).first.map(String.init) ?? text)
-            .trimmingCharacters(in: .whitespaces)
+        guard let firstSegment = headerName(line) else { return .none }
         if firstSegment == name { return .clean }
         let unquoted = firstSegment.trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
         return unquoted == name ? .suspicious : .none

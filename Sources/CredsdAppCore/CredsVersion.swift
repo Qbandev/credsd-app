@@ -24,4 +24,12 @@ public enum CredsVersion {
         guard let version = parse(output) else { return false }
         return version.major == supportedMajor && version.minor == supportedMinor
     }
+
+    /// The user-facing problem with the reported version, or nil when it is supported or unknown. An
+    /// unknown version (creds is missing or did not answer) is reported by the found / not-found
+    /// checks, not here, so one problem is never shown twice.
+    public static func issue(_ output: String?) -> String? {
+        guard let output, !output.isEmpty, !isSupported(output) else { return nil }
+        return UIText.Wizard.Setup.unsupportedVersion(reported: output, needed: supportedDescription)
+    }
 }
