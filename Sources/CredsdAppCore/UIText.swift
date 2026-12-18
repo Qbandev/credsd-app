@@ -430,7 +430,7 @@ public enum UIText {
         /// once per failure episode as a banner and a system notification; credsd-app keeps retrying.
         public static let personalSignOutFailedTitle = "Personal sign-out failed"
         public static let personalSignOutFailed =
-            "credsd-app couldn't sign Personal out of credsd, so the session may still be live. It will retry automatically, or use Sign out on the Personal card."
+            "credsd-app couldn't sign Personal out of credsd, so the session may still be live. It keeps retrying until credsd confirms the sign-out."
         public static let personalSignOutRunning =
             "Personal is still being signed out. Try signing in again in a moment."
         public static let signInAlreadyRunning =

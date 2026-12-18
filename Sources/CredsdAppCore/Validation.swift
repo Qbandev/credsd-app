@@ -186,7 +186,7 @@ public enum ProfileOverrideValidation {
         public var description: String {
             switch self {
             case .invalidName: return "Profile name must use only letters, numbers, dot, underscore or hyphen."
-            case .reservedName: return "'default' is reserved — use the new-terminal control instead."
+            case .reservedName: return "'default' is reserved. To make a profile the default, activate it."
             case .duplicateName: return UIText.Errors.nameAlreadyUsedInConfig
             case .invalidRegion: return "Region must look like 'us-east-1'."
             }
