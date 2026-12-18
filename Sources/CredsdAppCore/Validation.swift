@@ -208,4 +208,21 @@ public enum ProfileOverrideValidation {
         }
         return errors
     }
+
+    /// One role's Agent and Personal names and its region, checked together so the editor saves both or
+    /// neither. A nil name is a tier the role does not have. `rowNames` are the role's own current
+    /// profile names, so retyping one is not a collision; the two tiers may not share a name.
+    public static func validateRole(agentName: String?, personalName: String?, region: String,
+                                    allNames: Set<String>, rowNames: Set<String>) -> [FieldError] {
+        let others = allNames.subtracting(rowNames)
+        var errors = validate(profileName: "", region: region, otherProfileNames: others)
+        for name in [agentName, personalName].compactMap({ $0 }) {
+            errors += validate(profileName: name, region: "", otherProfileNames: others)
+        }
+        let agent = agentName?.trimmingCharacters(in: .whitespaces) ?? ""
+        if !agent.isEmpty, agent == personalName?.trimmingCharacters(in: .whitespaces) {
+            errors.append(.duplicateName)
+        }
+        return errors.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+    }
 }

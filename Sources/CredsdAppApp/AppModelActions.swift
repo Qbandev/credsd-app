@@ -347,8 +347,7 @@ extension AppModel {
         return integration.profileOverrides[Integration.profileOverrideKey(accountID: accountID, roleName: roleName, tier: tier)] ?? ProfileOverride()
     }
 
-    /// Every managed profile name currently shown, so a rename can be checked for collisions. Used by
-    /// the editor to exclude the row's own names before validating.
+    /// Every managed profile name currently shown, so a rename can be checked for collisions.
     func allManagedProfileNames() -> Set<String> {
         var names = Set<String>()
         for group in accountGroups {
@@ -360,23 +359,29 @@ extension AppModel {
         return names
     }
 
-    /// Validate and store one tier's override (profile name + region). Blank fields clear the
-    /// override (back to the generated default). On a validation error nothing is stored. The
-    /// `[profile …]` lines are rewritten on the next Refresh roles, so a success notes that.
-    @discardableResult
-    func saveProfileOverride(accountID: String, roleName: String, tier: CredentialTier,
-                             profileName: String, region: String) -> [ProfileOverrideValidation.FieldError] {
+    /// Validates and stores one role's Agent and Personal overrides (profile name + region) in one
+    /// save, so a Save never stores half of them. Blank fields clear an override (back to the
+    /// generated default). On any validation error nothing is stored. The `[profile …]` lines are
+    /// rewritten on the next Update account list, so a success notes that.
+    func saveRoleOverrides(accountID: String, role: RoleEntry, agentName: String, personalName: String,
+                           region: String) -> [ProfileOverrideValidation.FieldError] {
         guard var integration = config.integration else { return [] }
-        let key = Integration.profileOverrideKey(accountID: accountID, roleName: roleName, tier: tier)
-        // Exclude this row's own current name so renaming to a sanitized form of itself is not a collision.
-        var others = allManagedProfileNames()
-        if let current = integration.profileOverrides[key]?.profileName { others.remove(current) }
-        let errors = ProfileOverrideValidation.validate(profileName: profileName, region: region, otherProfileNames: others)
+        let hasAgent = role.readOnlyProfileName != nil
+        let hasPersonal = role.operatorProfileName != nil
+        let errors = ProfileOverrideValidation.validateRole(
+            agentName: hasAgent ? agentName : nil, personalName: hasPersonal ? personalName : nil, region: region,
+            allNames: allManagedProfileNames(),
+            rowNames: Set([role.readOnlyProfileName, role.operatorProfileName].compactMap { $0 }))
         guard errors.isEmpty else { return errors }
-        let override = ProfileOverride(
-            profileName: profileName.trimmingCharacters(in: .whitespaces).isEmpty ? nil : profileName.trimmingCharacters(in: .whitespaces),
-            region: region.trimmingCharacters(in: .whitespaces).isEmpty ? nil : region.trimmingCharacters(in: .whitespaces))
-        if override.isEmpty { integration.profileOverrides[key] = nil } else { integration.profileOverrides[key] = override }
+        func trimmed(_ text: String) -> String? {
+            let value = text.trimmingCharacters(in: .whitespaces)
+            return value.isEmpty ? nil : value
+        }
+        for (tier, name, present) in [(CredentialTier.readOnly, agentName, hasAgent), (.operator, personalName, hasPersonal)] where present {
+            let key = Integration.profileOverrideKey(accountID: accountID, roleName: role.roleName, tier: tier)
+            let override = ProfileOverride(profileName: trimmed(name), region: trimmed(region))
+            integration.profileOverrides[key] = override.isEmpty ? nil : override
+        }
         var updated = config
         updated.integration = integration
         update(config: updated)

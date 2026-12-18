@@ -14,6 +14,23 @@ final class SafetyAndValidationTests: XCTestCase {
         XCTAssertEqual(ProfileOverrideValidation.validate(profileName: "", region: "nope", otherProfileNames: []), [.invalidRegion])
     }
 
+    // the role editor saves the Agent and Personal names together: retyping a row's own current name
+    // is not a collision, the two tiers cannot share a name, and any error saves neither half.
+    func testRoleOverrideValidation() {
+        let all: Set<String> = ["alpha-ro", "alpha-op", "beta-ro"]
+        let row: Set<String> = ["alpha-ro", "alpha-op"]
+        func check(_ agent: String?, _ personal: String?, region: String = "") -> [ProfileOverrideValidation.FieldError] {
+            ProfileOverrideValidation.validateRole(agentName: agent, personalName: personal, region: region,
+                                                   allNames: all, rowNames: row)
+        }
+        XCTAssertEqual(check("alpha-ro", "alpha-op"), [], "retyping the row's own names")
+        XCTAssertEqual(check("", ""), [])
+        XCTAssertEqual(check("beta-ro", nil), [.duplicateName])
+        XCTAssertEqual(check("same", "same"), [.duplicateName])
+        XCTAssertEqual(check("fine", "bad name"), [.invalidName])
+        XCTAssertEqual(check("fine", "other", region: "nope"), [.invalidRegion], "one region error, not one per tier")
+    }
+
     // One table for profile-name validation (merges the four profile-name tests): safe names pass;
     // injection, spaces, quotes and a trailing newline are rejected across the validators.
     func testProfileNameValidationTable() {

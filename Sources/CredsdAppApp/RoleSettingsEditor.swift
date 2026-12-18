@@ -58,17 +58,8 @@ struct RoleSettingsEditor: View {
     }
 
     private func save() {
-        var collected: [ProfileOverrideValidation.FieldError] = []
-        if role.readOnlyProfileName != nil {
-            collected += model.saveProfileOverride(accountID: accountID, roleName: role.roleName, tier: .readOnly,
-                                                    profileName: agentName, region: region)
-        }
-        // Stop if the Agent field failed, so one Save never writes a partial override pair.
-        if collected.isEmpty, role.operatorProfileName != nil {
-            collected += model.saveProfileOverride(accountID: accountID, roleName: role.roleName, tier: .operator,
-                                                    profileName: personalName, region: region)
-        }
-        errors = collected
-        if collected.isEmpty { dismiss() }
+        errors = model.saveRoleOverrides(accountID: accountID, role: role, agentName: agentName,
+                                         personalName: personalName, region: region)
+        if errors.isEmpty { dismiss() }
     }
 }
