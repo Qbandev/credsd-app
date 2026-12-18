@@ -1,7 +1,7 @@
 import SwiftUI
 import CredsdAppCore
 
-/// Maps a tier color tag to a system color. green = Agent (read-only), purple = Personal (your own
+/// Maps a tier color tag to a system color. green = Agent, purple = Personal (your own
 /// permissions). Production is never a tier color: it is shown as a red outline plus a PRD tag.
 enum TierStyle {
     static func color(_ tag: TierColorTag) -> Color {

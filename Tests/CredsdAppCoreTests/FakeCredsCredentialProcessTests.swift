@@ -7,7 +7,7 @@ import XCTest
 /// `--format credential-process` is rejected by the same rule the SDK applies.
 final class FakeCredsCredentialProcessTests: XCTestCase {
     /// A tiny `creds` stand-in: with `--format credential-process` in argv it prints the SDK
-    /// process format; otherwise it prints the raw ECS shape (the v0.3.0 default). Fake values only.
+    /// process format; otherwise it prints the raw ECS shape (the v0.4.0 default). Fake values only.
     private func writeFakeCreds() -> String {
         writeExecutableScript("""
         for a in "$@"; do

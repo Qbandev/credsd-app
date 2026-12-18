@@ -4,13 +4,13 @@ import Foundation
 /// file, checks it locally, previews it, then runs `creds boundary set --credential <agent>
 /// --policy file://<temp>`; it never runs `creds get` and never logs the policy body or its path.
 ///
-/// creds v0.3.0 facts this respects:
+/// creds v0.4.0 facts this respects:
 ///  - the policy is one IAM policy document, at most 2,048 bytes once compacted;
 ///  - a first boundary needs no approval (it only removes permissions); replace/remove are gated;
 ///  - creds tries the policy with AWS before storing it, using a live session.
 /// Refs:
-///  https://github.com/aws/credential-daemon/blob/v0.3.0/docs/reference/commands.md#creds-boundary-set
-///  https://github.com/aws/credential-daemon/blob/v0.3.0/docs/presence.md
+///  https://github.com/aws/credential-daemon/blob/v0.4.0/docs/reference/commands.md#creds-boundary-set
+///  https://github.com/aws/credential-daemon/blob/v0.4.0/docs/presence.md
 public enum AgentPolicy {
     /// creds' compacted-policy size limit.
     public static let maxBytes = 2048
@@ -203,7 +203,7 @@ public enum PolicyTempFile {
 
 /// The outcome of a `creds boundary set` / `unset`, parsed from its stdout/stderr and exit code.
 ///
-/// NOTE: creds v0.3.0 documents the gated-approval behaviour (presence key or `sudo creds request
+/// NOTE: creds v0.4.0 documents the gated-approval behaviour (presence key or `sudo creds request
 /// approve <ID>`) but the exact stdout wording is not pinned in the docs, so this parser recognises a
 /// small set of markers and is covered by fixtures; the observed format is reported, not guessed in
 /// code paths that would mishandle an unknown shape (an unrecognised non-zero exit is `.failed`).

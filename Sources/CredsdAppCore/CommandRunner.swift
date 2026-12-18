@@ -230,16 +230,16 @@ public enum PathAcceptance: Sendable, Equatable {
 
 /// Resolves an executable path, honoring a configured override then common install locations.
 public enum ExecutableLocator {
-    /// Where a `creds` candidate came from, each a location upstream credsd v0.3.0 documents for the
+    /// Where a `creds` candidate came from, each a location upstream credsd v0.4.0 documents for the
     /// `creds` client (plus the user's own override and the login-shell PATH).
-    /// Ref: https://github.com/aws/credential-daemon tag v0.3.0 — `docs/install.md`
+    /// Ref: https://github.com/aws/credential-daemon tag v0.4.0 — `docs/install.md`
     /// ("macOS user-scoped install" table), `docs/getting-started.md` (Path A/B), and
     /// `packaging/dist-scripts/postinstall` (the `/usr/local/bin` vs `~/.local/bin` symlinks).
     public enum CredsSource: String, Sendable, Equatable, CaseIterable {
         /// The user's configured `creds` path (`credsBinaryPath` in config.json).
         case userSetting
         /// A directory on the PATH a login shell exposes (covers a Homebrew install, a manual
-        /// `~/bin`, etc., without hard-coding any). credsd ships no Homebrew formula at v0.3.0.
+        /// `~/bin`, etc., without hard-coding any). credsd ships no Homebrew formula at v0.4.0.
         case loginShellPATH
         /// Per-user ("Me only") pkg symlink: `~/.local/bin/creds` → the per-user bundle's client.
         case perUserPkgBin
@@ -294,7 +294,7 @@ public enum ExecutableLocator {
         public var path: String? { picked?.resolvedPath }
     }
 
-    /// look for `creds` in every location upstream credsd v0.3.0 documents for the
+    /// look for `creds` in every location upstream credsd v0.4.0 documents for the
     /// client, in priority order — the user's configured path, then the login-shell PATH, then the
     /// per-user pkg symlink `~/.local/bin`, the all-users / from-source `/usr/local/bin`, and finally
     /// the client inside `Credsd.app/Contents/Resources` in `~/Applications` then `/Applications`.
@@ -303,7 +303,7 @@ public enum ExecutableLocator {
     /// first acceptable candidate wins; the whole ordered list (with acceptability) is returned so
     /// `doctor` can show what was checked.
     /// Not searched: a Homebrew prefix (`/opt/homebrew/bin`, Intel `/usr/local/bin`) is not a path
-    /// upstream documents at v0.3.0 (there is no formula or cask), but a login shell that has
+    /// upstream documents at v0.4.0 (there is no formula or cask), but a login shell that has
     /// Homebrew on PATH still surfaces it via `loginShellPATH`.
     public static func lookupCreds(
         configuredPath: String?,

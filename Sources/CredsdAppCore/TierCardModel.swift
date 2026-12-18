@@ -15,7 +15,7 @@ public enum TierSessionState: String, Sendable, Equatable {
 
     /// Collapses a wire `CredentialStatus` (and the live "signing in" flag) to a card state.
     /// Unusable states (corrupt/unreadable/decrypt failed/unknown) read as `signedOut`: the user
-    /// cannot act on them and the honest next step is to sign in. (Default chosen; noted in report.)
+    /// cannot act on them and the honest next step is to sign in.
     public static func from(status: CredentialStatus, isSigningIn: Bool) -> TierSessionState {
         if isSigningIn { return .signingIn }
         switch status {
@@ -58,9 +58,8 @@ public struct TierCardModel: Sendable, Equatable {
         self.state = state
         switch state {
         case .signedIn, .expiring:
-            // v0.3.0 `creds list --json` exposes no expiry, so the card says only "Signed in" and
-            // never a duration (the `Expires in` copy exists in UIText but has no data to fill it;
-            // noted in the report).
+            // v0.4.0 `creds list --format json` exposes no expiry, so the card says only "Signed in"
+            // and never a duration.
             stateText = UIText.Card.signedIn
             dot = .green
             button = .signOut

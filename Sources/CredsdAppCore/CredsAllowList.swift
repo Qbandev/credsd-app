@@ -13,8 +13,8 @@ import Foundation
 /// preview, instead of guessing. A credential simply absent from a readable file is also treated as
 /// `unknown` — `decision` returns `.unknown` for it rather than assuming every pair is
 /// allowed — so Refresh roles never writes a profile that `creds` might refuse.
-/// Refs: https://github.com/aws/credential-daemon tag v0.3.0 (creds get; ROLE_NOT_ALLOWED)
-///       https://github.com/aws/credential-daemon tag v0.3.0 docs (aws-idc-sso table: account_id,
+/// Refs: https://github.com/aws/credential-daemon tag v0.4.0 (creds get; ROLE_NOT_ALLOWED)
+///       https://github.com/aws/credential-daemon tag v0.4.0 docs (aws-idc-sso table: account_id,
 ///       role_name, allowed_roles; Layout callers/<uid>/credentials.toml)
 public struct CredsAllowList: Sendable, Equatable {
     /// credential name → set of "<accountID>\t<role>" pairs that credential serves (a known table).
@@ -24,7 +24,7 @@ public struct CredsAllowList: Sendable, Equatable {
     public let unknownCredentials: Set<String>
     /// credential name → the `type` value its credentials.toml table declares (e.g.
     /// `aws-idc-sso`, `aws-login`), when the table was readable and parseable. The `creds list`
-    /// `kind` field cannot be used for this — in v0.3.0 it is `session_credentials`/`access_token`
+    /// `kind` field cannot be used for this — in v0.4.0 it is `session_credentials`/`access_token`
     /// for every AWS credential — so the provider type is read from the table instead.
     public let typesByCredential: [String: String]
 

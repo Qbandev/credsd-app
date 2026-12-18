@@ -11,7 +11,7 @@ final class BoundaryAndLoginTests: XCTestCase {
         return CredsdBackend(runner: runner, credsPath: writeExecutableScript(named: "creds"))
     }
 
-    // The real v0.3.0 strings as fixtures. Only a stdout `Boundary for '<name>' sha256:<hex>` on
+    // The real v0.4.0 strings as fixtures. Only a stdout `Boundary for '<name>' sha256:<hex>` on
     // exit 0 yields a digest; a no-boundary message, a stderr-only digest, a digest for a different
     // credential, or a nonzero exit all yield nil.
     func testBoundaryDigestTable() {

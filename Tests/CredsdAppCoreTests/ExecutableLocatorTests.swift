@@ -60,7 +60,7 @@ private final class FakeFileSystem: CredsFileInspector, @unchecked Sendable {
 
 }
 
-/// `creds` is resolved across every location upstream credsd v0.3.0 documents for the
+/// `creds` is resolved across every location upstream credsd v0.4.0 documents for the
 /// client, in a fixed priority order, and only a safe binary (regular, executable, owned by the user
 /// or root, not group/world-writable) is accepted.
 final class ExecutableLocatorTests: XCTestCase {

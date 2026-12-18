@@ -44,10 +44,11 @@ public enum TierColorTag: String, Codable, Sendable, Equatable {
 }
 
 /// The session state of a credsd credential. Exactly the nine `status` values `creds list --format
-/// json` emits in v0.3.0; only `active` and `expiring` count as signed in. `classify` maps the raw
+/// json` emits in v0.4.0; only `active` and `expiring` count as signed in. `classify` maps the raw
 /// wire value with EXACT equality (no substring guessing, so "inactive" never counts as active); an
 /// unrecognised value becomes `.unknown`, never signed in.
-/// Ref: https://github.com/aws/credential-daemon/blob/v0.3.0/docs/reference/api.md (Wire values)
+/// Refs: https://github.com/aws/credential-daemon/blob/v0.4.0/docs/reference/api.md (Wire values: the nine states)
+///       crates/credsd-core/src/rpc/methods.rs `CredentialStatus::as_str` (the space spelling `creds list` emits)
 public enum CredentialStatus: String, Codable, Sendable, Equatable, CaseIterable {
     case active
     case expiring
@@ -76,7 +77,7 @@ public enum CredentialStatus: String, Codable, Sendable, Equatable, CaseIterable
         }
     }
 
-    /// Maps a raw JSON `status` value to one of the nine wire states. credsd v0.3.0 emits the
+    /// Maps a raw JSON `status` value to one of the nine wire states. credsd v0.4.0 emits the
     /// spelling with spaces ("sign in required", "no session", "decrypt failed"; main.rs
     /// `status.as_str()`); we normalise `_`→` ` first so an underscore form from an older build maps
     /// the same way. Anything else (including an empty string) is `.unknown`, never signed in.

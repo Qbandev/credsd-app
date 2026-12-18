@@ -5,13 +5,13 @@ import Foundation
 /// builds lines through it, and click-to-activate parses the clicked profile's value through it, so
 /// the exact `creds get` form lives in one place and is validated once.
 ///
-/// creds v0.3.0 defaults to raw ECS-shaped JSON (`{"AccessKeyId", "SecretAccessKey", "Token", …}`),
+/// creds v0.4.0 defaults to raw ECS-shaped JSON (`{"AccessKeyId", "SecretAccessKey", "Token", …}`),
 /// which the AWS SDKs do NOT accept from a `credential_process`. The SDK process-provider format
 /// requires `"Version": 1` and a `SessionToken` field, which `creds get --format credential-process`
 /// emits. So every line credsd-app writes ends in `--format credential-process`.
 /// Refs:
-///   creds v0.3.0 docs/reference/commands.md "creds get" (--format, "Default: raw JSON")
-///   credsd-core src/commands/get.rs (`None => Format::Raw`), src/wire.rs ContainerCredentialResponse
+///   creds v0.4.0 docs/reference/commands.md "creds get" (--format, "Default: raw JSON")
+///   crates/credsd-core/src/get.rs (`None => Ok(Self::Raw)`), src/wire.rs ContainerCredentialResponse
 ///   https://docs.aws.amazon.com/sdkref/latest/guide/feature-process-credentials.html
 public enum CredentialProcessLine {
     /// credsd binary path: an absolute path of `[A-Za-z0-9._/-]` only. AWS allows only these

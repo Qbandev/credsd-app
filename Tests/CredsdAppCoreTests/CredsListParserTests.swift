@@ -2,7 +2,7 @@ import XCTest
 @testable import CredsdAppCore
 
 final class CredsListParserTests: XCTestCase {
-    // `creds list --format json` (v0.3.0) is a FLAT array of {name, kind, status, tags}. The
+    // `creds list --format json` (v0.4.0) is a FLAT array of {name, kind, status, tags}. The
     // real shape uses kinds like "session_credentials" and tags as an object ({}); credsd-app reads
     // only name and status. Only active and expiring are signed in.
     func testParsesFlatArray() throws {
@@ -26,7 +26,7 @@ final class CredsListParserTests: XCTestCase {
         XCTAssertNil(CredsListParser.parseJSON("agent agent active"))
     }
 
-    // the nine v0.3.0 statuses in their real space spelling ("no session", "sign in
+    // the nine v0.4.0 statuses in their real space spelling ("no session", "sign in
     // required", "decrypt failed", …) classify exactly; the underscore form maps the same way; only
     // active/expiring are signed in. StatusBuilder uses the same classification (folded in here).
     func testNineWireStatusesClassifyInBothSpellings() {
