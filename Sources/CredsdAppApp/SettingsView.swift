@@ -128,7 +128,6 @@ struct SettingsProfilesPane: View {
         SettingsPane {
             signInCard
             tierCard(UIText.Settings.Profiles.agentGroup, name: model.readOnlyCredentialName, isAgent: true)
-            SettingsAgentPolicyCard().environmentObject(model)
             tierCard(UIText.Settings.Profiles.personalGroup, name: operatorCredentialName, isAgent: false)
             giveBackCard
             handWrittenCard
@@ -190,7 +189,11 @@ struct SettingsProfilesPane: View {
                 }
                 Spacer()
             }
-            if !isAgent {
+            if isAgent {
+                // the policy limits Agent sessions only, so it sits inside the Agent card
+                Divider()
+                SettingsAgentPolicySection().environmentObject(model)
+            } else {
                 Text(UIText.Settings.Profiles.personalNote).font(.caption2).foregroundStyle(.secondary)
             }
         }
@@ -249,14 +252,16 @@ struct SettingsProfilesPane: View {
     }
 }
 
-/// The Agent policy card: status, Load JSON, Save template, Remove. Gated by the Agent tier being
+/// The Agent policy section, inside the Agent card: status, Load JSON, Save template, Remove. Gated by the Agent tier being
 /// signed in (AWS checks the policy using that session). Remove is confirmed, never silent.
-struct SettingsAgentPolicyCard: View {
+struct SettingsAgentPolicySection: View {
     @EnvironmentObject var model: AppModel
     @State private var confirmingRemove = false
 
     var body: some View {
-        SettingsCard(title: UIText.Settings.Profiles.policy, subtitle: statusText) {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(UIText.Settings.Profiles.policy).font(.caption.weight(.semibold))
+            Text(statusText).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 Button(hasPolicy ? UIText.Settings.Profiles.replacePolicy : UIText.Settings.Profiles.loadPolicy) { loadPolicy() }
                     .buttonStyle(PanelActionStyle(filled: !hasPolicy))
@@ -526,13 +531,12 @@ enum LoginItem {
     }
 }
 
-/// Add/edit the integration. First run asks only for the name and default region; everything
-/// else has a sensible default and lives under Advanced. Validation runs before saving.
+/// Add/edit the integration: the name, the default region and the two credsd credential names, each
+/// with a default shown as a placeholder. Validation runs before saving.
 struct IntegrationEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft: Integration
     @State private var errors: [IntegrationValidation.FieldError] = []
-    @State private var showAdvanced = false
     let isNew: Bool
     let onSave: (Integration) -> Void
 
@@ -547,19 +551,15 @@ struct IntegrationEditorView: View {
             Text(isNew ? "Add integration" : "Edit integration").font(.headline).padding(.bottom, 8)
             ScrollView {
                 Form {
-                    Section("Integration") {
-                        TextField("Display name", text: $draft.displayName)
-                        TextField("Default region", text: $draft.defaultRegion, prompt: Text("us-east-1"))
-                    }
+                    TextField("Display name", text: $draft.displayName)
+                    TextField("Default region", text: $draft.defaultRegion, prompt: Text("us-east-1"))
                     // the defaults are shown as placeholders and filled in on save (never
                     // from the first keystroke), so a value the user types is kept and an untouched
                     // field is completed only when they save.
-                    DisclosureGroup("Advanced", isExpanded: $showAdvanced) {
-                        TextField("\(TierLabel.agent) credential name", text: tierBinding(\.readOnlyTier),
-                                  prompt: Text(IntegrationValidation.defaultAgentCredentialName))
-                        TextField("\(TierLabel.operator) credential name", text: tierBinding(\.operatorTier),
-                                  prompt: Text(IntegrationValidation.defaultOperatorCredentialName))
-                    }
+                    TextField("\(TierLabel.agent) credential (read-only)", text: tierBinding(\.readOnlyTier),
+                              prompt: Text(IntegrationValidation.defaultAgentCredentialName))
+                    TextField("\(TierLabel.operator) credential", text: tierBinding(\.operatorTier),
+                              prompt: Text(IntegrationValidation.defaultOperatorCredentialName))
                 }
             }
             if !errors.isEmpty {
@@ -576,7 +576,7 @@ struct IntegrationEditorView: View {
             .padding(.top, 8)
         }
         .padding(16)
-        .frame(width: 520, height: 460)
+        .frame(width: 520, height: 320)
     }
 
     private func tierBinding(_ keyPath: WritableKeyPath<Integration, CredentialTierConfig>) -> Binding<String> {
@@ -588,7 +588,7 @@ struct IntegrationEditorView: View {
         // then validate the completed draft.
         draft = IntegrationValidation.applyDefaults(draft)
         errors = IntegrationValidation.validate(draft)
-        guard errors.isEmpty else { showAdvanced = true; return }
+        guard errors.isEmpty else { return }
         onSave(draft)
         dismiss()
     }
