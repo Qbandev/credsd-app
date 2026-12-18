@@ -11,7 +11,7 @@ public enum UIText {
     // MARK: Tier cards (panel top)
     public enum Card {
         public static let agentTitle = "Agent"
-        public static let agentDescription = "Read-only for AI agents and scripts"
+        public static let agentDescription = "For AI agents, within its policy"
         public static let personalTitle = "Personal"
         public static let personalDescription = "Your own AWS permissions"
 
@@ -85,14 +85,14 @@ public enum UIText {
         public static let tagProduction = "PRD"
         public static let tagYours = "hand-written"
         /// a .help tooltip for every badge, so a new user can learn what each one means.
-        public static let tagAgentHelp = "Read-only credential, for AI agents and scripts."
+        public static let tagAgentHelp = "Agent credential, for AI agents. What it can do is set by its policy."
         public static let tagPersonalHelp = "Your own AWS permissions."
         public static let tagProductionHelp = "Marked production. Personal sign-in here asks you to type prd."
         public static let tagYoursHelp = "A profile you wrote yourself in ~/.aws/config. credsd-app reads it but never changes it."
-        /// shown on a role that has a Personal profile but no Agent (read-only) twin, so the
+        /// shown on a role that has a Personal profile but no Agent twin, so the
         /// missing green option is explained instead of silently absent.
         public static let noAgentProfile = "No Agent"
-        public static let noAgentProfileHelp = "Read-only role, so no Agent profile is needed"
+        public static let noAgentProfileHelp = "No Agent profile for this role"
         /// shown when more than one profile of a tier points at the same account and role, so the
         /// row says which one it shows and that the others are still in ~/.aws/config.
         public static let duplicateProfiles = "Duplicate"
@@ -239,7 +239,7 @@ public enum UIText {
             public static let save = "Save"
             public static let cancel = "Cancel"
 
-            public static let agentGroup = "Agent · Read-only for AI agents and scripts"
+            public static let agentGroup = "Agent · For AI agents, within its policy"
             public static let personalGroup = "Personal · Your own AWS permissions"
             public static let credential = "Credential"
             /// the credsd credential name shown only as small secondary text in Settings; the
@@ -300,7 +300,7 @@ public enum UIText {
     public enum Wizard {
         public static let welcome = "Welcome to credsd-app"
 
-        public static let checkBody = "Agent is read-only, for AI agents and scripts. Personal is you, with your own permissions. Both sign in with Touch ID."
+        public static let checkBody = "Agent is for AI agents, within its policy. Personal is you, with your own permissions. Both sign in with Touch ID."
         public static let creds = "creds"
         public static let missing = "Missing"
         public static let showDetails = "Show details"

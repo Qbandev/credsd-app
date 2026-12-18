@@ -82,7 +82,7 @@ public struct CredsAllowList: Sendable, Equatable {
         if isAgentTier && !isAgentIdentity {
             let detail = declaredType.map { "its identity_type is '\($0)', not 'agent'" }
                 ?? "it declares no identity_type, which credsd does only for human credentials"
-            return "credential '\(credential)' is configured as the Agent (read-only) tier, but \(detail)"
+            return "credential '\(credential)' is configured as the Agent tier, but \(detail)"
         }
         if !isAgentTier && isAgentIdentity {
             return "credential '\(credential)' is configured as the Personal tier, but its identity_type is 'agent'"

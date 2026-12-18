@@ -1,6 +1,6 @@
 # credsd-app
 
-**AWS sign-in and profile switching from your Mac's menu bar, with a read-only tier for AI agents.**
+**AWS sign-in and profile switching from your Mac's menu bar, with a policy-limited tier for AI agents.**
 
 [![CI](https://github.com/Qbandev/credsd-app/actions/workflows/ci.yml/badge.svg)](https://github.com/Qbandev/credsd-app/actions/workflows/ci.yml)
 
@@ -15,12 +15,12 @@ with Touch ID, and gives you the exact profile name to use in any terminal.
 ## Why
 
 AI agents and scripts need AWS access, but they should not get your full permissions. credsd-app
-gives every role two profiles. **Agent** is read-only, for agents and scripts. **Personal** is your
+gives every role two profiles. **Agent** is for agents and scripts, within its policy. **Personal** is your
 own access. You choose which one a terminal or an agent uses, in one click.
 
 ## Highlights
 
-- **Two tiers per role.** Agent (read-only) and Personal (your permissions), side by side.
+- **Two tiers per role.** Agent (within its policy) and Personal (your permissions), side by side.
 - **Touch ID on every sign-in.** Personal sign-ins to accounts you mark as production also ask you to type `prd`.
 - **Works in any shell.** Copy `export AWS_PROFILE=<profile>` or `--profile <profile>`. Your dotfiles
   are never touched.

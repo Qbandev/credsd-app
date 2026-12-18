@@ -535,8 +535,8 @@ enum LoginItem {
     }
 }
 
-/// Add/edit the integration: the name, the default region and the two credsd credential names, each
-/// with a default shown as a placeholder. Validation runs before saving.
+/// Add/edit the integration: the name and the default region. The credsd credential names are set in
+/// the first-run wizard and not edited here; a new integration gets the default names on save.
 struct IntegrationEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft: Integration
@@ -557,13 +557,6 @@ struct IntegrationEditorView: View {
                 Form {
                     TextField("Display name", text: $draft.displayName)
                     TextField("Default region", text: $draft.defaultRegion, prompt: Text("us-east-1"))
-                    // the defaults are shown as placeholders and filled in on save (never
-                    // from the first keystroke), so a value the user types is kept and an untouched
-                    // field is completed only when they save.
-                    TextField("\(TierLabel.agent) credential (read-only)", text: tierBinding(\.readOnlyTier),
-                              prompt: Text(IntegrationValidation.defaultAgentCredentialName))
-                    TextField("\(TierLabel.operator) credential", text: tierBinding(\.operatorTier),
-                              prompt: Text(IntegrationValidation.defaultOperatorCredentialName))
                 }
             }
             if !errors.isEmpty {
@@ -580,11 +573,7 @@ struct IntegrationEditorView: View {
             .padding(.top, 8)
         }
         .padding(16)
-        .frame(width: 520, height: 320)
-    }
-
-    private func tierBinding(_ keyPath: WritableKeyPath<Integration, CredentialTierConfig>) -> Binding<String> {
-        Binding(get: { draft[keyPath: keyPath].credentialName ?? "" }, set: { draft[keyPath: keyPath].credentialName = $0.isEmpty ? nil : $0 })
+        .frame(width: 520, height: 200)
     }
 
     private func save() {

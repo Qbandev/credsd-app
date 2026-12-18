@@ -8,7 +8,7 @@ How the app works day to day. For a one-minute overview, see the [README](https:
   plain-words legend, **Activate all** and **Sign out** per tier, and a scrollable account list. It
   fits 50+ accounts, and a search field appears past 10.
 - **Flat account list.** Accounts are listed as the portal returns them, grouped by name. Click an
-  account to expand its roles. Each role offers **Agent** (read-only) and/or **Personal** (your own
+  account to expand its roles. Each role offers **Agent** (within its policy) and/or **Personal** (your own
   permissions), each showing the exact profile name after sign-in.
 - **Copy and use.** Clicking a tier signs that credential in if needed, then shows the profile name
   with copy buttons for `export AWS_PROFILE=<profile>` and `--profile <profile>` (shell-quoted and
@@ -40,7 +40,7 @@ How the app works day to day. For a one-minute overview, see the [README](https:
 
 | Tier (label) | Purpose | Prompt |
 |---|---|---|
-| **Agent** (`agent`) | Read-only access for AI agents and scripts, within the [boundary](agent-boundary.md) | Touch ID |
+| **Agent** (`agent`) | Access for AI agents and scripts, limited by the [boundary](agent-boundary.md) | Touch ID |
 | **Personal** (`operator`) | Your own permissions | Touch ID, plus typed `prd` for a production-marked account |
 
 Both tiers need Touch ID to sign in. The labels are *Agent* and *Personal*. The credsd credential

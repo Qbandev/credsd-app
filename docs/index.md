@@ -1,6 +1,6 @@
 # credsd-app
 
-AWS sign-in and profile switching from your Mac's menu bar, with a read-only tier for AI agents.
+AWS sign-in and profile switching from your Mac's menu bar, with a policy-limited tier for AI agents.
 
 credsd-app is a native macOS menu-bar app for [credsd](https://github.com/aws/credential-daemon), the
 open source AWS Credential Daemon. It finds your IAM Identity Center accounts and roles, signs you in
