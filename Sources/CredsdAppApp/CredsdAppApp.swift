@@ -49,7 +49,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             LoginShellPATH.prime()
             AppDelegate.logResolvedToolLocations(config: configForLookups)
             await MainActor.run {
-                AppModel.current?.refresh()
+                // load the settings the writes below need (the saved [default]); refresh only after
+                // them, so its background read cannot bring back an "Active:" line they just cleared.
+                AppModel.current?.loadConfig()
                 // self-repair first — if an earlier version left an unparseable managed
                 // [default] (e.g. a line missing the credential_process key), rewrite it deactivated
                 // so the AWS CLI parses the file again, with a one-line notice.
@@ -59,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // nothing is active at launch — empty any [default] a previous run left active,
                 // so a fresh session starts with no AWS access until the user clicks a profile.
                 AppModel.current?.deactivateActiveProfileSynchronously()
+                AppModel.current?.refresh()
                 // and sign Personal out of credsd, whether or not this app activated it: a session
                 // left over from a quit that timed out, a crash or another tool is signed out too.
                 AppModel.current?.signOutPersonalInBackground(reason: .launch)
