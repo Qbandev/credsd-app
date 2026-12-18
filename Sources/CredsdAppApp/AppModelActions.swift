@@ -72,8 +72,10 @@ extension AppModel {
     /// Runs `creds login` for one credential, surfacing the device code as credsd prints it and
     /// pinning the Agent boundary digest afterwards when asked. The gate (Touch ID, plus typed "prd"
     /// for a production Personal sign-in) has already passed in the view before this is called.
-    func signInCredential(credential: String,
-                          pinBoundaryAfter: Bool, acceptedBoundaryChange: Bool = false) {
+    /// `activateAfter` is the row to activate once this sign-in succeeds. It is recorded only when the
+    /// sign-in actually starts, so a refused sign-in never leaves it waiting for a later one.
+    func signInCredential(credential: String, pinBoundaryAfter: Bool, acceptedBoundaryChange: Bool = false,
+                          activateAfter: ActivationIntent? = nil) {
         // fail closed if the credential's declared identity_type contradicts its tier (the
         // Agent tier must be identity_type "agent"; Personal must not be). A mismatch means the
         // read-only assumption behind the Agent tier is not what credsd will actually serve, so do
@@ -88,11 +90,11 @@ extension AppModel {
         }
         // a Personal sign-out still running would end the session this sign-in is about to create
         if credential == operatorCredentialName, personalSignOutInFlight {
-            pendingActivateAfterSignIn = nil
             note(UIText.ActiveProfile.personalSignOutRunning, isError: true)
             return
         }
         lastExitTeardownAt = nil
+        pendingActivateAfterSignIn = activateAfter
         busyMessage = "Signing in \(credential)…"
         deviceCode = nil
         deviceCodeTracker = DeviceCodeTracker()
@@ -231,20 +233,20 @@ extension AppModel {
     /// `acceptBoundaryChange` is passed by the caller: the explicit Agent sign-in passes it from the
     /// gate the user confirmed, while the activate-to-sign-in path passes false so clicking a row
     /// to activate never silently re-pins a changed boundary.
-    func activateAgent(acceptBoundaryChange: Bool) {
+    func activateAgent(acceptBoundaryChange: Bool, activateAfter: ActivationIntent? = nil) {
         guard let credential = readOnlyCredentialName else {
             note("No Agent credential is configured. Add one in Settings.", isError: true); return
         }
-        signInCredential(credential: credential,
-                         pinBoundaryAfter: true, acceptedBoundaryChange: acceptBoundaryChange)
+        signInCredential(credential: credential, pinBoundaryAfter: true,
+                         acceptedBoundaryChange: acceptBoundaryChange, activateAfter: activateAfter)
     }
 
     /// 'Personal' signs in the operator credential (the view already passed the gate).
-    func activatePersonal() {
+    func activatePersonal(activateAfter: ActivationIntent? = nil) {
         guard let credential = operatorCredentialName else {
             note("No Personal credential is configured. Add one in Settings.", isError: true); return
         }
-        signInCredential(credential: credential, pinBoundaryAfter: false)
+        signInCredential(credential: credential, pinBoundaryAfter: false, activateAfter: activateAfter)
     }
 
     // MARK: - Sign out (gated in the view)

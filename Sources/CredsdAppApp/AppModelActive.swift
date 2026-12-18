@@ -97,9 +97,9 @@ extension AppModel {
                 : .operatorSignIn(account: accountName, role: roleName, isProduction: isProduction)
             let perform: () -> Void = { [weak self] in
                 guard let self else { return }
-                self.pendingActivateAfterSignIn = ActivationIntent(profileName: profileName, tier: tier, region: region)
-                if tier == .readOnly { self.activateAgent(acceptBoundaryChange: false) }
-                else { self.activatePersonal() }
+                let intent = ActivationIntent(profileName: profileName, tier: tier, region: region)
+                if tier == .readOnly { self.activateAgent(acceptBoundaryChange: false, activateAfter: intent) }
+                else { self.activatePersonal(activateAfter: intent) }
             }
             // the per-tier sign-in gate's own text speaks only of signing in, but this click will
             // also make the profile the default for new terminals — append that so consent is honest.
