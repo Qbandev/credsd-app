@@ -268,11 +268,14 @@ extension AppModel {
     }
 
     private func logoutCredential(credential: String, success: String, failure: String) {
+        let personal = credential == operatorCredentialName
+        if personal { recordPendingPersonalSignOut(credential) }
         busyMessage = "Signing out \(credential)…"
         Task.detached(priority: .userInitiated) { [weak self] in
             let text: String
             let severity: AppModel.MessageSeverity
-            switch CredsdClient.live().signOut(credential: credential) {
+            let outcome = CredsdClient.live().signOut(credential: credential)
+            switch outcome {
             case .signedOut:
                 text = success; severity = .info
             case .signedOutLocalOnly(let reason):
@@ -288,6 +291,7 @@ extension AppModel {
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.busyMessage = nil
+                if personal, outcome.isSignedOut { self.confirmPersonalSignedOut([credential]) }
                 self.note(text, severity: severity)
                 self.refresh()
             }

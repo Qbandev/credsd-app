@@ -121,6 +121,8 @@ extension AppModel {
     func signOutAll() {
         let credentials = [readOnlyCredentialName, operatorCredentialName].compactMap { $0 }
         guard !credentials.isEmpty else { return }
+        let personal = operatorCredentialName
+        if let personal { recordPendingPersonalSignOut(personal) }
         busyMessage = "Signing out…"
         Diagnostics.shared.event(.creds, "signout.all", fields: [.count("credentials", credentials.count)], level: .notice)
         Task.detached(priority: .userInitiated) { [weak self] in
@@ -128,9 +130,11 @@ extension AppModel {
             // sign out every credential even when an earlier one fails, then judge them together.
             let outcomes = credentials.map { client.signOut(credential: $0) }
             let hardFailure = outcomes.contains { !$0.isSignedOut }
+            let confirmed = zip(credentials, outcomes).filter { $0.1.isSignedOut }.map(\.0)
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.busyMessage = nil
+                if let personal, confirmed.contains(personal) { self.confirmPersonalSignedOut([personal]) }
                 self.note(hardFailure ? "Some sessions could not be fully signed out."
                                       : UIText.Toast.signedOutBoth,
                           severity: hardFailure ? .warning : .info)

@@ -93,6 +93,13 @@ extension AppModel {
         if !remaining.isEmpty { signOutPersonalInBackground(reason: .retry) }
     }
 
+    /// Records a user's Personal sign-out before it runs, so a failed one is retried on refresh, wake
+    /// and launch like every other Personal sign-out.
+    func recordPendingPersonalSignOut(_ credential: String) {
+        guard !config.pendingPersonalSignOut.contains(credential) else { return }
+        setPendingPersonalSignOut(config.pendingPersonalSignOut + [credential])
+    }
+
     /// These credentials are confirmed signed out: they leave the pending list, and a list that
     /// empties ends the failure episode.
     func confirmPersonalSignedOut(_ credentials: [String]) {
