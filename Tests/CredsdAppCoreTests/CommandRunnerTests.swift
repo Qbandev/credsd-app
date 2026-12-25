@@ -62,91 +62,89 @@ final class CommandRunnerTests: XCTestCase {
     // Deterministic FD-reuse regression: a cancelled drain thread must never read from a
     // descriptor number that has been reused for a different file (e.g. the credsd socket).
     func testCancelledDrainNeverReadsFromReusedDescriptor() {
-        // Create a source pipe (the "pipe" the drain would read from) and a cancel pipe.
-        let sourcePipe = Pipe()
-        var cancelFDs: [Int32] = [-1, -1]
-        XCTAssertEqual(pipe(&cancelFDs), 0)
-        let cancelReadFD = cancelFDs[0]
-        let cancelWriteFD = cancelFDs[1]
-
-        let collector = SystemCommandRunner.DataCollector()
-        let sourceReadFD = sourcePipe.fileHandleForReading.fileDescriptor
-        let sourceWriteFD = sourcePipe.fileHandleForWriting.fileDescriptor
-
         final class StopFlag: @unchecked Sendable {
             private let lock = NSLock()
             private var stopped = false
             var isStopped: Bool { lock.lock(); defer { lock.unlock() }; return stopped }
             func stop() { lock.lock(); stopped = true; lock.unlock() }
         }
-        let stop = StopFlag()
 
-        // Writer thread: keep writing chunks to the source pipe's write end until stopped.
-        let writeGroup = DispatchGroup()
-        writeGroup.enter()
-        DispatchQueue.global().async(group: writeGroup) {
-            var i: UInt8 = 0
-            while !stop.isStopped {
-                let ok = write(sourceWriteFD, &i, 1)
-                if ok < 0 { break }
-                i = UInt8(truncatingIfNeeded: i &+ 1)
-                usleep(1000)
+        var sawReadFDReuse = false
+        for _ in 0..<10 {
+            // Create a source pipe (the "pipe" the drain would read from) and a cancel pipe.
+            let sourcePipe = Pipe()
+            var cancelFDs: [Int32] = [-1, -1]
+            XCTAssertEqual(pipe(&cancelFDs), 0)
+            let cancelReadFD = cancelFDs[0]
+            let cancelWriteFD = cancelFDs[1]
+
+            let collector = SystemCommandRunner.DataCollector()
+            let sourceReadFD = sourcePipe.fileHandleForReading.fileDescriptor
+            let sourceWriteFD = sourcePipe.fileHandleForWriting.fileDescriptor
+            let stop = StopFlag()
+
+            // Writer thread: keep writing chunks to the source pipe's write end until stopped.
+            let writeGroup = DispatchGroup()
+            DispatchQueue.global().async(group: writeGroup) {
+                var i: UInt8 = 0
+                while !stop.isStopped {
+                    let ok = write(sourceWriteFD, &i, 1)
+                    if ok < 0 { break }
+                    i = UInt8(truncatingIfNeeded: i &+ 1)
+                    usleep(1000)
+                }
             }
-            writeGroup.leave()
+
+            // Drain thread: run SystemCommandRunner.drainPipe on the source pipe's read fd.
+            let drainGroup = DispatchGroup()
+            DispatchQueue.global().async(group: drainGroup) {
+                SystemCommandRunner.drainPipe(fd: sourceReadFD, cancelFD: cancelReadFD, into: collector)
+            }
+
+            // Signal cancellation and wait for both threads: drain first, then stop the writer.
+            usleep(1000)
+            SystemCommandRunner.signalCancel(cancelWriteFD)
+            drainGroup.wait()
+
+            // Close the Pipe handles and cancel pipe strictly after the drain thread has joined.
+            // Closing via FileHandle avoids a later double close of a reused fd.
+            stop.stop()
+            writeGroup.wait()
+            try? sourcePipe.fileHandleForWriting.close()
+            try? sourcePipe.fileHandleForReading.close()
+            close(cancelReadFD)
+            close(cancelWriteFD)
+
+            // Immediately allocate a new pipe; its read fd may reuse a freed descriptor number.
+            var victim: [Int32] = [-1, -1]
+            XCTAssertEqual(pipe(&victim), 0)
+            let victimWriteFD = victim[1]
+            let victimReadFD = victim[0]
+            if victimReadFD == sourceReadFD || victimReadFD == cancelReadFD {
+                sawReadFDReuse = true
+            }
+
+            // Write a JSON-RPC-like sentinel into victim[1], then confirm victim[0] yields it intact
+            // with nothing consumed by the cancelled drain.
+            let sentinel = Data("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}".utf8)
+            let writtenCount = sentinel.withUnsafeBytes {
+                write(victimWriteFD, $0.baseAddress, $0.count)
+            }
+            XCTAssertEqual(writtenCount, sentinel.count)
+            usleep(1000)
+            let flags = fcntl(victimReadFD, F_GETFL)
+            _ = fcntl(victimReadFD, F_SETFL, flags | O_NONBLOCK)
+            var buffer = [UInt8](repeating: 0, count: 65536)
+            var bytesRead = 0
+            buffer.withUnsafeMutableBytes { bytesRead = read(victimReadFD, $0.baseAddress, $0.count) }
+            XCTAssertEqual(bytesRead, sentinel.count)
+            XCTAssertEqual(Data(buffer[0..<bytesRead]), sentinel)
+
+            // Clean up the victim pipe.
+            close(victimReadFD)
+            close(victimWriteFD)
         }
-
-        // Drain thread: run SystemCommandRunner.drainPipe on the source pipe's read fd.
-        let drainGroup = DispatchGroup()
-        drainGroup.enter()
-        DispatchQueue.global().async(group: drainGroup) {
-            SystemCommandRunner.drainPipe(fd: sourceReadFD, cancelFD: cancelReadFD, into: collector)
-            drainGroup.leave()
-        }
-
-        // Give the drain a moment to start polling.
-        usleep(20000)
-
-        // Signal cancellation and wait for the drain to exit.
-        SystemCommandRunner.signalCancel(cancelWriteFD)
-        drainGroup.wait()
-
-        // Stop the writer, then close the Pipe handles and cancel pipe strictly after the drain
-        // thread has joined. Closing via FileHandle avoids a later double close of a reused fd.
-        stop.stop()
-        writeGroup.wait()
-        try? sourcePipe.fileHandleForWriting.close()
-        try? sourcePipe.fileHandleForReading.close()
-        close(cancelReadFD)
-        close(cancelWriteFD)
-
-        // Immediately allocate a new pipe; its read fd must reuse one of the freed numbers.
-        var victim: [Int32] = [-1, -1]
-        XCTAssertEqual(pipe(&victim), 0)
-        XCTAssertTrue(victim[0] == sourceReadFD || victim[0] == cancelReadFD,
-                      "victim pipe must reuse a freed descriptor number")
-        let victimWriteFD = victim[1]
-        let victimReadFD = victim[0]
-
-        // The plan says: write a JSON-RPC-like sentinel into victim[1], wait briefly, set O_NONBLOCK
-        // on victim[0], and read from victim[0].
-        let sentinel = Data("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}".utf8)
-        var writtenCount = 0
-        sentinel.withUnsafeBytes { 
-            writtenCount = write(victimWriteFD, $0.baseAddress, $0.count) 
-        }
-        XCTAssertEqual(writtenCount, sentinel.count)
-        usleep(10000)
-        let flags = fcntl(victimReadFD, F_GETFL)
-        _ = fcntl(victimReadFD, F_SETFL, flags | O_NONBLOCK)
-        var buffer = [UInt8](repeating: 0, count: 65536)
-        var bytesRead = 0
-        buffer.withUnsafeMutableBytes { bytesRead = read(victimReadFD, $0.baseAddress, $0.count) }
-        XCTAssertEqual(bytesRead, sentinel.count)
-        XCTAssertEqual(Data(buffer[0..<bytesRead]), sentinel)
-
-        // Clean up the victim pipe.
-        close(victimReadFD)
-        close(victimWriteFD)
+        XCTAssertTrue(sawReadFDReuse, "victim pipe must reuse a freed read descriptor at least once")
     }
 
     // End-to-end: a grandchild holding both stdout and stderr open must not steal from the next

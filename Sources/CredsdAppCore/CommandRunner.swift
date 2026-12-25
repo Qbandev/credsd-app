@@ -165,8 +165,8 @@ public struct SystemCommandRunner: CommandRunner {
             exited.wait()
         }
         process.waitUntilExit()
-        // the child has exited; drain threads have now joined (finishDraining below), so outData and
-        // errData are final. No descriptor is closed until after group.wait().
+        // The child has exited; wait for the drain threads to finish or cancel and join them so
+        // outData and errData are final. No descriptor is closed until after group.wait().
         finishDraining()
         return CommandResult(
             standardOutput: String(decoding: outData.value, as: UTF8.self),
