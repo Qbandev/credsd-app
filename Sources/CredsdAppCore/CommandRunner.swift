@@ -69,9 +69,11 @@ public struct SystemCommandRunner: CommandRunner {
     /// Used when a spec sets no timeout of its own.
     private let defaultTimeout: TimeInterval = 300
 
-    /// After the child exits, how long to wait for the pipe drains to finish before force-closing the
-    /// read handles and returning what was read. an rc file that starts a background child
-    /// holding stdout keeps the pipe open, so an unbounded wait here would hang the caller forever.
+    /// After the child exits, how long to wait for the pipe drains to finish before signalling the
+    /// cancel pipe and joining both drain threads. `run(_:)` then closes all descriptors strictly
+    /// after `group.wait()`, so no descriptor is ever closed while a drain thread could still read
+    /// from it — eliminating the FD-reuse race when a login-shell `rc` file leaves a long-lived
+    /// background job holding the pipe open. An unbounded wait here would hang the caller forever.
     private let postExitDrainTimeout: TimeInterval
 
     public init(postExitDrainTimeout: TimeInterval = 2) {
@@ -95,32 +97,50 @@ public struct SystemCommandRunner: CommandRunner {
         let outData = DataCollector()
         let errData = DataCollector()
         let group = DispatchGroup()
-        // read in a loop so whatever the child printed is captured even if the pipe is never
-        // closed (a backgrounded grandchild holding it open); `readDataToEndOfFile` would block
-        // forever in that case AND discard the already-buffered bytes.
-        //
-        // Drain via POSIX read(2) on the raw descriptor rather than `FileHandle.availableData`: when
-        // the main thread force-closes this read end (below) to unblock a hung grandchild, Linux's
-        // Foundation crashes inside `availableData`, whereas read(2) returns -1/EBADF and the loop
-        // stops cleanly. read() == 0 is EOF (the write end closed), the normal exit.
+        var launched = false
+
+        // One cancel pipe per `run`. Both drain threads `poll` on [pipeReadFD, cancelReadFD] and
+        // never read from cancelReadFD, so a single byte written by signalCancel wakes both
+        // threads at once. FD_CLOEXEC keeps child/grandchildren from inheriting them.
+        var cancelFDs: [Int32] = [-1, -1]
+        guard pipe(&cancelFDs) == 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+        let cancelReadFD = cancelFDs[0]
+        let cancelWriteFD = cancelFDs[1]
+        _ = fcntl(cancelReadFD, F_SETFD, FD_CLOEXEC)
+        _ = fcntl(cancelWriteFD, F_SETFD, FD_CLOEXEC)
+
+        defer {
+            // Signal cancellation and wait for both drain threads to join *before* closing any
+            // descriptor — this strict ordering prevents FD reuse underneath an active poll/read.
+            // Pipe FileHandles are closed via FileHandle.close() (never raw close(2)) so
+            // FileHandle.deinit cannot double-close behind our back.
+            Self.signalCancel(cancelWriteFD)
+            group.wait()
+            close(cancelReadFD)
+            close(cancelWriteFD)
+            try? stdoutPipe.fileHandleForReading.close()
+            try? stderrPipe.fileHandleForReading.close()
+            if !launched {
+                // process.run() threw before consuming the write ends; close them here so they
+                // don't leak on background threads without an active autoreleasepool.
+                try? stdoutPipe.fileHandleForWriting.close()
+                try? stderrPipe.fileHandleForWriting.close()
+            }
+        }
+
         func drain(_ handle: FileHandle, into collector: DataCollector) {
             group.enter()
             let fd = handle.fileDescriptor
             DispatchQueue.global().async {
-                var buffer = [UInt8](repeating: 0, count: 65536)
-                while true {
-                    let bytesRead = buffer.withUnsafeMutableBytes { read(fd, $0.baseAddress, $0.count) }
-                    if bytesRead > 0 {
-                        collector.append(Data(buffer[0..<bytesRead]))
-                    } else if bytesRead == 0 {
-                        break // EOF: the write end closed
-                    } else if errno == EINTR {
-                        continue // interrupted by a signal; retry
-                    } else {
-                        break // the read end was closed or errored; stop without crashing
-                    }
-                }
-                group.leave()
+                defer { group.leave() }
+                Self.drainPipe(fd: fd, cancelFD: cancelReadFD, into: collector)
+            }
+        }
+
+        func finishDraining() {
+            if group.wait(timeout: .now() + postExitDrainTimeout) == .timedOut {
+                Self.signalCancel(cancelWriteFD)
+                group.wait()
             }
         }
 
@@ -130,6 +150,7 @@ public struct SystemCommandRunner: CommandRunner {
         let exited = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in exited.signal() }
         try process.run()
+        launched = true
         drain(stdoutPipe.fileHandleForReading, into: outData)
         drain(stderrPipe.fileHandleForReading, into: errData)
 
@@ -137,25 +158,16 @@ public struct SystemCommandRunner: CommandRunner {
         if timeout > 0 {
             if exited.wait(timeout: .now() + timeout) == .timedOut {
                 process.terminate()
-                // Give the drains a bounded moment, then force the read handles closed so a grandchild
-                // still holding a pipe cannot keep us blocked, and report the timeout.
-                if group.wait(timeout: .now() + postExitDrainTimeout) == .timedOut {
-                    try? stdoutPipe.fileHandleForReading.close()
-                    try? stderrPipe.fileHandleForReading.close()
-                }
+                finishDraining()
                 throw CommandRunnerError.timedOut(timeout)
             }
         } else {
             exited.wait()
         }
         process.waitUntilExit()
-        // the child has exited, but a grandchild it spawned may still hold a pipe open. Wait
-        // only a bounded time for the drains, then force the read handles closed so the blocked
-        // `availableData` returns and we return what was already read instead of hanging the caller.
-        if group.wait(timeout: .now() + postExitDrainTimeout) == .timedOut {
-            try? stdoutPipe.fileHandleForReading.close()
-            try? stderrPipe.fileHandleForReading.close()
-        }
+        // The child has exited; wait for the drain threads to finish or cancel and join them so
+        // outData and errData are final. No descriptor is closed until after group.wait().
+        finishDraining()
         return CommandResult(
             standardOutput: String(decoding: outData.value, as: UTF8.self),
             standardError: String(decoding: errData.value, as: UTF8.self),
@@ -164,7 +176,8 @@ public struct SystemCommandRunner: CommandRunner {
     }
 
     /// A thread-safe accumulator for one pipe's bytes, so the two concurrent drains never race.
-    private final class DataCollector: @unchecked Sendable {
+    /// `internal` so tests can instantiate it directly.
+    final class DataCollector: @unchecked Sendable {
         private let lock = NSLock()
         private var data = Data()
         func append(_ chunk: Data) { lock.lock(); data.append(chunk); lock.unlock() }
@@ -190,6 +203,58 @@ public struct SystemCommandRunner: CommandRunner {
         }
         if env["PATH"] == nil { env["PATH"] = "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin" }
         return env
+    }
+
+    /// Drains `fd` in non-blocking mode into `collector` until EOF (`read` == 0) or `cancelFD`
+    /// becomes readable. Never closes `fd` or `cancelFD`; the caller joins all drain tasks before
+    /// closing any descriptor so `fd` can never be reused underneath an active `poll`/`read`.
+    static func drainPipe(fd: Int32, cancelFD: Int32, into collector: DataCollector) {
+        let flags = fcntl(fd, F_GETFL)
+        guard flags != -1, fcntl(fd, F_SETFL, flags | O_NONBLOCK) != -1 else { return }
+        var buffer = [UInt8](repeating: 0, count: 65536)
+        while true {
+            var fds = [
+                pollfd(fd: fd, events: Int16(POLLIN), revents: 0),
+                pollfd(fd: cancelFD, events: Int16(POLLIN), revents: 0),
+            ]
+            let ready = poll(&fds, nfds_t(fds.count), -1)
+            if ready < 0 {
+                if errno == EINTR { continue }
+                break
+            }
+            // Check the cancel pipe first so a grandchild flooding stdout/stderr cannot starve
+            // shutdown. Perform at most one non-blocking read if data is already buffered so short
+            // outputs are still captured even with a near-zero drain timeout, then exit.
+            if fds[1].revents != 0 {
+                if (fds[0].revents & Int16(POLLIN)) != 0 {
+                    let bytesRead = buffer.withUnsafeMutableBytes { read(fd, $0.baseAddress, $0.count) }
+                    if bytesRead > 0 { collector.append(Data(buffer[0..<bytesRead])) }
+                }
+                break
+            }
+            if (fds[0].revents & Int16(POLLNVAL)) != 0 {
+                break
+            }
+            if fds[0].revents != 0 {
+                let bytesRead = buffer.withUnsafeMutableBytes { read(fd, $0.baseAddress, $0.count) }
+                if bytesRead > 0 {
+                    collector.append(Data(buffer[0..<bytesRead]))
+                } else if bytesRead == 0 {
+                    break // EOF: all write ends closed and pipe buffer is empty
+                } else if errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK {
+                    continue
+                } else {
+                    break
+                }
+            }
+        }
+    }
+
+    /// Wakes every `drainPipe` polling on the paired `cancelReadFD`. Drain threads never consume
+    /// from `cancelReadFD`, so one byte keeps `POLLIN` asserted for both stdout and stderr drains.
+    static func signalCancel(_ cancelWriteFD: Int32) {
+        var byte: UInt8 = 1
+        while write(cancelWriteFD, &byte, 1) < 0 && errno == EINTR {}
     }
 }
 
